@@ -2,6 +2,10 @@ Revision history for Langertha
 
 {{$NEXT}}
 
+    - Gemini: the default model is gemini-3.6-flash, the successor of the
+      retiring gemini-3-flash-preview. It keeps the full thinkingLevel
+      set, so reasoning_effort 'none' and 'minimal' still send 'minimal'.
+
     - Perplexity Agent API: a preset (sonar, sonar-pro, sonar-reasoning-pro,
       sonar-deep-research) is sent in the request field 'effort', the
       name Perplexity gave the field; 'preset' is only a deprecated alias

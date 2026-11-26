@@ -109,9 +109,9 @@ ok(Langertha::Engine::Gemini->does('Langertha::Role::Tools'), 'Gemini does Tools
 {
   my $g = Langertha::Engine::Gemini->new(api_key => 'test-key');
   is($g->url, 'https://generativelanguage.googleapis.com', 'Gemini url defaults correctly');
-  is($g->default_model, 'gemini-3-flash-preview', 'Gemini default_model');
+  is($g->default_model, 'gemini-3.6-flash', 'Gemini default_model');
   my $req = $g->chat('hello');
-  like($req->uri, qr{/v1beta/models/gemini-3-flash-preview:generateContent}, 'Gemini chat endpoint');
+  like($req->uri, qr{/v1beta/models/gemini-3.6-flash:generateContent}, 'Gemini chat endpoint');
   like($req->uri, qr{key=test-key}, 'Gemini api_key in URL');
 }
 

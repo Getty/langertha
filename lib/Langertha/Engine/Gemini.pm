@@ -128,7 +128,7 @@ sub model_capability_corrections {
 
     my $gemini = Langertha::Engine::Gemini->new(
         api_key      => $ENV{GEMINI_API_KEY},
-        model        => 'gemini-3-flash-preview',
+        model        => 'gemini-3.6-flash',
         response_size => 4096,
         temperature  => 0.7,
     );
@@ -165,8 +165,9 @@ windows.
 
 Available models include the current stable Flash line C<gemini-3.8-flash>
 and C<gemini-3.7-flash> (C<thinkingLevel> low|medium|high, no C<minimal>),
-the C<gemini-3-flash-preview> default (fast with thinking, and still accepts
-C<thinkingLevel=minimal>), C<gemini-3.1-pro-preview> (most capable),
+the C<gemini-3.6-flash> default (fast with thinking, and still accepts
+C<thinkingLevel=minimal>; it replaces the retiring C<gemini-3-flash-preview>),
+C<gemini-3.1-pro-preview> (most capable),
 C<gemini-3.1-flash-lite> (cost-efficient workhorse), and the image-generation
 models C<gemini-3.1-flash-image-preview> and C<gemini-3-pro-image-preview>.
 The C<gemini-2.5-*> generation is still served but now classed as
@@ -264,7 +265,11 @@ C<cachedContent> field on a generateContent body).
 
 =cut
 
-sub default_model { 'gemini-3-flash-preview' }
+# k397: gemini-3.6-flash, Google's named successor of the retiring
+# gemini-3-flash-preview (same price as 3.8-flash). It resolves to the full
+# minimal..high Gemini 3 profile row, so effort none/minimal still send
+# thinkingLevel minimal (3.7/3.8-flash would raise them to low).
+sub default_model { 'gemini-3.6-flash' }
 
 # --- endpoint + auth seam -------------------------------------------------
 #
