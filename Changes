@@ -2,6 +2,16 @@ Revision history for Langertha
 
 {{$NEXT}}
 
+    - Gemini 2.5: thinking_enabled => 0 is sent as thinkingBudget 0 on
+      Flash and Flash-Lite. Pro and every other 2.5 id cannot switch
+      thinking off: the switch is dropped with a warning that now says so
+      and points to a low thinking_budget. A per-request thinking_enabled
+      replaces a contradicting engine thinking_budget (and the other way
+      round); thinking_enabled and thinking_budget that contradict each
+      other in one layer croak. The 2.5 TTS and image models take no
+      thinking configuration: supports('thinking_budget') is false and
+      nothing is sent.
+
     - Gemini: the default model is gemini-3.6-flash, the successor of the
       retiring gemini-3-flash-preview. It keeps the full thinkingLevel
       set, so reasoning_effort 'none' and 'minimal' still send 'minimal'.

@@ -151,16 +151,19 @@ has thinking_enabled => (
 
 Optional explicit thinking on/off switch, without an effort level.
 Tri-state: unset (C<has_thinking_enabled> false, the default), C<0> or
-C<1>. It is the same concern as L</effort>, so the two must agree:
-C<thinking_enabled =E<gt> 0> together with any effort other than C<none>, or
-C<thinking_enabled =E<gt> 1> together with effort C<none>, croaks at
-construction (C<BUILD>). C<thinking_enabled =E<gt> 0> without an effort is
-normalized to effort C<none> at construction (L</normalize_off_switch>), so
-every wire sees the same off switch. Off therefore cannot disable thinking
-where effort C<none> cannot: Gemini 3/4 raise it to their floor level
-(C<minimal> or C<low>), models whose OpenAI or Responses ladder has no C<none>
-(gpt-6, legacy gpt-5) drop it, GPT-OSS on Ollama raises it to C<low>, and on a
-Gemini 2.5 (budget-control) model it is not normalized at all and is dropped
+C<1>. It is the same concern as L</effort> and L</thinking_budget>, so they
+must agree: C<thinking_enabled =E<gt> 0> together with any effort other than
+C<none> or any budget other than C<0>, or C<thinking_enabled =E<gt> 1> together
+with effort C<none> or budget C<0>, croaks at construction (C<BUILD>).
+C<thinking_enabled =E<gt> 0> without an effort is normalized at construction
+(L</normalize_off_switch>) so every wire sees the same off switch: to effort
+C<none>, or on a Gemini 2.5 Flash / Flash-Lite (budget-control) model to
+C<thinking_budget =E<gt> 0>. Off therefore cannot disable thinking where effort
+C<none> cannot: Gemini 3/4 raise it to their floor level (C<minimal> or
+C<low>), models whose OpenAI or Responses ladder has no C<none> (gpt-6, legacy
+gpt-5) drop it, GPT-OSS on Ollama raises it to C<low>, and on Gemini 2.5 Pro
+and every other 2.5 id outside Flash / Flash-Lite (e.g. computer-use), which
+are not documented to switch thinking off, it is not normalized and is dropped
 with a carp. C<thinking_enabled =E<gt> 1> without an effort has a wire form only
 on C<chat_template_kwargs> (L</to_chat_template_kwargs>), on the opted-in
 thinking-toggle path (L</thinking_toggle>, the model's on-type) and on Ollama's
@@ -219,9 +222,11 @@ sub _build_profile {
 }
 
 # thinking_enabled => 0 without an effort is the off switch every wire already
-# knows as effort 'none' (karr k382): normalize it here, before BUILD checks
-# the per-generation gates, so the serializers and the ADR 0025 temperature
-# gate see one value. A contradicting effort is left alone for BUILD to croak.
+# knows as effort 'none' (karr k382), or thinkingBudget 0 on a budget
+# generation that can switch off (karr k384): normalize it here, before BUILD
+# checks the per-generation gates, so the serializers and the ADR 0025
+# temperature gate see one value. A contradicting effort or budget is left
+# alone for BUILD to croak.
 around BUILDARGS => sub {
   my ( $orig, $class, @args ) = @_;
   return $class->normalize_off_switch( $class->$orig(@args) );
@@ -231,15 +236,21 @@ sub normalize_off_switch {
   my ( $self, $args ) = @_;
   return $args unless defined $args->{thinking_enabled} && !$args->{thinking_enabled}
     && !defined $args->{effort};
-  # A budget-control generation (Gemini 2.5) takes no effort at all, so the
-  # off switch cannot become effort 'none' there (it would croak, and collide
-  # with a thinking_budget); it stays a bare thinking_enabled => 0, which no
-  # serializer of that generation sends and drops_thinking_enabled_on reports.
-  # Mapping it to thinkingBudget 0 is not done: which 2.5 models take 0 is
-  # unverified.
   my $profile = Langertha::Reasoning::Profile->for_model( $args->{model} // '' );
-  return $args if $profile->control eq 'budget';
-  return { %$args, effort => 'none' };
+  return { %$args, effort => 'none' } unless $profile->control eq 'budget';
+  # A budget-control generation (Gemini 2.5) takes no effort at all, so the
+  # off switch becomes the profile's off budget there (karr k384): 0 on Flash
+  # and Flash-Lite (ai.google.dev/gemini-api/docs/thinking budget table, which
+  # lists 0 as "turn off thinking" for both; docs-derived, not live-verified;
+  # on Flash-Lite 0 is the off value, not the 512 floor). Gemini 2.5 Pro ("cannot
+  # disable thinking") and the 2.5 catch-all row (off undocumented) have no
+  # off_value, so there it stays a bare
+  # thinking_enabled => 0, which no serializer sends and
+  # drops_thinking_enabled_on reports. A budget the caller gave in the same
+  # layer is left alone: agreeing (0) it is the off switch already, otherwise
+  # BUILD croaks on the contradiction.
+  return $args unless $profile->has_off_value && !defined $args->{thinking_budget};
+  return { %$args, thinking_budget => $profile->off_value };
 }
 
 =method normalize_off_switch
@@ -248,33 +259,67 @@ sub normalize_off_switch {
 
 Returns the constructor arguments with C<thinking_enabled =E<gt> 0> (and no
 C<effort>) turned into C<effort =E<gt> 'none'>, the off switch every wire knows.
-Not on a budget-control generation (Gemini 2.5, see L</thinking_budget>), which
-takes no effort: there the switch stays as given and is dropped
-(L</drops_thinking_enabled_on>). The constructor calls it;
+A budget-control generation (Gemini 2.5, see L</thinking_budget>) takes no
+effort: there, without a C<thinking_budget> in the arguments, the switch gets
+the profile's off budget (L<Langertha::Reasoning::Profile/off_value>, C<0> on
+Gemini 2.5 Flash and Flash-Lite). Gemini 2.5 Pro and the other 2.5 ids (no
+C<off_value>) cannot switch thinking off; the switch stays as given and is
+dropped (L</drops_thinking_enabled_on>). The
+constructor calls it;
 L<Langertha::Role::ReasoningEffort> calls it to resolve the effort for readers
 other than the serializers.
 
 =cut
 
 sub assert_switch_agrees {
-  my ( $self, $thinking_enabled, $effort ) = @_;
-  return unless defined $thinking_enabled && defined $effort;
-  my $effort_on = $effort ne 'none';
-  return if $thinking_enabled ? $effort_on : !$effort_on;
-  croak "Langertha::Reasoning: thinking_enabled => "
-    . ( $thinking_enabled ? 1 : 0 ) . " contradicts effort '"
-    . $effort . "' -- thinking off is effort 'none', thinking on is "
-    . "any other effort level; set one of them, or make them agree";
+  my ( $self, $thinking_enabled, $effort, $budget ) = @_;
+  return unless defined $thinking_enabled;
+  my $switch = $thinking_enabled ? 1 : 0;
+  if ( defined $effort ) {
+    my $effort_on = $effort ne 'none';
+    croak "Langertha::Reasoning: thinking_enabled => " . $switch
+      . " contradicts effort '" . $effort . "' -- thinking off is effort "
+      . "'none', thinking on is any other effort level; set one of them, or "
+      . "make them agree"
+      unless $switch ? $effort_on : !$effort_on;
+  }
+  # A thinking budget is the same concern (karr k384): 0 is off, any other
+  # value (a token count, or -1 for dynamic) is on.
+  croak "Langertha::Reasoning: thinking_enabled => " . $switch
+    . " contradicts thinking_budget " . $budget . " -- thinking off is "
+    . "thinking_budget 0, thinking on is any other budget; set one of them, or "
+    . "make them agree"
+    unless $self->budget_agrees_with_switch( $thinking_enabled, $budget );
+  return;
+}
+
+sub budget_agrees_with_switch {
+  my ( $self, $thinking_enabled, $budget ) = @_;
+  return 1 unless defined $thinking_enabled && defined $budget;
+  return $thinking_enabled ? $budget != 0 : $budget == 0;
 }
 
 =method assert_switch_agrees
 
     Langertha::Reasoning->assert_switch_agrees( $thinking_enabled, $effort );
 
-Croaks when the two disagree within one layer: C<thinking_enabled =E<gt> 0>
-with an effort other than C<none>, or C<thinking_enabled =E<gt> 1> with
-C<none>. Either one undefined passes. Called from C<BUILD> and from the
-engine constructor (L<Langertha::Role::ReasoningEffort/thinking_enabled>).
+    Langertha::Reasoning->assert_switch_agrees( $thinking_enabled, $effort, $budget );
+
+Croaks when the switch disagrees with the effort or the budget within one
+layer: C<thinking_enabled =E<gt> 0> with an effort other than C<none> or a
+budget other than C<0>, or C<thinking_enabled =E<gt> 1> with C<none> or a
+budget of C<0>. An undefined switch, effort or budget passes. Called from
+C<BUILD> and from the engine constructor
+(L<Langertha::Role::ReasoningEffort/thinking_enabled>).
+
+=method budget_agrees_with_switch
+
+    Langertha::Reasoning->budget_agrees_with_switch( $thinking_enabled, $budget );
+
+True unless both are defined and disagree: a budget of C<0> is thinking off,
+any other budget (including the dynamic C<-1>) is thinking on.
+L<Langertha::Role::ReasoningEffort> uses it to let a per-request switch replace
+an engine budget that contradicts it.
 
 =cut
 
@@ -290,6 +335,7 @@ sub BUILD {
   $self->assert_switch_agrees(
     ( $self->has_thinking_enabled ? $self->thinking_enabled : undef ),
     ( $self->has_effort ? $self->effort : undef ),
+    ( $self->has_thinking_budget ? $self->thinking_budget : undef ),
   );
 
   my $has_effort = $self->has_effort;
@@ -555,8 +601,13 @@ sub drops_thinking_enabled_on {
   return 0 unless $self->has_thinking_enabled && !$self->has_effort;
   $fmt //= '';
   return 0 if $fmt eq 'chat_template_kwargs';
-  # An off switch left without an effort is one normalize_off_switch kept (a
-  # budget generation): no other wire sends it.
+  # On the gemini wire a budget carries the switch (it agrees, BUILD checked):
+  # the off switch normalized to thinkingBudget 0, or an on switch beside a
+  # token budget (karr k384).
+  return 0 if $fmt eq 'gemini' && $self->has_thinking_budget;
+  # An off switch left without an effort or budget is one normalize_off_switch
+  # kept (a budget generation that cannot switch off, Gemini 2.5 Pro): no
+  # other wire sends it.
   return 1 unless $self->thinking_enabled;
   # The toggle path of to_openai / to_anthropic has an on-type of its own.
   return 0 if $self->_profile->has_thinking_on && ( $fmt eq 'openai' || $fmt eq 'anthropic' );
@@ -574,9 +625,12 @@ has no form for it, so the serializers send nothing;
 L<Langertha::Role::ReasoningEffort/reasoning_kwargs_for> uses this to carp once
 per engine. A bare C<thinking_enabled =E<gt> 1> has a form on
 C<chat_template_kwargs>, on the opted-in thinking-toggle path and on C<ollama>
-(except GPT-OSS, which takes only levels). A bare C<thinking_enabled =E<gt> 0>
-is left only on a budget-control generation (L</normalize_off_switch>) and has
-a form only on C<chat_template_kwargs>.
+(except GPT-OSS, which takes only levels). On C<gemini> a switch beside a
+L</thinking_budget> is never dropped: the budget carries it. A bare
+C<thinking_enabled =E<gt> 0> is left only on a budget-control generation that
+cannot switch thinking off (Gemini 2.5 Pro and the other 2.5 ids outside
+Flash / Flash-Lite, L</normalize_off_switch>) and has a
+form only on C<chat_template_kwargs>.
 
 =cut
 

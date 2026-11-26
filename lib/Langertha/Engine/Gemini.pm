@@ -36,7 +36,9 @@ sub _build_reasoning_wire_format { 'gemini' }
 # subset by Langertha::Reasoning; Gemini 4: low|medium|high). Exactly one
 # native control is honored per model. Reflect that in the capability flags so callers can ask
 # supports('thinking_budget') vs supports('reasoning_effort') and get the
-# truth for the configured model.
+# truth for the configured model. thinking_budget itself is granted per model
+# in model_capability_corrections (layer 3, karr k422), so the 2.5 TTS / image
+# ids can clear it there; layer 2 only removes it from the other generations.
 #
 # The same around also gates cached_content: explicit cachedContent
 # resources are an "on" feature for Gemini 2.5 and Gemini 3. Older
@@ -56,7 +58,6 @@ around engine_capabilities => sub {
   delete $caps->{parallel_tool_use};
   my $model = $self->can('chat_model') ? ( $self->chat_model // '' ) : '';
   if ( $model =~ /\Agemini-2\.5/ ) {
-    $caps->{thinking_budget} = 1;
     delete $caps->{reasoning_effort};
     $caps->{cached_content} = 1;
   }
@@ -110,9 +111,24 @@ around engine_capabilities => sub {
 # gemini-40 is an unknown id (ADR 0023 k196).
 my $GEMINI4 = qr/\Agemini-4(?!\d)/;
 
+# thinking_budget (karr k422): the Gemini 2.5 generation takes an integer
+# thinkingBudget (layer 2 clears it everywhere else), except its TTS and image
+# models, which take no thinkingConfig at all. TTS: per the Firebase AI Logic
+# thinking docs the 2.5 TTS models do not support thinking and a request with
+# thinkingConfig fails (k384 analysis, 2026-11-26; docs-derived, not
+# live-verified). Image (gemini-2.5-flash-image, -image-preview): DERIVED
+# evidence only -- carried over from the TTS finding in the k384 analysis, no
+# doc read states it for the image models and no live check has been made
+# (a short live check is open on k422). Cleared, Langertha sends no
+# reasoning field for them (Role::ReasoningEffort's capability gate), so
+# thinking_enabled => 0 never becomes thinkingBudget 0 there (karr k384).
+my $GEMINI25_NO_THINKING = qr/\Agemini-2\.5-.*-(?:tts|image)(?![a-z0-9])/;
+
 sub model_capability_corrections {
   return (
     qr/\A/                                                => { tool_result_images => 0, tool_result_pdf => 0 },
+    qr/\Agemini-2\.5/                                     => { thinking_budget => 1 },
+    $GEMINI25_NO_THINKING                                 => { thinking_budget => 0 },
     qr/\Agemini-(?:[3-9]|[1-9]\d+)(?!\d)/                 => { tool_result_images => 1, tool_result_pdf => 1 },
     $GEMINI4                                              => { cached_content => 0, temperature => 0 },
     qr/(?:-tts|-live|native-audio|transcribe|embedding)/ => { image_input => 0 },
