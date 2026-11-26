@@ -447,8 +447,11 @@ use Langertha::Engine::Perplexity;
   is($req->header('Authorization'), 'Bearer test-key', 'Perplexity sets Bearer Authorization header');
 
   my $body = $json->decode($req->content);
-  is($body->{preset}, 'low', 'sonar-pro maps to preset "low"');
-  ok(!exists $body->{model}, 'no model key when a preset is chosen');
+  # k394: the Agent API request field is `effort`; `preset` is only a
+  # deprecated alias (Perplexity changelog, October 2026).
+  is($body->{effort}, 'low', 'sonar-pro maps to effort "low"');
+  ok(!exists $body->{preset}, 'no deprecated preset key');
+  ok(!exists $body->{model}, 'no model key when an effort is chosen');
   ok(!exists $body->{messages}, 'no /chat/completions messages array');
   is($body->{input}[0]{type}, 'message', 'input item carries type:message');
   is($body->{input}[0]{role}, 'user', 'input item has user role');

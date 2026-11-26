@@ -2,6 +2,12 @@ Revision history for Langertha
 
 {{$NEXT}}
 
+    - Perplexity Agent API: a preset (sonar, sonar-pro, sonar-reasoning-pro,
+      sonar-deep-research) is sent in the request field 'effort', the
+      name Perplexity gave the field; 'preset' is only a deprecated alias
+      there. The model-to-preset mapping is unchanged, and
+      reasoning_effort still goes out as reasoning.effort.
+
     - OpenAI image generation: the default model is gpt-image-2.6-flare.
       gpt-image-2 is deprecated and shuts down on 2027-02-10.
 
