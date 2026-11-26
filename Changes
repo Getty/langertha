@@ -2,6 +2,11 @@ Revision history for Langertha
 
 {{$NEXT}}
 
+    - DeepSeek V4: a bare thinking_enabled => 1 (no reasoning_effort) is
+      sent as thinking: { type: 'enabled' } instead of being dropped with
+      a warning. With an effort level only the effort goes out, and the
+      off switch stays reasoning_effort 'none'.
+
     - Requires perl 5.24: only from there on does Future::AsyncAwait pass a
       cancel on to the future it awaits, so on an older perl a cancelled
       stream or image prefetch kept running.

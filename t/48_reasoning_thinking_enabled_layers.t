@@ -95,8 +95,16 @@ sub ollama   { Langertha::Engine::Ollama->new( url => 'http://localhost:1', @_ )
   is( $off->{reasoning_effort}, 'none', 'DeepSeek V4 thinking_enabled 0: reasoning_effort none' );
   ok( !exists $off->{thinking}, '... and no thinking object' );
   my ( $on, $carps ) = probe( deepseek( thinking_enabled => 1 ), 'chat_request' );
-  ok( !exists $on->{reasoning_effort} && !exists $on->{thinking}, 'DeepSeek V4 thinking_enabled 1: nothing sent' );
-  is( $carps, 1, '... with one carp' );
+  is_deeply( $on->{thinking}, { type => 'enabled' }, 'DeepSeek V4 thinking_enabled 1: thinking.type enabled' );
+  ok( !exists $on->{reasoning_effort}, '... and no reasoning_effort' );
+  is( $carps, 0, '... and no carp' );
+  my ( $ctrl, $ctrl_carps ) = probe( deepseek(), 'chat_request', controls => { thinking_enabled => 1 } );
+  is_deeply( $ctrl->{thinking}, { type => 'enabled' }, 'DeepSeek V4 per-request thinking_enabled 1: thinking.type enabled' );
+  is( $ctrl_carps, 0, '... and no carp' );
+  # k386: with an explicit level the on-switch is implied, so V4 sends only the effort.
+  my ($high) = probe( deepseek( model => 'deepseek-flash', thinking_enabled => 1, reasoning_effort => 'high' ), 'chat_request' );
+  is( $high->{reasoning_effort}, 'high', 'DeepSeek V4 thinking_enabled 1 + reasoning_effort high: reasoning_effort high' );
+  ok( !exists $high->{thinking}, '... and no thinking object' );
 }
 
 # --- 4b. DeepSeek: a same-layer contradiction croaks, a cross-layer one does not ---
@@ -186,6 +194,8 @@ for my $builder (qw( chat_request chat_stream_request )) {
 }
 
 # --- 9. Reasoning on a budget model ---
+  # k386: the create-chat-completion reference lists thinking {type: enabled|disabled}
+  # for V4 too, so a bare on-switch is sent as thinking.type enabled, no carp.
 {
   my $r = eval { Langertha::Reasoning->new( model => 'gemini-2.5-pro', thinking_enabled => 0 ) };
   ok( $r, 'gemini-2.5-pro thinking_enabled 0 constructs' );

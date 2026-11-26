@@ -82,7 +82,7 @@ a L</thinking_budget> there still goes out.
 
 C<1> without a L</reasoning_effort> is sent only on the C<chat_template_kwargs>
 wire (C<enable_thinking =E<gt> true>), on the thinking-toggle endpoints
-(MiniMax, Kimi: the model's on-type), on DeepSeek V3.x (C<thinking> enabled)
+(MiniMax, Kimi: the model's on-type), on DeepSeek (C<thinking> enabled)
 and on native Ollama (C<think =E<gt> true>, not GPT-OSS); on every other wire
 nothing is sent and the engine carps once.
 

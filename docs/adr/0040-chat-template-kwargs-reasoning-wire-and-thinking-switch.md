@@ -91,7 +91,10 @@ Sources read for the wire truth: llama.cpp `tools/server/README.md`,
    - **On without a level** has a wire form only where a level-free on-switch exists:
      `chat_template_kwargs`, the opted-in thinking toggle (MiniMax, Kimi: the profile's
      on-type), Ollama's boolean `think` (not GPT-OSS, which takes only levels), and DeepSeek
-     V3.x `thinking: {type: enabled}`. Everywhere else nothing is sent and the engine carps
+     `thinking: {type: enabled}` (V3.x, and V4 since k386: the API reference documents it for
+     both; a bare on is also the server default, so sending it only makes it explicit; the off
+     form on V4 stays `reasoning_effort: none`, which the reference documents as well).
+     Everywhere else nothing is sent and the engine carps
      once per engine instance, keyed on wire + value + model — a per-request model override
      carps again for the new model (`Reasoning->drops_thinking_enabled_on`,
      `_warn_thinking_enabled_dropped`).
