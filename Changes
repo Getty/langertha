@@ -2,6 +2,9 @@ Revision history for Langertha
 
 {{$NEXT}}
 
+    - OpenAI image generation: the default model is gpt-image-2.6-flare.
+      gpt-image-2 is deprecated and shuts down on 2027-02-10.
+
     - AKI (native): the default model is gpt_oss_chat. minimax_m3 is no
       longer in AKI.IO's public endpoint listing.
 
