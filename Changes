@@ -2,6 +2,9 @@ Revision history for Langertha
 
 {{$NEXT}}
 
+    - AKI (native): the default model is gpt_oss_chat. minimax_m3 is no
+      longer in AKI.IO's public endpoint listing.
+
     - DeepSeek V4: a bare thinking_enabled => 1 (no reasoning_effort) is
       sent as thinking: { type: 'enabled' } instead of being dropped with
       a warning. With an effort level only the effort goes out, and the
