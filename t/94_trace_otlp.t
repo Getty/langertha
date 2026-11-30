@@ -436,6 +436,26 @@ subtest 'typed attribute coercion: integers, booleans, caller AnyValue' => sub {
   is_deeply( $value_of->( 'custom.key', { intValue => 'x' } ), { stringValue => 'x' }, 'caller intValue "x" is sent as a string' );
 };
 
+# Only a JSON boolean is a boolValue. A core boolean (!!1, !!0) is one only on
+# perl 5.36 and later, so the trace export treats it as the 1 or "" it is on
+# every older perl: the same attribute goes out the same way on every perl.
+subtest 'JSON booleans are boolValue, core booleans are not' => sub {
+  my $record = rec( attributes => {
+    'custom.json_on'  => JSON::MaybeXS::true(),
+    'custom.json_off' => JSON::MaybeXS::false(),
+    'custom.on'       => !!1,
+    'custom.off'      => !!0,
+    'custom.list'     => [ !!1, !!0 ],
+  } );
+  my $a = attrs_of( spans_of( payload_of( [$record] ) )->[0] );
+  is_deeply( $a->{'custom.json_on'},  { boolValue => JSON::MaybeXS::true() },  'JSON true -> boolValue true' );
+  is_deeply( $a->{'custom.json_off'}, { boolValue => JSON::MaybeXS::false() }, 'JSON false -> boolValue false' );
+  is_deeply( $a->{'custom.on'},  { stringValue => '1' }, '!!1 -> stringValue "1" on every perl' );
+  is_deeply( $a->{'custom.off'}, { stringValue => '' },  '!!0 -> stringValue "" on every perl' );
+  is_deeply( $a->{'custom.list'}, { arrayValue => { values => [ { stringValue => '1' }, { stringValue => '' } ] } },
+    'core booleans in an array -> stringValue elements' );
+};
+
 # A float that becomes a stringValue is spelled the same on every perl: Perl's
 # own stringification follows the NV width, so a quadmath perl wrote 1e20 as
 # '100000000000000000000' and a double perl as '1e+20' (k418, CPAN Testers).

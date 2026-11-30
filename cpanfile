@@ -11,7 +11,6 @@ requires 'HTTP::Message';
 requires 'Import::Into';
 requires 'IO::Socket::SSL';   # used directly by HTTP::UserAgent (connect_address TLS checks)
 requires 'JSON::MaybeXS', '1.004000';   # first release with JSON::MaybeXS::true / false
-requires 'JSON::PP';
 requires 'JSON::Schema::Modern', '0.617';
 requires 'Log::Any';
 requires 'LWP::Protocol::https';
@@ -27,7 +26,7 @@ requires 'Path::Tiny';
 requires 'Time::HiRes';
 requires 'Time::Moment';
 requires 'URI';
-requires 'YAML::PP';
+requires 'YAML::PP';   # boolean => 'JSON::PP' loads JSON::PP: core since perl 5.14, and a JSON::MaybeXS prereq
 requires 'YAML::XS';
 
 # The async _f transport is optional: without these Langertha falls back to a

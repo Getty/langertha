@@ -289,11 +289,14 @@ sub _labels_to_attrs {
 }
 
 # Resource attribute value → OTLP AnyValue. Strings, numbers, and booleans
-# are supported; anything else is stringified.
+# are supported; anything else is stringified. A boolean is a JSON boolean of
+# any backend or a core boolean (!!1) on perl 5.36+; it is re-made as the
+# backend's own true/false, since older JSON::PP / Cpanel::JSON::XS encode a
+# core boolean as 1 or "".
 sub _attr {
   my ( $self, $key, $value ) = @_;
-  if ( ref $value eq 'JSON::PP::Boolean' || ref $value eq 'JSON::XS::Boolean' ) {
-    return { key => $key, value => { boolValue => $value } };
+  if ( JSON::MaybeXS::is_bool($value) ) {
+    return { key => $key, value => { boolValue => $value ? JSON->true : JSON->false } };
   }
   if ( !ref $value ) {
     if ( $value =~ /^-?\d+(?:\.\d+)?$/ ) {

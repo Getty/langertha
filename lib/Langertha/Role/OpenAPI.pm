@@ -5,7 +5,6 @@ use Moose::Role;
 
 use Carp qw( croak );
 use JSON::MaybeXS ();
-use JSON::PP ();
 use Log::Any qw( $log );
 use OpenAPI::Modern;
 use Path::Tiny;

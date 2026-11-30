@@ -6,7 +6,6 @@ use warnings;
 
 use Test2::Bundle::More;
 use JSON::MaybeXS;
-use JSON::PP ();
 
 use lib 't/lib';
 use Test::MockAsyncHTTP;
@@ -143,10 +142,10 @@ like( $@, qr/contradicts effort/, '... naming the contradiction' );
   my ($b) = probe( llama( reasoning_effort => 'high' ), 'chat_request',
     controls => { reasoning_effort => undef, effort => undef, thinking_enabled => undef } );
   is( $b->{reasoning_effort}, 'high', 'undef per-request controls: engine effort high stays' );
-  is_deeply( $b->{chat_template_kwargs}, { enable_thinking => JSON::PP::true }, '... and thinking stays on' );
+  is_deeply( $b->{chat_template_kwargs}, { enable_thinking => JSON::MaybeXS::true }, '... and thinking stays on' );
   my ($c) = probe( llama( thinking_enabled => 0 ), 'chat_request',
     controls => { thinking_enabled => undef } );
-  is_deeply( $c->{chat_template_kwargs}, { enable_thinking => JSON::PP::false }, 'undef thinking_enabled keeps the engine off switch' );
+  is_deeply( $c->{chat_template_kwargs}, { enable_thinking => JSON::MaybeXS::false }, 'undef thinking_enabled keeps the engine off switch' );
 }
 
 # --- 6. constructor contradictions croak at new ---
@@ -161,9 +160,9 @@ for my $case ( [ LlamaCpp => \&llama ], [ OpenAI => \&openai ] ) {
 for my $builder (qw( chat_request chat_stream_request )) {
   my $q = ollama( model => 'qwen3:8b' );
   my ($off) = probe( $q, $builder, controls => { thinking_enabled => 0 } );
-  ok( JSON::PP::is_bool( $off->{think} ) && !$off->{think}, "qwen3 $builder thinking_enabled 0: think false" );
+  ok( JSON::MaybeXS::is_bool( $off->{think} ) && !$off->{think}, "qwen3 $builder thinking_enabled 0: think false" );
   my ($on) = probe( $q, $builder, controls => { thinking_enabled => 1 } );
-  ok( JSON::PP::is_bool( $on->{think} ) && $on->{think}, "qwen3 $builder thinking_enabled 1: think true" );
+  ok( JSON::MaybeXS::is_bool( $on->{think} ) && $on->{think}, "qwen3 $builder thinking_enabled 1: think true" );
 
   my $g = ollama( model => 'gpt-oss:20b' );
   my ($goff) = probe( $g, $builder, controls => { thinking_enabled => 0 } );
@@ -179,7 +178,7 @@ for my $builder (qw( chat_request chat_stream_request )) {
 # --- 8. caller chat_template_kwargs edge values ---
 {
   my ( $b, undef, $text ) = probe( llama( reasoning_effort => 'none' ), 'chat_request', chat_template_kwargs => undef );
-  is_deeply( $b->{chat_template_kwargs}, { enable_thinking => JSON::PP::false }, 'caller undef: ours is sent' );
+  is_deeply( $b->{chat_template_kwargs}, { enable_thinking => JSON::MaybeXS::false }, 'caller undef: ours is sent' );
   unlike( $text, qr/"chat_template_kwargs":null/, '... never null' );
   my ($s) = probe( llama( reasoning_effort => 'none' ), 'chat_request', chat_template_kwargs => 'custom' );
   is( $s->{chat_template_kwargs}, 'custom', 'caller string value replaces ours whole' );
@@ -216,7 +215,7 @@ for my $builder (qw( chat_request chat_stream_request )) {
   is( $response->content, 'ok', 'chat_f returns the response' );
   my ($request) = $mock->requests;
   my $body = $json->decode( $request->content );
-  is_deeply( $body->{chat_template_kwargs}, { enable_thinking => JSON::PP::false }, 'chat_f: engine high + thinking_enabled 0 control: thinking off' );
+  is_deeply( $body->{chat_template_kwargs}, { enable_thinking => JSON::MaybeXS::false }, 'chat_f: engine high + thinking_enabled 0 control: thinking off' );
   ok( !exists $body->{reasoning_effort}, '... no reasoning_effort' );
   ok( !exists $body->{thinking_enabled}, '... thinking_enabled not raw on the wire' );
   ok( !exists $body->{controls}, '... controls hash never reaches the wire' );

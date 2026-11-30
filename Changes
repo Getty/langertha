@@ -32,6 +32,17 @@ Revision history for Langertha
       where long-double and quadmath perls sent an intValue. Strings and
       Perl integers keep their spelling; doubleValue is unchanged.
 
+    - The OTLP metrics export sends a core boolean (!!1 and !!0 on perl
+      5.36 and later) in its resource attributes as boolValue true /
+      false, like a JSON boolean, whatever the JSON backend: it was sent
+      as doubleValue 1 or stringValue "". Core booleans need JSON::MaybeXS
+      1.004006; with an older one they are sent as before.
+
+    - JSON::PP is no longer a direct prerequisite: Langertha uses
+      JSON::MaybeXS throughout. YAML::PP still loads JSON::PP for its
+      JSON::PP booleans; it is core since perl 5.14 and a JSON::MaybeXS
+      prerequisite.
+
     - Requires JSON::MaybeXS 1.004000, the first release with
       JSON::MaybeXS::true and ::false: with an older one, error tool
       results, the OTLP trace export, manifests and the vLLM-Hook probes

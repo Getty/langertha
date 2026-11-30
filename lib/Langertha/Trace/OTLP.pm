@@ -393,9 +393,11 @@ sub _attributes {
   return \@list;
 }
 
+# A JSON boolean of any backend. A core boolean (!!1, perl 5.36+) is left out:
+# on older perls it is a plain 1 or "", so it goes out the same on every perl.
 sub _is_bool {
   my ($value) = @_;
-  return blessed($value) && ( $value->isa('JSON::PP::Boolean') || JSON::MaybeXS::is_bool($value) );
+  return blessed($value) && JSON::MaybeXS::is_bool($value);
 }
 
 # A boolean from a JSON boolean or a plain scalar that spells one, as 1 or 0;
