@@ -1,0 +1,15 @@
+---
+class: standard
+created: 2026-12-01T05:44:20Z
+id: 442
+priority: low
+status: backlog
+tags:
+- docs
+- skills
+title: 'langertha-adr skill: topic index lacks ADRs 0028, 0029, 0033, 0034, 0038,
+  0041'
+updated: 2026-12-01T05:44:20Z
+---
+
+The area map in .claude/skills/langertha-adr/SKILL.md does not list the plugin-hook / OTel ADRs and several newer ones (0028, 0029, 0033, 0034, 0038, 0041). Incomplete, not wrong. Also: after k437 is fixed the POD sentence about the empty YAML-fallback operations table in Role::OpenAPI has to go.
