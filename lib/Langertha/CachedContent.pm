@@ -3,6 +3,7 @@ package Langertha::CachedContent;
 our $VERSION = '0.506';
 use Moose;
 use Carp qw( croak );
+use Langertha::Moment;
 
 =head1 SYNOPSIS
 
@@ -366,17 +367,23 @@ both an C<expireTime> and a C<ttl> are present, C<expireTime> is kept. Accepts a
 sub age_seconds {
   my ( $self ) = @_;
   my $t = $self->update_time || $self->create_time or return undef;
-  my $epoch = _parse_rfc3339_unix($t);
-  return undef unless defined $epoch;
-  my $delta = time - $epoch;
+  my $moment = Langertha::Moment->from_wire($t);
+  return undef unless defined $moment;
+  my $delta = time - $moment->epoch;
   return $delta < 0 ? 0 : $delta;   # future timestamps clamp to 0
 }
 
 =method age_seconds
 
 Returns whole seconds since the cache's L</update_time> (or
-L</create_time> as fallback), or C<undef> if neither is set. Useful for
-diagnosing TTL drift between the client's clock and the server.
+L</create_time> as fallback), or C<undef> if neither is set or the stamp
+cannot be read. Useful for diagnosing TTL drift between the client's clock
+and the server.
+
+The stamp is read with L<Langertha::Moment/from_wire>, the lenient door every
+provider timestamp goes through, so a malformed stamp never dies. A bare
+integer string such as C<3600>, C<2026> or C<20260811> is read as a Unix epoch
+in seconds, an instant in 1970, so the age is decades rather than C<undef>.
 
 =cut
 
@@ -385,8 +392,8 @@ sub is_expired {
 
   # Prefer server-reported expireTime when present.
   if ( $self->expire_time ) {
-    my $deadline = _parse_rfc3339_unix( $self->expire_time );
-    return defined $deadline && time >= $deadline ? 1 : 0;
+    my $deadline = Langertha::Moment->from_wire( $self->expire_time );
+    return defined $deadline && time >= $deadline->epoch ? 1 : 0;
   }
 
   # Otherwise derive from updateTime + ttl (the resource's clock is the
@@ -405,6 +412,11 @@ sub is_expired {
 Returns true when the cache is past its L</expire_time> (server-reported),
 or when C<update_time + ttl> has elapsed for caches that did not report
 an absolute expiry. Returns false when no expiry information is available.
+
+L</expire_time> is read with L<Langertha::Moment/from_wire>: a stamp it cannot
+read returns false (C<ttl> is not consulted then), and a bare integer string
+such as C<3600>, C<2026> or C<20260811> is read as a Unix epoch in seconds, an
+instant in 1970, so the cache counts as expired.
 
 =cut
 
@@ -427,31 +439,6 @@ sub _parse_duration_seconds {
     return int $1;
   }
   return undef;
-}
-
-# Parse RFC 3339 ("2026-08-11T10:05:00Z" / "+00:00" / fractional seconds)
-# into a unix epoch. Best-effort; returns undef for unparseable input.
-sub _parse_rfc3339_unix {
-  my ( $s ) = @_;
-  return undef unless defined $s && length $s;
-
-  # Match the subset Google returns: 2026-08-11T10:05:00Z, with optional
-  # fractional seconds and optional +HH:MM offset. Hand-rolled so we don't
-  # lean on Time::Piece's TZ semantics — those vary by build and would
-  # produce different "now" deltas across machines.
-  unless ( $s =~ /\A(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|[+-]\d{2}:\d{2})\z/ ) {
-    return undef;
-  }
-  my ( $y, $mo, $d, $h, $mi, $sec, $tz ) = ( $1, $2, $3, $4, $5, $6, $7 );
-  require Time::Local;
-  my $utc = Time::Local::timegm( $sec, $mi, $h, $d, $mo - 1, $y );
-  if ( $tz eq 'Z' ) {
-    return $utc;
-  }
-  $tz =~ /\A([+-])(\d{2}):(\d{2})\z/ or return $utc;
-  my $off = $2 * 3600 + $3 * 60;
-  $off = -$off if $1 eq '-';
-  return $utc - $off;
 }
 
 __PACKAGE__->meta->make_immutable;

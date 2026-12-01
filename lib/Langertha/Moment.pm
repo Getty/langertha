@@ -65,8 +65,10 @@ use overload
 
 =head1 DESCRIPTION
 
-Canonical value object for an instant reported by a provider — currently
-L<Langertha::Response/created>.
+Canonical value object for an instant reported by a provider:
+L<Langertha::Response/created>, the reset instants of a
+L<Langertha::RateLimit>, and the timestamps L<Langertha::CachedContent> reads
+for C<age_seconds> and C<is_expired>.
 
 C<Langertha::Moment> is a subclass of L<Time::Moment> and inherits its whole
 API: nanosecond resolution, UTC offsets, comparison, arithmetic. What it adds
