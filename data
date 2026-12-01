@@ -1,0 +1,18 @@
+---
+class: standard
+completed: 2026-12-01T04:54:26Z
+created: 2026-11-30T23:40:18Z
+id: 430
+priority: low
+started: 2026-12-01T04:54:26Z
+status: done
+tags:
+- cleanup
+title: Remove unused imports (croak/carp/blessed/URI/... and HTTP::Request::Common
+  in Role::HTTP)
+updated: 2026-12-01T04:54:33Z
+---
+
+Audit finding: unused imports, each verified with grep -nw. croak: Engine/vLLM, Engine/LlamaCpp, Reasoning/Profile, Role/Seed, bin/langertha_chat_ollama, _chat_openai, _openai_list_models, _whisper. carp: Role/AnthropicCompatible, Role/ResponsesCompatible. blessed: Runtime/Metrics. decode_base64: Content/Image. tv_interval: Role/Langfuse. Path::Tiny + URI in bin/langertha_openai_list_models. Role/HTTP.pm:17 `use HTTP::Request::Common;` imports GET/POST/... unused: make it `()`. Role/OpenAPI.pm: unused `use JSON::MaybeXS ();` and `use URI;`. No namespace::autoclean anywhere, so imports are callable as methods today but nothing calls them. Behavior-neutral.
+
+done in 556b969
