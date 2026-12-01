@@ -48,8 +48,11 @@ Plugins are registered via the C<plugins> attribute on the host:
     );
 
 Short names are resolved first to C<Langertha::Plugin::$name>, then to
-C<LangerthaX::Plugin::$name>. Fully qualified names (containing C<::>)
-are used as-is.
+C<LangerthaX::Plugin::$name>. A name containing C<::> is tried as given
+first, then with both prefixes; a package of that name that is already loaded
+is used last. A plugin whose file exists but fails to load makes the host die
+with Perl's own load error instead of falling through to the next candidate.
+See L<Langertha::Role::PluginHost/plugins>.
 
 =head1 HOOK METHODS
 

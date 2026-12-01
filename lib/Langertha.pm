@@ -50,6 +50,8 @@ sub import {
   }
 }
 
+# Second caller: Langertha::Role::PluginHost::_load_plugin_candidate (k436),
+# which tells a missing plugin from a broken one the same way.
 sub _is_missing_module_error {
   my ($err, $module) = @_;
   return 0 unless defined $err && length $err;

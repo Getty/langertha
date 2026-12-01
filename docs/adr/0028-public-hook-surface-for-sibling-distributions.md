@@ -259,3 +259,31 @@ block with any Gemini camelCase key the same way.
 This stays here rather than on ADR 0031: 0031 decides what `input_tokens` *means* (with or
 without the cache); this decides whether the count was *reported*, the distinction this ADR
 introduced with `from_raw`. Pinned in `t/91_usage_reported.t`.
+
+## Update (k436 — a plugin that exists but fails to load is not "not found")
+
+`Role::PluginHost` resolves a plugin name by trying candidates in order: the name as given, then
+the `Langertha::Plugin::` and `LangerthaX::Plugin::` prefixes, then a package that is already
+loaded. It used to swallow every load failure, so a plugin with a syntax error or a missing
+dependency of its own read as `Plugin 'X' not found`. It now makes the same split as
+`Langertha->resolve_engine_class`: a candidate **file** that does not exist moves on to the next
+candidate, and every other load failure dies with Perl's own error.
+
+The rule is: **the first candidate that exists wins or dies.** There is no fallback past a broken
+one. Three cases that used to resolve now die, all deliberately:
+
+- a fully qualified plugin whose file loads but dies afterwards (a `require` of an optional
+  dependency at file level) used to be returned half loaded;
+- `Langertha::Plugin::X` is broken while `LangerthaX::Plugin::X` is fine: the second is no longer
+  reached;
+- a name with `::` that is also an unrelated, broken top-level module: its error is reported
+  instead of resolving to `Langertha::Plugin::<Name>`.
+
+Not changed: the not-found message for a name that matches nothing, plugins defined without a
+`.pm` file, and `+Name`. The hook pipeline of this ADR is untouched, only name resolution.
+
+A second resolution of the same broken plugin in one process reports Perl's `Attempt to reload
+… aborted`, which names the file but not the original cause; the cause is in the first error.
+`_load_plugin_candidate` calls the private `Langertha::_is_missing_module_error`, the helper
+`resolve_engine_class` already uses, rather than carrying a copy. Pinned in
+`t/91_plugin_load_error.t`.

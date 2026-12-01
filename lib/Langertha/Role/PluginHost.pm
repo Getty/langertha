@@ -3,8 +3,9 @@ package Langertha::Role::PluginHost;
 our $VERSION = '0.506';
 use Moose::Role;
 use Future::AsyncAwait;
+use Langertha ();
 use Log::Any qw( $log );
-use Module::Runtime qw( use_module );
+use Module::Runtime qw( is_module_name use_module );
 use Scalar::Util qw( blessed );
 
 =head1 DESCRIPTION
@@ -17,6 +18,11 @@ Plugins are instantiated lazily on first use. Each plugin receives the host
 as its C<host> attribute. Short names are resolved to
 C<Langertha::Plugin::$name> or C<LangerthaX::Plugin::$name>. Prefixing a
 name with C<+> bypasses resolution and loads the class directly.
+
+A plugin that exists but fails to load (syntax error, a dependency of its own
+that is missing, an error at load time) makes the host die with Perl's own
+load error; it is never reported as "not found". See L</plugins> for the
+resolution order.
 
 =cut
 
@@ -37,7 +43,8 @@ ArrayRef of plugin specifications. Each entry may be:
 
 =over 4
 
-=item * A short name string (resolved to C<Langertha::Plugin::$name>)
+=item * A short name string (resolved to C<Langertha::Plugin::$name> or
+C<LangerthaX::Plugin::$name>)
 
 =item * A short name followed by a HashRef of constructor args
 
@@ -46,6 +53,21 @@ ArrayRef of plugin specifications. Each entry may be:
 =item * An already-instantiated L<Langertha::Plugin> object
 
 =back
+
+A name is resolved by trying candidates in this order: the name as given
+(only when it contains C<::>), then C<Langertha::Plugin::$name>, then
+C<LangerthaX::Plugin::$name>, then a package of that name that is already
+loaded and is a L<Langertha::Plugin> (for classes defined inline without a
+C<.pm> file). A candidate whose file does not exist moves on to the next
+candidate. The first candidate whose file exists wins or dies: when it fails
+to load (syntax error, a missing dependency of its own, an error at load
+time) the host dies with Perl's own load error, unchanged, and the later
+candidates are not tried. A name that matches nothing dies with
+C<Plugin 'NAME' not found (tried ...)>.
+
+Resolving the same broken plugin a second time in one process reports only
+Perl's C<Attempt to reload ... aborted>; the original cause is in the first
+error.
 
 =cut
 
@@ -71,8 +93,9 @@ has plugin_instances => (
 
 Read-only ArrayRef of the instantiated L<Langertha::Plugin> objects, in the
 order given in L</plugins>. Built lazily on first access: short names are
-resolved, constructed with L</plugin_args> plus any per-plugin args and
-C<< host => $self >>, and C<requires_events> is checked against the loaded
+resolved (see L</plugins>; a plugin that exists but fails to load dies with
+its own load error), constructed with L</plugin_args> plus any per-plugin args
+and C<< host => $self >>, and C<requires_events> is checked against the loaded
 plugins' C<provides_events> (dies when a required event has no provider).
 A host that runs its own hook chain (for example L<Langertha::Raider>)
 iterates this list and calls the hook on each plugin itself.
@@ -177,19 +200,33 @@ sub _resolve_plugin_name {
     return $name;
   }
   if ($name =~ /::/) {
-    eval { use_module($name) };
+    $self->_load_plugin_candidate($name);
     return $name if $name->isa('Langertha::Plugin');
   }
   for my $prefix ('Langertha::Plugin', 'LangerthaX::Plugin') {
     my $full = "${prefix}::${name}";
-    my $ok = eval { use_module($full); 1 };
-    return $full if $ok;
+    return $full if $self->_load_plugin_candidate($full);
   }
   # Check if already loaded (e.g. inline/test classes)
   if ($name->can('new') && $name->isa('Langertha::Plugin')) {
     return $name;
   }
   die "Plugin '$name' not found (tried Langertha::Plugin::$name, LangerthaX::Plugin::$name)";
+}
+
+# True when $class loaded, false when no module of that name exists (or the
+# name cannot be a module name) so the caller tries its next candidate. A
+# module that exists but fails to load dies with its own error (k436), the
+# split Langertha->resolve_engine_class makes for engines. The error is
+# rethrown with die, unchanged: it already carries the plugin file's location,
+# and croak would append the Moose accessor that built plugin_instances.
+sub _load_plugin_candidate {
+  my ( $self, $class ) = @_;
+  return 0 unless is_module_name($class);
+  return 1 if eval { use_module($class); 1 };
+  my $err = $@;
+  die $err unless Langertha::_is_missing_module_error($err, $class);
+  return 0;
 }
 
 # --- Plugin event system ---

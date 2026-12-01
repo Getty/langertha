@@ -40,7 +40,10 @@ __PACKAGE__->meta->make_immutable;
 ```
 
 Attach with `plugins => ['MyGuard', 'Langfuse']` (short names resolve to `Langertha::Plugin::*`,
-then `LangerthaX::Plugin::*`). All hooks are `async sub`, chained in order.
+then `LangerthaX::Plugin::*`; a name with `::` is tried as given first, an already-loaded package
+last). A plugin whose file exists but fails to load dies with Perl's own load error — it is not
+"not found" and there is no fallback to the next prefix; "not found" only means no candidate
+exists. All hooks are `async sub`, chained in order.
 
 | Host | Hooks that fire |
 |---|---|
