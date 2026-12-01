@@ -326,3 +326,25 @@ Further:
 runtime-required." That sentence is historic. No code in the distribution ever loaded
 `YAML::XS`, and k429 removed it from the cpanfile. The decision does not rest on it:
 `Time::Moment` still costs one cpanfile line and no new transitive runtime dependencies.
+
+## Update (k432 — `CachedContent` reads its stamps through the same door)
+
+`Langertha::CachedContent` kept its own strict RFC 3339 parser (`_parse_rfc3339_unix`) for
+`age_seconds` and `is_expired`. k432 removed it: both now read `update_time` / `create_time` /
+`expire_time` through `Moment->from_wire`, so a provider timestamp is read by one door whoever
+holds it (`Response.created`, the `RateLimit` reset instants of ADR 0022, and these). The decision
+above is unchanged; this records what the move changes for the cache, because it is a
+behaviour change in places, pinned in `t/47_gemini_cached_content_timestamps.t`:
+
+- The stamps Google sends read to the same epoch as before; the fraction is dropped, not rounded.
+- Wider: a stamp without seconds, with a space for the `T`, in lowercase, or with an offset
+  written without its colon now reads.
+- Narrower: a stamp before year 1000 (Go's zero time) and an offset past +18:00 read as no instant
+  (the old parser made them 2001 and 99 hours early), so `is_expired` is false for them.
+- An unreadable `expire_time` makes `is_expired` false without falling back to `ttl`; an
+  unreadable `update_time` / `create_time` makes `age_seconds` `undef`. None of them dies.
+- A **bare integer string** (`3600`, `2026`, `20260811`) is read as a Unix epoch in seconds, an
+  instant in 1970, so the cache is decades old and `is_expired` is true. That is deliberate and
+  pinned: it is what `from_wire` does with a digit string. It also means the statement in
+  decision 2 that bare `2026` is rejected holds only for the ISO-8601 branch (`from_string`),
+  not for `from_wire` as a whole.

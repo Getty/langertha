@@ -297,3 +297,20 @@ There is no path that moves the built client to another loop (`_async_loop` is `
 change needs no handling. Test: `t/45_async_http_loop_lifecycle.t` (many short-lived engines with
 and without a keep-alive request, an injected client, an own `_async_loop`, and silent global
 destruction). Before the fix it left 50 notifiers for 50 engines.
+
+## Update (k434 — module names go through `Module::Runtime`; hard dependencies load at compile time)
+
+Two housekeeping changes that touch this ADR's transport code without changing its decision:
+
+- **`ConnectCheck::connect_error` loads through `Module::Runtime::require_module`** instead of a
+  hand-built `Foo/Bar.pm` path. A load failure still comes back as the one-line error naming the
+  module (k353); the check itself, its SSL rule and the backend selection are unchanged. The
+  selection seam keeps `eval { require Net::Async::HTTP }`, because that module is `recommends`
+  and its absence is the normal sync-fallback case.
+- **Hard dependencies the transport and the inline-image fetch use load with `use X ()` at the
+  top of the file** (`HTTP::Request`, `HTTP::Response`, `HTTP::Date`, `LWP::UserAgent`, `URI`,
+  `Socket`: `Content::Image`, `HTTP::UserAgent`, `Role::HTTP`, `Role::AnthropicCompatible`,
+  `Role::Tools`, `RateLimit`, `Engine::Gemini`, `Trace::OTLP`) rather than a `require` inside the
+  method. They are `requires` in the `cpanfile`, so the sync LWP fallback needs nothing new. A
+  `require` inside a method stays only for what is optional or only needed on one path
+  (`Net::Async::HTTP`, `Request::SyncHTTP`, `HTTP::Redirect`, `ConnectCheck`).
