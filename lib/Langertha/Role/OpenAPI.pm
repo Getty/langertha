@@ -73,8 +73,8 @@ sub openapi_spec_class { undef }
 The generated C<Langertha::Spec::*> class (see C<maint/generate_spec_data.pl>)
 whose C<data> method holds the engine's pre-computed L</openapi_operations>.
 It is loaded on first use, not when the engine compiles. Defaults to C<undef>,
-which builds the operations from C<openapi_file> instead; until k437 that
-fallback yields an empty operations table. Engines override it to name their
+which builds the operations from C<openapi_file> instead; that fallback
+currently yields an empty operations table. Engines override it to name their
 spec; a subclass overrides it again to swap the spec.
 
 =cut
@@ -98,7 +98,7 @@ sub _build_openapi {
 
 The L<OpenAPI::Modern> instance loaded from the engine's C<openapi_file>. Built
 lazily on first use. Only used as fallback when no L</openapi_spec_class> is
-set, and until k437 the operations table built from it comes out empty. Only
+set, and the operations table built from it currently comes out empty. Only
 YAML format OpenAPI specs are currently supported.
 
 =cut
