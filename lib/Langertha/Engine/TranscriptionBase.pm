@@ -3,7 +3,6 @@ package Langertha::Engine::TranscriptionBase;
 our $VERSION = '0.506';
 use Moose;
 use Carp qw( croak );
-use Module::Runtime qw( use_module );
 
 extends 'Langertha::Engine::Remote';
 
@@ -15,9 +14,7 @@ with map { 'Langertha::Role::'.$_ } qw(
   Capabilities
 );
 
-sub _build_openapi_operations {
-  return use_module('Langertha::Spec::OpenAI')->data;
-}
+sub openapi_spec_class { 'Langertha::Spec::OpenAI' }
 
 sub _build_supported_operations {[qw(
   createTranscription

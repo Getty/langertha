@@ -5,7 +5,6 @@ use Moose;
 use File::ShareDir::ProjectDistDir qw( :all );
 use Carp qw( croak );
 use JSON::MaybeXS;
-use Module::Runtime qw( use_module );
 use Langertha::Response;
 use Langertha::ToolCall;
 use Langertha::Reasoning;
@@ -190,9 +189,7 @@ unauthenticated local servers working.
 
 sub openapi_file { yaml => dist_file('Langertha','ollama.yaml') };
 
-sub _build_openapi_operations {
-  return use_module('Langertha::Spec::Ollama')->data;
-}
+sub openapi_spec_class { 'Langertha::Spec::Ollama' }
 
 
 has json_format => (

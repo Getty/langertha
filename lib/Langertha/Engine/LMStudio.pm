@@ -5,7 +5,6 @@ use Moose;
 use Carp qw( croak );
 use JSON::MaybeXS;
 use File::ShareDir::ProjectDistDir qw( :all );
-use Module::Runtime qw( use_module );
 
 extends 'Langertha::Engine::Remote';
 
@@ -161,9 +160,7 @@ C<share/lmstudio.yaml>.
 
 =cut
 
-sub _build_openapi_operations {
-  return use_module('Langertha::Spec::LMStudio')->data;
-}
+sub openapi_spec_class { 'Langertha::Spec::LMStudio' }
 
 sub _build_supported_operations {[qw(
   chat

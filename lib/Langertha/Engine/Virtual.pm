@@ -7,7 +7,6 @@ use Encode ();
 use HTTP::Response;
 use HTTP::Status ();
 use LWP::UserAgent;
-use Module::Runtime qw( use_module );
 use Path::Tiny;
 use Scalar::Util qw( looks_like_number weaken );
 use YAML::PP;
@@ -392,9 +391,7 @@ C<undef>: the engine reads no API key.
 
 =cut
 
-sub _build_openapi_operations {
-  return use_module('Langertha::Spec::OpenAI')->data;
-}
+sub openapi_spec_class { 'Langertha::Spec::OpenAI' }
 
 has rules => (
   is      => 'ro',
