@@ -1,0 +1,15 @@
+---
+class: standard
+created: 2026-12-01T18:34:29Z
+id: 443
+priority: low
+status: backlog
+tags:
+- async
+- cleanup
+title: 'Role::Chat: load Langertha::Content::Image at file level (require inside async
+  sub _prefetch_inline_images_f)'
+updated: 2026-12-01T18:34:29Z
+---
+
+Role/Chat.pm:506 has a require inside async sub _prefetch_inline_images_f (safe today: the block closes before the await, reviewed in k438), :355 a plain-sub require. Hoist use Langertha::Content::Image () (check no load cycle) or add a t/48 subtest for the Gemini image_url path. Also tighten the wording in Plugin/OTel.pm header and t/48 line 2: the abort needs the require block still open when the frame suspends.
