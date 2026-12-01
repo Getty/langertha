@@ -79,7 +79,7 @@ refactors:
 - **0025** — `temperature` emission is gated on resolved reasoning effort for OpenAI reasoning models (drop+carp; `temperature=1` passes)
 - **0026** — Raider/Raid extracted to sibling dist `langertha-raider`; core keeps generic primitives (`RunContext`, `Role::Runnable`) and the seams
 - **0027** — sync LWP fallback for the async `_f` transport (`Request::SyncHTTP`, backend selection in `Role::AsyncHTTP`); IO::Async/Net::Async::HTTP are `recommends`
-- **0028** — public hook surface for sibling dists: `async_request_f`, `async_loop` (`Maybe[loop]`), `langfuse_timestamp`, `Usage->from_raw`; `tool_loop_response` / `tool_loop_calls` (k341); plugin hooks: `plugin_llm_call_failed` (each plugin hears of a call once, caller error unchanged), streams fire `plugin_after_llm_response` once with the aggregated `Response`, optional trailing `$call` on the after/tool hooks (k407, k410); `Usage` `has_*_tokens` reported-predicates, Gemini missing-in-block = reported 0 (k411)
+- **0028** — public hook surface for sibling dists: `async_request_f`, `async_loop` (`Maybe[loop]`), `langfuse_timestamp`, `Usage->from_raw`; `tool_loop_response` / `tool_loop_calls` (k341); plugin hooks: `plugin_llm_call_failed` (each plugin hears of a call once, caller error unchanged), streams fire `plugin_after_llm_response` once with the aggregated `Response`, optional trailing `$call` on the after/tool hooks (k407, k410); `Usage` `has_*_tokens` reported-predicates, Gemini missing-in-block = reported 0 (k411); `Role::PluginHost` name resolution: the first candidate whose file exists wins or dies with Perl's own load error, only a missing file moves on (k436)
 - **0029** — provider manifest v1 (`Langertha::Manifest`): strict structure, open values, no secrets, dialect vocabulary incl. `anthropic-compat`, model-scoped capability allowlist
 - **0030** — server-side tools are a wire-pinned value object (`Langertha::ServerTool`, croaks off its wire) + `Role::ServerTools`/`server_tools` flag; provider-executed calls go to `Response.server_tool_calls`, never `tool_calls`; citations merged, deduped by url without `utm_*`
 - **0031** — `Usage.input_tokens` keeps the wire's meaning; `input_includes_cache` records whether cache reads/writes are in it, and `Pricing` (optional cache rates) prices each token once
@@ -119,7 +119,10 @@ into `.env`.
 key is empty and none is obtainable), so its wire behavior is **documentation-derived, not
 live-verified**; treat `docs.llmhub.t-systems.net` as the source of truth for it
 (→ ADR 0024 / karr #184).
-Test framework: `Test2::Bundle::More`. `dzil release` is forbidden without explicit go-ahead
+Requires perl 5.24 (`cpanfile`, pinned by `t/00_minimum_perl.t`: `Future::AsyncAwait` passes a
+cancel on to the awaited future only from there on).
+Test framework: `Test2::Bundle::More`. Shared test helpers live in `t/lib/Test/` (`FreePort`,
+`FixtureHTTP`, `LocalHTTPDaemon`, `MockAsyncHTTP`, …). `dzil release` is forbidden without explicit go-ahead
 (house rules).
 
 ## OOP / Async / MCP / POD
@@ -129,6 +132,9 @@ Test framework: `Test2::Bundle::More`. `dzil release` is forbidden without expli
   constructors bless from inside XS) — do not "convert it to Moose". → **ADR 0017**.
 - **`Future::AsyncAwait`** (>= 0.66) for all async methods; **IO::Async** event loop when
   `Net::Async::HTTP` is installed, else a blocking sync LWP fallback (IO::Async is `recommends`) → **ADR 0027**.
+- **JSON booleans** go through `JSON::MaybeXS::true` / `false` / `is_bool` (the backend's own
+  objects), never a `JSON::PP::Boolean` class name; `JSON::PP` is not a direct prerequisite.
+  `YAML::PP`'s `boolean => 'JSON::PP'` is the name of a mode, not a use of the class.
 - **MCP**: any `Net::Async::MCP`-compatible client via `mcp_servers` (user-supplied, not a core
   dependency since ADR 0026), `MCP::Server` (tool definitions, `inputSchema` camelCase).
 - **POD**: `@Author::GETTY` PodWeaver. `# ABSTRACT:` required on every `.pm`; inline `=attr`,
@@ -235,7 +241,7 @@ delete the inapplicable flag for their family. → **ADR 0015**.
   **AnthropicCompatible** (`/v1/messages` envelope, parallel to `OpenAICompatible`) ·
   **ResponsesCompatible** (Open-Responses `/v1/responses` + `/v1/agent` envelope, shared by
   `OpenAIResponses` + `Perplexity` via divergence hooks — ADR 0020) ·
-  **OpenAPI** (spec validation) · **ThinkTag** (`<think>` filtering) · **Langfuse** (observability).
+  **OpenAPI** (spec validation; `openapi_spec_class` names the generated `Langertha::Spec::*` class an engine loads lazily, k433) · **ThinkTag** (`<think>` filtering) · **Langfuse** (observability).
 - **Runtime::MetricsPoll** — async Prometheus `/metrics` scrape for self-hosted engines
   (vLLM, SGLang, llama.cpp). URL derived by stripping the trailing `/v1` from the engine's
   `url`; Ollama is intentionally not composed (its stats live at `/api/ps` in JSON).
@@ -280,7 +286,9 @@ delete the inapplicable flag for their family. → **ADR 0015**.
   `cache_wire_format`. → **ADR 0009**.
 - **Langertha::Moment** — the instant a provider reports (`Response.created`); a `Time::Moment`
   subclass that numifies to the Unix epoch and stringifies to the full ISO-8601 stamp.
-  `from_wire` is the lenient inbound door (never dies; an unreadable stamp drops the field).
+  `from_wire` is the lenient inbound door (never dies; an unreadable stamp drops the field);
+  also carries `RateLimit`'s `*_reset_at` instants and the `CachedContent` stamps behind
+  `age_seconds` / `is_expired` (k432).
   Deliberately **not** Moose — the one documented exception, asserted in
   `t/91_response_created.t`. → **ADR 0017**.
 - **Langertha::Stream / Stream::Chunk** — streaming iteration; `Stream::Chunk` carries

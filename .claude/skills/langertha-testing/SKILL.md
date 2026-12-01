@@ -13,9 +13,9 @@ that behavior changes is wrong. Never weaken an assertion to go green.
 | Claim | Layer | How |
 |---|---|---|
 | What goes on the wire | request building | `$engine->chat(...)` etc. build an `HTTP::Request` without sending. Decode the body with a canonical `JSON::MaybeXS` and `is_deeply` the payload (`t/20_chat_requests.t`). |
-| How a server answer is read | response parsing | Feed an `HTTP::Response` into `chat_response`. Use **verbatim captures** from `t/data/` (`<engine>_<case>.json` + `<engine>_<case>.headers.json`), read with `Path::Tiny` `slurp_raw`, never decoded and re-encoded (`t/28_aki_fixtures.t`). |
+| How a server answer is read | response parsing | Feed an `HTTP::Response` into `chat_response`. Use **verbatim captures** from `t/data/` (`<engine>_<case>.json` + `<engine>_<case>.headers.json`), read byte for byte, never decoded and re-encoded, through `Test::FixtureHTTP` (`t/lib/Test/FixtureHTTP.pm`, `fixture_http($name, $ext, $code, $message)` returns the `HTTP::Response`; `t/28_aki_fixtures.t`). |
 | `_f` orchestration, tool loops, `chat_f` rewrites | mocked async | `Test::MockAsyncHTTP` (`t/lib/Test/`) injected via the `_async_http => $mock` constructor arg; script its responses, assert on its recorded requests. |
-| HTTP backends, streaming, error / abort / truncation | transport boundary | Real LWP / `Net::Async::HTTP` against `Test::LocalHTTPDaemon` (`t/lib/Test/LocalHTTPDaemon.pm`, `->start(sub { $http_response })`, `->url`; a CODE-ref content is sent chunked). Reference: `t/45_sync_http_real_lwp.t`. |
+| HTTP backends, streaming, error / abort / truncation | transport boundary | Real LWP / `Net::Async::HTTP` against `Test::LocalHTTPDaemon` (`t/lib/Test/LocalHTTPDaemon.pm`, `->start(sub { $http_response })`, `->url`; a CODE-ref content is sent chunked). Reference: `t/45_sync_http_real_lwp.t`. A dead address (connection refused) comes from `Test::FreePort` (`free_port`, `t/lib/Test/FreePort.pm`); do not bind a server to that port. |
 | What a provider accepts today | live | Only when asked. See below. |
 
 Hard-won rules behind the table:
