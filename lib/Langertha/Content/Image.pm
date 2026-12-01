@@ -4,7 +4,7 @@ our $VERSION = '0.506';
 use Moose;
 use Moose::Util::TypeConstraints qw( subtype as where message );
 use Carp qw( croak );
-use MIME::Base64 qw( encode_base64 decode_base64 );
+use MIME::Base64 qw( encode_base64 );
 use Future;
 use Future::AsyncAwait;
 use Scalar::Util qw( blessed );

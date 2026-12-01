@@ -3,7 +3,6 @@ package Langertha::Reasoning::Profile;
 our $VERSION = '0.506';
 use Moose;
 use Moose::Util::TypeConstraints;
-use Carp qw( croak );
 
 =head1 SYNOPSIS
 

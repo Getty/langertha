@@ -9,7 +9,6 @@ use warnings;
 use Langertha::Engine::Whisper;
 use Langertha::Engine::OpenAI;
 use Langertha::Engine::Groq;
-use Carp qw( croak );
 use Time::HiRes qw( time );
 use Path::Tiny;
 

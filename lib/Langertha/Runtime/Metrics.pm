@@ -3,7 +3,6 @@ package Langertha::Runtime::Metrics;
 our $VERSION = '0.506';
 use Moose;
 use Carp qw( croak );
-use Scalar::Util qw( blessed );
 
 =head1 SYNOPSIS
 

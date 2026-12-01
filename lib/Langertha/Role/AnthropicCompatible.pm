@@ -2,7 +2,7 @@ package Langertha::Role::AnthropicCompatible;
 # ABSTRACT: Role for Anthropic-compatible API format
 our $VERSION = '0.506';
 use Moose::Role;
-use Carp qw( croak carp );
+use Carp qw( croak );
 use JSON::MaybeXS;
 use Langertha::ToolChoice;
 use Langertha::Tool;

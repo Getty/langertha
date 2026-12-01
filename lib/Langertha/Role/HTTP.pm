@@ -14,7 +14,7 @@ use Encode ();
 use File::Spec;
 
 use Langertha::Request::HTTP;
-use HTTP::Request::Common;
+use HTTP::Request::Common ();
 
 requires qw(
   json

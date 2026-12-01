@@ -7,7 +7,6 @@ our $VERSION = '0.506';
 use strict;
 use warnings;
 use Langertha::Engine::OpenAI;
-use Carp qw( croak );
 use Time::HiRes qw( time );
 
 binmode(STDOUT, ":utf8");
