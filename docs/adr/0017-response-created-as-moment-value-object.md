@@ -319,3 +319,10 @@ Further:
   `created`, but the shapes are not all the same *kind*: a bare `60` is a duration, and
   `from_wire` would turn it into an instant in 1970. Any fix has to decide "when" vs "in how
   long" first — `Langertha::Moment` is not a drop-in there.
+
+## Update (k429 — YAML::XS no longer required)
+
+*Why `Time::Moment`* argues that "XS was not a new barrier: `YAML::XS` is already
+runtime-required." That sentence is historic. No code in the distribution ever loaded
+`YAML::XS`, and k429 removed it from the cpanfile. The decision does not rest on it:
+`Time::Moment` still costs one cpanfile line and no new transitive runtime dependencies.
