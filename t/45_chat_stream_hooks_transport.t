@@ -10,12 +10,12 @@ BEGIN {
 }
 
 use Path::Tiny;
-use IO::Socket::INET;
 use HTTP::Response;
 use JSON::MaybeXS;
 use LWP::UserAgent;
 
 use lib path(__FILE__)->parent->child('lib')->stringify;
+use Test::FreePort qw( free_port );
 use Test::LocalHTTPDaemon;
 
 use Langertha::Chat;
@@ -65,13 +65,6 @@ my $server = Test::LocalHTTPDaemon->start( sub {
   return HTTP::Response->new( 200, 'OK', [ 'Content-Type' => 'text/event-stream' ], sub { shift(@events) // '' } );
 } );
 my $base = $server->url;
-
-sub free_port {
-  my $socket = IO::Socket::INET->new( Listen => 1, LocalAddr => '127.0.0.1', LocalPort => 0 ) or die $!;
-  my $port = $socket->sockport;
-  close $socket;
-  return $port;
-}
 
 sub chat_for {
   my ( @engine_args ) = @_;

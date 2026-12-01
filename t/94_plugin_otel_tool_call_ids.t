@@ -6,10 +6,10 @@ use warnings;
 
 use Test2::Bundle::More;
 use Path::Tiny;
-use IO::Socket::INET;
 use JSON::MaybeXS;
 
 use lib path(__FILE__)->parent->child('lib')->stringify;
+use Test::FreePort qw( free_port );
 
 use Test::MockMCP;
 
@@ -60,13 +60,6 @@ my $mcp = Test::MockMCP->new( tools => [
     return ( $name, $input );
   }
   __PACKAGE__->meta->make_immutable;
-}
-
-sub free_port {
-  my $socket = IO::Socket::INET->new( Listen => 1, LocalAddr => '127.0.0.1', LocalPort => 0 ) or die $!;
-  my $port = $socket->sockport;
-  close $socket;
-  return $port;
 }
 
 sub chat_for {

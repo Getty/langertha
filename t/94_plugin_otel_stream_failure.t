@@ -6,10 +6,10 @@ use warnings;
 
 use Test2::Bundle::More;
 use Path::Tiny;
-use IO::Socket::INET;
 use JSON::MaybeXS;
 
 use lib path(__FILE__)->parent->child('lib')->stringify;
+use Test::FreePort qw( free_port );
 
 use Test::MockMCP;
 
@@ -65,13 +65,6 @@ sub engine {
     fallback => answer( 'streamed answer', usage => { prompt_tokens => 7, completion_tokens => 3 } ),
     @extra,
   );
-}
-
-sub free_port {
-  my $socket = IO::Socket::INET->new( Listen => 1, LocalAddr => '127.0.0.1', LocalPort => 0 ) or die $!;
-  my $port = $socket->sockport;
-  close $socket;
-  return $port;
 }
 
 sub chat_with_otel {

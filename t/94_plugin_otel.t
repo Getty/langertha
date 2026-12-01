@@ -6,10 +6,10 @@ use warnings;
 
 use Test2::Bundle::More;
 use Path::Tiny;
-use IO::Socket::INET;
 use JSON::MaybeXS;
 
 use lib path(__FILE__)->parent->child('lib')->stringify;
+use Test::FreePort qw( free_port );
 
 use Test::MockMCP;
 
@@ -60,14 +60,6 @@ sub engine {
     fallback => answer( $SENTINEL{answer}, usage => { prompt_tokens => 3, completion_tokens => 4 } ),
     @extra,
   );
-}
-
-# A port nothing listens on: bound, then closed again.
-sub free_port {
-  my $socket = IO::Socket::INET->new( Listen => 1, LocalAddr => '127.0.0.1', LocalPort => 0 ) or die $!;
-  my $port = $socket->sockport;
-  close $socket;
-  return $port;
 }
 
 # A Chat with the plugin instantiated through the host's plugin spec, so the
