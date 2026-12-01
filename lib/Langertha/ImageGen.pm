@@ -20,7 +20,7 @@ with 'Langertha::Role::PluginHost';
 
     my $image_gen = Langertha::ImageGen->new(
         engine  => $engine,
-        model   => 'gpt-image-2',
+        model   => 'gpt-image-2.6-flare',
         size    => '1024x1024',
         quality => 'high',
         plugins => ['Langfuse'],

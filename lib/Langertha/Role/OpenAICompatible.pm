@@ -124,11 +124,13 @@ Override in an engine to use a provider-specific spec (e.g., Mistral).
 
 sub default_embedding_model { 'text-embedding-3-large' }
 # gpt-image-1 is removed by OpenAI on 2026-10-23 (gpt-image-1-mini, -1.5 and
-# chatgpt-image-latest on 2026-12-01); gpt-image-2 is the default (k308, k313).
+# chatgpt-image-latest on 2026-12-01); gpt-image-2 is deprecated since
+# 2026-11-10 and shut down on 2027-02-10, so gpt-image-2.6-flare, its
+# replacement at the same image-output price, is the default (k308, k313, k398).
 # whisper-1 is the transcription alias OpenAI-compatible servers accept;
 # Engine::OpenAI overrides it with the OpenAI-only gpt-transcribe (k313).
 sub default_transcription_model { 'whisper-1' }
-sub default_image_model { 'gpt-image-2' }
+sub default_image_model { 'gpt-image-2.6-flare' }
 
 # Dynamic model listing
 
@@ -1126,7 +1128,7 @@ sub image_request {
     my $request = $engine->image_request($prompt, %extra);
 
 Generates an OpenAI-format image generation request for the given
-C<$prompt>. Uses C<image_model> (default: C<gpt-image-2>). Accepts
+C<$prompt>. Uses C<image_model> (default: C<gpt-image-2.6-flare>). Accepts
 optional C<model>, C<size>, C<quality> and C<n> via C<%extra>, passed
 through as given. Returns an HTTP request object.
 

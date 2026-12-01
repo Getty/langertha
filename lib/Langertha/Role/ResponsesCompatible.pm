@@ -68,8 +68,8 @@ default baked in:
 
 =over 4
 
-=item * L</_responses_model_kwargs> - C<model> vs C<preset> (or C<models>)
-selection.
+=item * L</_responses_model_kwargs> - C<model> vs C<effort> (a Perplexity
+preset; formerly the C<preset> field) or C<models> selection.
 
 =item * L</_responses_format_kwargs> - structured output slot: OpenAI's
 C<text.format> (flat json_schema) vs the Chat-Completions-shaped top-level
@@ -346,7 +346,7 @@ sub chat_request {
     my $request = $engine->chat_request($messages, %extra);
 
 Builds an Open-Responses request body (C<input> / C<instructions> / model or
-preset / optional structured-output slot / C<reasoning> / C<max_output_tokens>
+effort / optional structured-output slot / C<reasoning> / C<max_output_tokens>
 / C<temperature>) and hands it to L</_responses_dispatch>. Returns an HTTP
 request object.
 
@@ -362,8 +362,9 @@ sub _responses_model_kwargs {
 =method _responses_model_kwargs
 
 Returns the model-selection kwargs for the body. Default emits
-C<< model => chat_model >>. Overridden by consumers that select a C<preset>
-or C<models[]> instead (Perplexity maps its user-facing model ids to presets).
+C<< model => chat_model >>. Overridden by consumers that select a preset
+(Perplexity's C<effort> field, formerly C<preset>) or C<models[]> instead
+(Perplexity maps its user-facing model ids to presets).
 
 =cut
 

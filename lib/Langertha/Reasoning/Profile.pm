@@ -300,7 +300,9 @@ through verbatim, as today).
 =attr off_value
 
 The magic C<thinkingBudget> that disables thinking (Gemini flash / flash-lite:
-C<0>); C<undef> where the family cannot disable (Gemini 2.5 pro).
+C<0>); C<undef> where the family cannot disable (Gemini 2.5 pro) and on the
+Gemini 2.5 catch-all row (any other 2.5 id, e.g. computer-use), where
+switching off is not documented.
 
 =cut
 
@@ -816,11 +818,18 @@ sub _family_profiles {
       budget_min => 128, budget_max => 32768, dynamic_value => -1, can_disable => 0,
       disable_form => 'absent', source => $GEMINI25_SRC,
     ),
+    # Any other 2.5 id (computer-use, live / audio variants not under -flash,
+    # future ids): only Flash and Flash-Lite are documented to take
+    # thinkingBudget 0, so the catch-all claims no off_value and behaves like
+    # Pro -- a thinking_enabled => 0 is dropped with a carp rather than sent as
+    # a budget the model may reject (karr k384 review). The bounds are the
+    # intersection of the documented 2.5 rows (Flash-Lite's 512 floor, Flash's
+    # 24576 ceiling), so a BudgetPolicy clamp never lands on 0 here.
     __PACKAGE__->new(
       model_match => qr/\Agemini-2\.5(?!\d)/,
       control => 'budget', wire_format => 'gemini', levels => [],
-      budget_min => 0, budget_max => 24576, off_value => 0, dynamic_value => -1,
-      disable_form => 'budget_zero', source => $GEMINI25_SRC,
+      budget_min => 512, budget_max => 24576, dynamic_value => -1, can_disable => 0,
+      disable_form => 'absent', source => $GEMINI25_SRC,
     ),
 
     # Gemini 3 thinkingLevel families, most-specific-first: 3.7/3.8-flash and

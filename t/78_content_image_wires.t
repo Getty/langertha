@@ -272,7 +272,7 @@ SKIP: {
     OllamaOpenAI => '{"messages":[{"content":"sys","role":"system"},{"content":"plain user","role":"user"},{"content":"plain assistant","role":"assistant"},{"content":[{"text":"native part","type":"text"}],"role":"user"}],"model":"llama3.3","stream":false}',
     OpenAI => '{"messages":[{"content":"sys","role":"system"},{"content":"plain user","role":"user"},{"content":"plain assistant","role":"assistant"},{"content":[{"text":"native part","type":"text"}],"role":"user"}],"model":"gpt-5.6-terra","stream":false}',
     OpenAIResponses => '{"input":[{"content":"plain user","role":"user"},{"content":"plain assistant","role":"assistant"},{"content":[{"text":"native part","type":"text"}],"role":"user"}],"instructions":"sys","model":"gpt-5.5-pro","stream":false}',
-    Perplexity => '{"input":[{"content":"plain user","role":"user","type":"message"},{"content":"plain assistant","role":"assistant","type":"message"},{"content":[{"text":"native part","type":"text"}],"role":"user","type":"message"}],"instructions":"sys","preset":"fast","stream":false}',
+    Perplexity => '{"effort":"fast","input":[{"content":"plain user","role":"user","type":"message"},{"content":"plain assistant","role":"assistant","type":"message"},{"content":[{"text":"native part","type":"text"}],"role":"user","type":"message"}],"instructions":"sys","stream":false}',
   );
   for my $name ( sort keys %golden ) {
     my $e = engine( $name, @{ $ARGS{$name} }, system_prompt => 'sys' );

@@ -2,6 +2,37 @@ Revision history for Langertha
 
 {{$NEXT}}
 
+    - Gemini 2.5: thinking_enabled => 0 is sent as thinkingBudget 0 on
+      Flash and Flash-Lite. Pro and every other 2.5 id cannot switch
+      thinking off: the switch is dropped with a warning that now says so
+      and points to a low thinking_budget. A per-request thinking_enabled
+      replaces a contradicting engine thinking_budget (and the other way
+      round); thinking_enabled and thinking_budget that contradict each
+      other in one layer croak. The 2.5 TTS and image models take no
+      thinking configuration: supports('thinking_budget') is false and
+      nothing is sent.
+
+    - Gemini: the default model is gemini-3.6-flash, the successor of the
+      retiring gemini-3-flash-preview. It keeps the full thinkingLevel
+      set, so reasoning_effort 'none' and 'minimal' still send 'minimal'.
+
+    - Perplexity Agent API: a preset (sonar, sonar-pro, sonar-reasoning-pro,
+      sonar-deep-research) is sent in the request field 'effort', the
+      name Perplexity gave the field; 'preset' is only a deprecated alias
+      there. The model-to-preset mapping is unchanged, and
+      reasoning_effort still goes out as reasoning.effort.
+
+    - OpenAI image generation: the default model is gpt-image-2.6-flare.
+      gpt-image-2 is deprecated and shuts down on 2027-02-10.
+
+    - AKI (native): the default model is gpt_oss_chat. minimax_m3 is no
+      longer in AKI.IO's public endpoint listing.
+
+    - DeepSeek V4: a bare thinking_enabled => 1 (no reasoning_effort) is
+      sent as thinking: { type: 'enabled' } instead of being dropped with
+      a warning. With an effort level only the effort goes out, and the
+      off switch stays reasoning_effort 'none'.
+
     - Requires perl 5.24. Only from there on does Future::AsyncAwait pass a
       cancel on to the future it awaits; on an older perl a cancelled
       stream or image prefetch kept running.

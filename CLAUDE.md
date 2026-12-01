@@ -209,7 +209,7 @@ Engine::Remote              url required, JSON + HTTP
   sometimes lacks features), `AKIAnthropic` (`/anthropic` shim, `x-api-key`). All provided;
   no endorsement. Unknown-model handling differs per face: `AKIOpenAI` rejects an unknown ID
   loudly; `AKI` (native) errors on a gated/unknown endpoint (e.g. `Client not authorized for
-  endpoint minimax_m3!`) rather than substituting; only the `AKIAnthropic` shim silently answers
+  endpoint <name>!`) rather than substituting; only the `AKIAnthropic` shim silently answers
   with a different model. Check `$response->model` / watch for errors when it matters which model
   replied.
 - **Whisper / `->whisper`** — `Whisper` extends `TranscriptionBase` (transcription only, no
