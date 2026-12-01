@@ -1,0 +1,15 @@
+---
+class: standard
+created: 2026-12-01T05:44:14Z
+id: 441
+priority: low
+status: backlog
+tags:
+- tests
+- moment
+title: 't/47: pin 13- and 14-digit bare integers (milliseconds) and compact digit
+  stamps, or decide'
+updated: 2026-12-01T05:44:14Z
+---
+
+From the doc review: Moment->from_wire reads 13 digits and more as a millisecond epoch (Moment.pm:182). 1786442700000 gives 2026-08-11T10:05:00Z; a compact stamp such as 20260811100500 lands in year 2612, age_seconds 0, is_expired never true. The POD and ADR 0017 now say so, but t/47_gemini_cached_content_timestamps.t only pins the three small values (3600, 2026, 20260811). Pin the 13/14-digit cases or decide that CachedContent should refuse bare integers from the wire.
