@@ -1,0 +1,18 @@
+---
+class: standard
+completed: 2026-12-01T04:55:35Z
+created: 2026-11-30T23:40:57Z
+id: 436
+priority: low
+started: 2026-12-01T04:55:35Z
+status: done
+tags:
+- plugins
+- error-handling
+title: 'PluginHost: a plugin with a syntax error is reported as not found'
+updated: 2026-12-01T04:55:41Z
+---
+
+Role/PluginHost.pm eval { use_module } swallows every load failure, so a broken plugin reads "not found". Langertha::resolve_engine_class already tells missing from broken (_is_missing_module_error). Aligning them changes behavior (a loud error instead of a silent not-found), so decide first.
+
+done in f7c365e
