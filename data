@@ -1,0 +1,18 @@
+---
+class: standard
+completed: 2026-12-01T04:55:24Z
+created: 2026-11-30T23:40:50Z
+id: 435
+priority: low
+started: 2026-12-01T04:55:24Z
+status: done
+tags:
+- cleanup
+- tests
+title: 'Tests: shared free_port / fixture_http helpers in t/lib/Test'
+updated: 2026-12-01T04:55:29Z
+---
+
+free_port is copied five times (t/45_chat_stream_hooks_transport, t/94_plugin_otel x3, t/95_plugin_otel_smoke); fixture_http seven times almost identically (t/12, 22_mistral_transcription, 23_xai_image_requests, 28, 70, 79_openai_tool_call_finish_reason, 91_usage_shim_cache). Move both to t/lib/Test/. Owner: langertha-test-writer.
+
+done in eec2051
