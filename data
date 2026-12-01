@@ -1,0 +1,29 @@
+---
+claimed_at: 2026-12-01T18:34:57Z
+claimed_by: langertha
+class: standard
+completed: 2026-12-01T18:34:52Z
+created: 2026-12-01T03:18:47Z
+id: 438
+priority: medium
+started: 2026-12-01T18:21:56Z
+status: done
+tags:
+- bug
+- async
+title: 'Plugin::OTel and Role::Langfuse: sub-body require inside async subs (k193
+  form) can panic Future::AsyncAwait'
+updated: 2026-12-01T18:34:57Z
+---
+
+Found in the k434 review. Plugin/OTel.pm:747 does require HTTP::Request inside async sub _send_chunks_f right before an await; Role/Langfuse.pm:576 (HTTP::Request), :618 (LWP::UserAgent), :627 (HTTP::Response) have the same shape. Reproduced on perl 5.40.1 / Future::AsyncAwait 0.71 with a pass-through @INC hook and a synthetic host that has not loaded HTTP::Request and whose send suspends: "Future::AsyncAwait panic: SAVEt_SV with gv != PL_errgv ($main::INC)" (the form t/48_async_require_inc_hook.t describes, k193). Not reachable with a real engine as host, since Role::HTTP preloads the modules; a sibling host might reach it, unchecked. Fix: use HTTP::Request () etc. at file level; also CachedContent.pm:446 require Time::Local (core, plain). Owner: langertha-async-worker.
+
+2026-12-01 18:08 Repro (perl 5.40.1, FAA 0.71, pass-through @INC hook, synthetic host with pending _async_do_request_f, HTTP::Request not preloaded): Plugin::OTel->flush_f aborts with 'Future::AsyncAwait panic: TODO: Unsure how to handle a savestack entry of SAVEt_SV with gv != PL_errgv ($main::INC)', exit 134. Role::Langfuse->_langfuse_send_chunks_f with the same host does NOT panic: its three requires sit in plain subs (_langfuse_ingestion_request, _langfuse_send_f, an ->else callback), so the local $INC is unwound at sub return before the await (same reason as the k193 _otlp_json fix). Hoisting them anyway (house rule: use at file level; all hard prereqs). CachedContent.pm no longer has require Time::Local (removed by k432, c28914f): nothing to do there.
+
+2026-12-01 18:16 Fix in tree: Plugin::OTel and Role::Langfuse load HTTP::Request / HTTP::Response / LWP::UserAgent with use X () at file level (all hard requires via HTTP::Message + LWP::UserAgent). t/48 extended: bare PendingHost (loads no HTTP module) flushing Plugin::OTel and Plugin::Langfuse through a pending request. Red before the fix: OTel subtest 'child perl was not killed by a signal' got 6 (SIGABRT, the $main::INC panic); Langfuse subtest green before (guard; mutation check moving a lazy require into _langfuse_send_chunks_f turns it red). ADR 0027: k438 Update appended (k434 Update's last sentence is stale). Changes: rewrote the existing Internal bullet instead of adding one (Plugin::OTel unreleased, so its abort never shipped). Also found, out of scope: Role/Chat.pm:506 require Langertha::Content::Image inside async sub _prefetch_inline_images_f; not an abort (inside an elsif block with my, unwound by its LEAVE before the await) but the same house-rule shape.
+
+2026-12-01 18:17 Verified the Chat.pm:506 note: Gemini engine, coderef @INC hook, Content::Image not preloaded, pending client -> _prefetch_inline_images_f suspends, exit 0, no abort.
+
+2026-12-01 18:21 Done, commit-ready, not committed. Changed: lib/Langertha/Plugin/OTel.pm (use HTTP::Request () at file level, require removed from async _send_chunks_f), lib/Langertha/Role/Langfuse.pm (use HTTP::Request/HTTP::Response/LWP::UserAgent () at file level, three sub-body requires removed), t/48_async_require_inc_hook.t (bare PendingHost + two subtests: Plugin::OTel flush_f and Plugin::Langfuse flush_f through a pending request under a pass-through @INC hook), docs/adr/0027 (k438 Update), Changes (existing Internal bullet rewritten, no new bullet). CachedContent: nothing to do, Time::Local was already gone (k432). Verified: t/48 red before (OTel subtest: signal 6, the $main::INC panic), green after; full prove -lr t/ in env -i (PATH, HOME, PERL5LIB) PASS, Files=262 Tests=11528, 14 live t/8x files skipped (TEST_LANGERTHA_LIVE unset); DZIL_DOCKER_API_SKIP=1 dzil build rc=0; perlcritic clean on both modules.
+
+2026-12-01 18:34 Committed as c5b8571; reviewed green (262 files, 14 live skipped).
