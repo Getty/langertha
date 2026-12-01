@@ -2,6 +2,39 @@ Revision history for Langertha
 
 {{$NEXT}}
 
+    - No longer requires YAML::XS, which nothing loaded. Perl::Critic is a
+      develop prerequisite only, Math::Vector::Similarity (used by one
+      live test) is recommended instead of required.
+
+    - Langertha::CachedContent reads createTime / updateTime / expireTime
+      through Langertha::Moment, like every other provider timestamp:
+      age_seconds and is_expired no longer die on an impossible stamp (a
+      30 February, a leap second), a year before 1000 or an offset past
+      18 hours counts as no timestamp, stamps without seconds, with a
+      space or lowercase letters, and a bare epoch are read; a bare
+      integer is read as a Unix epoch.
+
+    - Role::OpenAPI has an openapi_spec_class method naming the generated
+      Langertha::Spec class an engine reads its operations from; a
+      subclass overrides it to use another spec. The class is still
+      loaded on first use only.
+
+    - Engine resolution and the Net::Async::HTTP connect check find a
+      module's file through Module::Runtime; hard dependencies (URI,
+      Socket, HTTP::Response, HTTP::Request, HTTP::Date, LWP::UserAgent)
+      load at compile time instead of inside methods. No behaviour
+      change; the load error of a missing module in the connect check now
+      ends on Module::Runtime's line instead of the check's own.
+
+    - Role::PluginHost: a plugin that exists but fails to load (syntax
+      error, missing dependency, error at load time) now dies with its
+      own load error instead of 'Plugin X not found'; a plugin that does
+      not exist still reads 'not found' as before. The first existing
+      candidate wins or dies: no fallback past a broken one.
+
+    - Langertha::Plugin::Langfuse stamps its event ids and timestamps
+      with the same code as the engine's Langfuse role.
+
     - Requires perl 5.24: only from there on does Future::AsyncAwait pass a
       cancel on to the future it awaits, so on an older perl a cancelled
       stream or image prefetch kept running.
