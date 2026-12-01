@@ -1,0 +1,19 @@
+---
+class: standard
+completed: 2026-12-01T04:55:13Z
+created: 2026-11-30T23:40:44Z
+id: 434
+priority: low
+started: 2026-12-01T04:55:13Z
+status: done
+tags:
+- cleanup
+- async
+title: 'Transport: Module::Runtime for module loading, hoist hard requires to use
+  (async-worker)'
+updated: 2026-12-01T04:55:18Z
+---
+
+Langertha.pm _module_path re-implements Module::Runtime::module_notional_filename (already imported); HTTP/ConnectCheck.pm builds the file path by hand (= require_module). Repeated sub-body requires of hard deps: Socket x3 in HTTP/UserAgent (Content/Image already uses it), URI x4 in Content/Image, HTTP::Response in Role/HTTP, Role/Tools, HTTP/UserAgent, URI in Gemini/AnthropicCompatible/Trace::OTLP, HTTP::Date in RateLimit. Intentionally lazy and out of scope: IO::Async, Net::Async::HTTP, Compress::Raw::*, Net::SSLeay, LWP::Protocol::http(s) hook patching, internal Langertha::* requires (possible load cycles, unchecked). Owner: langertha-async-worker for the transport files.
+
+done in 12a27e0
