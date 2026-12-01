@@ -6,6 +6,9 @@ use Future::AsyncAwait;
 use JSON::MaybeXS ();
 use Future;
 use Hash::Util::FieldHash ();
+# Loaded here, not in _send_chunks_f: a first-time require in an async sub's
+# own frame aborts Future::AsyncAwait under a coderef @INC hook (k438, t/48).
+use HTTP::Request ();
 use Scalar::Util qw( blessed );
 use Time::HiRes ();
 use Langertha::Role::Langfuse ();
@@ -744,7 +747,6 @@ async sub _send_chunks_f {
       warn "OTLP trace export: could not encode " . scalar(@$chunk) . " span(s): $error\n";
       next;
     }
-    require HTTP::Request;
     # The body is OTLP JSON, so the plugin owns Content-Type: a configured
     # one, in any casing, would otherwise be sent beside it.
     my %headers = %{ $args{headers} || {} };

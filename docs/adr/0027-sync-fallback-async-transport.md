@@ -318,3 +318,22 @@ Two housekeeping changes that touch this ADR's transport code without changing i
   `ConnectCheck`; `Compress::Raw::*`, the `LWP::Protocol::http(s)` hook patching and internal
   `Langertha::*` requires were left lazy on purpose. `Role::Langfuse` still requires
   `HTTP::Request` / `HTTP::Response` inside two helpers.
+
+## Update (k438 — the trace transport loads its HTTP modules at compile time too)
+
+The last sentence of the k434 Update no longer holds. `Role::Langfuse` (the ingestion transport
+that `Plugin::Langfuse` and `Plugin::OTel` share) loads `HTTP::Request`, `HTTP::Response` and
+`LWP::UserAgent`, and `Plugin::OTel` loads `HTTP::Request`, with `use X ()` at the top of the
+file; all three are `requires` (through `HTTP::Message` and `LWP::UserAgent`), so the sync
+fallback needs nothing new.
+
+The reason is the k193 abort, not only house style. `Plugin::OTel::_send_chunks_f` required
+`HTTP::Request` in its own frame, inside the loop body, right before it awaited the send. With a
+coderef in `@INC`, perl 5.38+ localizes `$INC` around the hook call, and Future::AsyncAwait 0.71
+aborts the process when it suspends a frame that still holds that savestack entry
+(`Future::AsyncAwait panic: ... SAVEt_SV with gv != PL_errgv ($main::INC)`). A Langertha engine
+as host never reached it, because `Role::HTTP` loads `HTTP::Request` with the engine; a bare host
+whose send suspends did. `Role::Langfuse`'s requires sat in plain subs, whose `local $INC` is
+unwound when the sub returns, so that path never aborted; they moved with it. Test:
+`t/48_async_require_inc_hook.t` (a host that loads no HTTP module, flushing both plugins through
+a pending request).

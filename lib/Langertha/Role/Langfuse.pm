@@ -9,6 +9,9 @@ use MIME::Base64 qw( encode_base64 );
 use Scalar::Util qw( blessed );
 use Future;
 use Future::AsyncAwait;
+use HTTP::Request ();
+use HTTP::Response ();
+use LWP::UserAgent ();
 
 =head1 SYNOPSIS
 
@@ -570,7 +573,6 @@ not become one body that Langfuse rejects for its size.
 
 sub _langfuse_ingestion_request {
   my ( $class, %args ) = @_;
-  require HTTP::Request;
   my $auth = encode_base64( $args{public_key} . ':' . $args{secret_key}, '' );
   return HTTP::Request->new(
     POST => $args{url} . '/api/public/ingestion',
@@ -612,7 +614,6 @@ sub _langfuse_send_f {
   my ( $class, $engine, $request, %args ) = @_;
   my $http = $engine ? $engine->_async_http : undef;
   unless ( blessed($http) && !$http->isa('Langertha::Request::SyncHTTP') ) {
-    require LWP::UserAgent;
     my $ua = LWP::UserAgent->new( agent => $args{agent}, timeout => $args{timeout} );
     return Future->done( $ua->request($request) );
   }
@@ -621,7 +622,6 @@ sub _langfuse_send_f {
       my ( $message ) = @_;
       $message = ( split /\n/, "$message" )[0] // 'request failed';
       # Same shape LWP gives a transport failure, so both paths report alike.
-      require HTTP::Response;
       return Future->done( HTTP::Response->new(
         500, $message, [ 'Client-Warning' => 'Internal response' ],
       ) );

@@ -97,17 +97,17 @@ Revision history for Langertha
       constructor call that dies.
     - Langertha::Reasoning::Profile: each profile's source names its
       origin in words and a date.
-    - Internal: unused imports removed; in the modules that used to
-      require URI, Socket, HTTP::Request, HTTP::Response, HTTP::Date or
-      LWP::UserAgent inside a method, these load at compile time instead;
-      module files are found through Module::Runtime (the load error of a
-      missing module in the Net::Async::HTTP connect check now ends on
-      Module::Runtime's line); Plugin::Langfuse shares its id and
-      timestamp formatting with the engine's Langfuse role, and its
-      snapshot and flush code moved into an internal role; test fixes for
-      Windows (tests that need a forked HTTP daemon skip there), perl
-      5.24/5.26, long-double perls and installs without the async
-      modules.
+    - Internal: unused imports removed; URI, Socket, HTTP::Request,
+      HTTP::Response, HTTP::Date and LWP::UserAgent load at compile time
+      in every module that uses them (Role::Langfuse and Plugin::OTel
+      included), never inside a method; module files are found through
+      Module::Runtime (the load error of a missing module in the
+      Net::Async::HTTP connect check now ends on Module::Runtime's line);
+      Plugin::Langfuse shares its id and timestamp formatting with the
+      engine's Langfuse role, and its snapshot and flush code moved into
+      an internal role; test fixes for Windows (tests that need a forked
+      HTTP daemon skip there), perl 5.24/5.26, long-double perls and
+      installs without the async modules.
 
 0.505     2026-11-05 15:50:14Z
 
