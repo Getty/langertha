@@ -1,0 +1,14 @@
+---
+class: standard
+created: 2026-12-01T03:34:56Z
+id: 440
+priority: low
+status: backlog
+tags:
+- performance
+- streaming
+title: Lighter tool-call delta parser for Skeid's Ollama stream (avoid loading Engine::OpenAIBase)
+updated: 2026-12-01T03:34:56Z
+---
+
+Skeid Protocol/Ollama/Stream.pm needs Langertha::Engine::OpenAIBase only to parse tool-call deltas; loading it costs ~138 modules and ~3 s CPU on a loaded box per process. A small stream-delta helper in core (value-object side, no engine) would let Skeid drop the dependency. Origin: Fable review of skeid k147. Streaming lane: langertha-async-worker or wire-worker.
