@@ -8,7 +8,7 @@ use warnings;
 use Carp ();
 use Import::Into;
 use Module::Pluggable::Object ();
-use Module::Runtime qw( require_module use_module );
+use Module::Runtime qw( is_module_name module_notional_filename require_module use_module );
 
 my %_sugar_plugins;  # per-class plugin accumulator
 
@@ -50,17 +50,13 @@ sub import {
   }
 }
 
-sub _module_path {
-  my ($module) = @_;
-  my $path = $module;
-  $path =~ s{::}{/}g;
-  return $path . '.pm';
-}
-
 sub _is_missing_module_error {
   my ($err, $module) = @_;
   return 0 unless defined $err && length $err;
-  my $pm_path = _module_path($module);
+  # require_module refused a name that is not a module name before looking for
+  # a file; module_notional_filename would die on it here instead.
+  return 0 unless is_module_name($module);
+  my $pm_path = module_notional_filename($module);
   return index($err, "Can't locate $pm_path in \@INC") >= 0 ? 1 : 0;
 }
 

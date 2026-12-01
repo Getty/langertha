@@ -3,6 +3,7 @@ package Langertha::HTTP::ConnectCheck;
 our $VERSION = '0.506';
 use strict;
 use warnings;
+use Module::Runtime qw( require_module );
 use URI;
 
 =head1 SYNOPSIS
@@ -78,9 +79,8 @@ sub connect_error {
     : $scheme.' URL';
   for my $need ( \@CONNECTOR, $ssl ? \@SSL : () ) {
     my ( $module, $min_version, $why ) = @{$need};
-    ( my $file = "$module.pm" ) =~ s{::}{/}g;
     local $@;
-    next if eval { require $file; $module->VERSION($min_version) if defined $min_version; 1 };
+    next if eval { require_module($module); $module->VERSION($min_version) if defined $min_version; 1 };
     my ($reason) = split /\n/, $@;
     return "cannot connect to $target: $module failed to load ($reason); $why";
   }

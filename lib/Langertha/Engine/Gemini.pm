@@ -4,6 +4,7 @@ our $VERSION = '0.506';
 use Moose;
 use Carp qw( croak );
 use JSON::MaybeXS;
+use URI ();
 use Langertha::ToolChoice;
 use Langertha::Response;
 use Langertha::ToolCall;
@@ -991,7 +992,6 @@ sub list_models_request {
 
   # Add pagination params if provided
   if (%params) {
-    require URI;
     my $uri = URI->new($url);
     my %query = $uri->query_form;
     $uri->query_form(%query, %params);

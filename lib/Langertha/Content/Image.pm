@@ -10,6 +10,9 @@ use Future::AsyncAwait;
 use Scalar::Util qw( blessed );
 use Socket qw( getaddrinfo getnameinfo inet_pton AF_INET AF_INET6 SOCK_STREAM
   NI_NUMERICHOST NIx_NOSERV );
+use HTTP::Request ();
+use LWP::UserAgent ();
+use URI ();
 
 with 'Langertha::Content';
 
@@ -266,7 +269,6 @@ sub ensure_base64 {
   $self->_check_url_filter( $self->url, $limit{url_filter} );
 
   my $secs = $opt{timeout} // 30;
-  require LWP::UserAgent;
   my %state = ( checked => { _uri_key( $self->url ) => 1 } );   # vetted above
   my $ua = $self->_guard_ua( LWP::UserAgent->new(
     agent => 'Langertha-Content-Image/'.$VERSION,
@@ -328,7 +330,6 @@ async sub ensure_base64_f {
 # ensure_base64 croaks.
 sub _fetch_one_f {
   my ( $self, $http, $url, %args ) = @_;
-  require HTTP::Request;
   my $request = HTTP::Request->new( GET => $url,
     [ 'User-Agent' => 'Langertha-Content-Image/'.$VERSION ] );
   my $orig = $self->url;
@@ -359,7 +360,6 @@ async sub _fetch_net_async_f {
   # Preventive, not reproduced: t/47 scans this frame and finds no freed value
   # in its @_ even without the line; cleared like ensure_base64_f's (k418).
   @_ = ();
-  require URI;
   my $max = $limit->{max_bytes};
   my $uri = URI->new( $self->url );
   my $previous;
@@ -516,7 +516,6 @@ sub _guard_ua {
 # to allow; a filter that dies refuses, and its error is reported.
 sub _filter_verdict {
   my ( $filter, $url ) = @_;
-  require URI;
   my $ok;
   return ( 0, $@ =~ s/\s+\z//r ) unless eval { $ok = $filter->( URI->new("$url") ); 1 };
   return ( $ok ? 1 : 0, undef );
@@ -525,7 +524,6 @@ sub _filter_verdict {
 # A URL's canonical string, so a URL the filter already passed is not asked
 # (and resolved) twice.
 sub _uri_key {
-  require URI;
   return URI->new("$_[0]")->canonical->as_string;
 }
 
@@ -1004,7 +1002,6 @@ sub _check_fetch_scheme {
 # Decodes a data: URL image in process, no I/O.
 sub _inline_data_url {
   my ($self) = @_;
-  require URI;
   my $uri = URI->new( $self->url );
   my $bytes = $uri->data;
   croak "ensure_base64: cannot decode data: URL" unless defined $bytes;

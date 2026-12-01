@@ -7,7 +7,9 @@ use MooseX::NonMoose;
 extends 'LWP::UserAgent';
 
 use Carp qw( croak );
+use HTTP::Response ();
 use Scalar::Util ();
+use Socket ();
 use Langertha::HTTP::Redirect;
 
 =head1 SYNOPSIS
@@ -117,7 +119,6 @@ sub BUILD {
 sub connect_address_error {
   my ($address) = @_;
   return 'connect_address must be an IP address literal, not undef' unless defined $address;
-  require Socket;
   return undef if $address =~ /\A[0-9.]+\z/ && Socket::inet_pton( Socket::AF_INET(), $address );
   return undef if $address =~ /:/ && $address !~ /[\[\]%]/ && Socket::inet_pton( Socket::AF_INET6(), $address );
   return "connect_address must be an IPv4 or IPv6 address literal (no brackets, port or scope), not '$address'";
@@ -326,13 +327,11 @@ described there.
 
 sub _is_address {
   my ($host) = @_;
-  require Socket;
   return ( Socket::inet_pton( Socket::AF_INET(), $host ) || Socket::inet_pton( Socket::AF_INET6(), $host ) ) ? 1 : 0;
 }
 
 sub same_address {
   my ( $left, $right ) = @_;
-  require Socket;
   for my $family ( Socket::AF_INET(), Socket::AF_INET6() ) {
     my ( $l, $r ) = map { Socket::inet_pton( $family, $_ ) } $left, $right;
     return 1 if defined $l && defined $r && $l eq $r;
@@ -355,7 +354,6 @@ an IPv6 socket matches its IPv4 form.
 # The error response LWP itself gives for a request it could not send.
 sub _pin_failure {
   my ( $request, $message ) = @_;
-  require HTTP::Response;
   my $response = HTTP::Response->new( 500, $message, [ 'Client-Warning' => 'Internal response',
     'Content-Type' => 'text/plain' ], "$message\n" );
   $response->request($request);

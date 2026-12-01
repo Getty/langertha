@@ -7,6 +7,7 @@ use Carp qw( croak );
 use JSON::MaybeXS;
 use Scalar::Util qw( blessed refaddr );
 use Log::Any qw( $log );
+use HTTP::Response ();
 use Langertha::Tool;
 use Langertha::ToolCall;
 use Langertha::ToolResult;
@@ -546,7 +547,6 @@ as it was.
 # real response, so it is kept as it was -- karr k338.
 sub _chat_response_from_data {
   my ( $self, $data ) = @_;
-  require HTTP::Response;
   my $http = HTTP::Response->new( 200, 'OK',
     [ 'Content-Type' => 'application/json' ], $self->json->encode($data) );
   return $self->chat_response($http) unless $self->can('_last_rate_limit');

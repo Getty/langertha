@@ -2,6 +2,7 @@ package Langertha::RateLimit;
 # ABSTRACT: Rate limit information from API response headers
 our $VERSION = '0.506';
 use Moose;
+use HTTP::Date ();
 use Langertha::Moment;
 
 =head1 SYNOPSIS
@@ -350,7 +351,6 @@ sub _parse_retry_after {
   return undef unless defined $value;
   ( my $trimmed = $value ) =~ s/\A\s+|\s+\z//g;
   return $trimmed + 0 if $trimmed =~ /\A[0-9]+(?:\.[0-9]+)?\z/;
-  require HTTP::Date;
   my $epoch = HTTP::Date::str2time($trimmed);
   return undef unless defined $epoch;
   $received //= Langertha::Moment->now_utc;

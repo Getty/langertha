@@ -10,6 +10,7 @@ use Time::HiRes qw( gettimeofday tv_interval );
 use URI;
 use URI::Escape ();
 use LWP::UserAgent;
+use HTTP::Response ();
 use Encode ();
 use File::Spec;
 
@@ -402,7 +403,6 @@ sub _bounded_decoded_content {
   my $max = $self->response_max_bytes;
   return $response->decoded_content(%opt) unless $max;
   require Langertha::HTTP::BoundedDecode;
-  require HTTP::Response;
   my $bytes = Langertha::HTTP::BoundedDecode::decode_within(
     $response->content, scalar $response->header('Content-Encoding'), $max, {
       too_big     => sub { croak "".(ref $self)." response body exceeds response_max_bytes ($_[0])" },

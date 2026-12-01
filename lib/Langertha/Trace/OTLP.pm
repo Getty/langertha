@@ -6,6 +6,7 @@ use Carp qw( croak );
 use JSON::MaybeXS ();
 use B ();
 use Scalar::Util qw( blessed looks_like_number );
+use URI ();
 use mro;
 
 =head1 SYNOPSIS
@@ -584,7 +585,6 @@ sub request_attributes {
   if ( $can->('url') ) {
     my $url = eval { $engine->url };
     if ( defined $url && !ref $url && length $url ) {
-      require URI;
       my $uri = URI->new($url);
       if ( $uri->can('host') && length( $uri->host // '' ) ) {
         $attr{'server.address'} = $uri->host;
