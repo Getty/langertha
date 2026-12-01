@@ -16,7 +16,7 @@ Revision history for Langertha
       30 February, a leap second). A year before 1000 or an offset past
       18 hours counts as no timestamp. Stamps without seconds, with a
       space or with lowercase letters are read. A bare integer is read as
-      a Unix epoch in seconds.
+      a Unix epoch (seconds; 13 digits and more as milliseconds).
     - Plugin hooks for streamed and failed chat calls: Langertha::Chat
       fires plugin_after_llm_response after a stream (the whole stream as
       one Langertha::Response, { stream => 1 } as third argument) and the
@@ -39,9 +39,8 @@ Revision history for Langertha
       a transport or a host. A Perl float is sent the same way on every
       perl: as a stringValue with 15 significant digits (1e+20,
       0.333333333333333); under an integer attribute as an intValue only
-      below 2**53, otherwise as a stringValue such as 1e+17. Long-double
-      and quadmath perls wrote more digits and sent an intValue. Strings
-      and Perl integers keep their spelling; doubleValue is unchanged.
+      below 2**53, otherwise as a stringValue such as 1e+17. Strings and
+      Perl integers keep their spelling.
     - Plugin::Langfuse records streamed generations and failed ones at
       level ERROR.
     - Langertha::Usage gains has_input_tokens, has_output_tokens and
@@ -58,8 +57,7 @@ Revision history for Langertha
       5.36 and later) in its resource attributes as boolValue true or
       false, like a JSON boolean, whatever the JSON backend. It was sent
       as doubleValue 1 or stringValue "". This needs JSON::MaybeXS
-      1.004006; with an older one core booleans are sent as before. The
-      trace export is unchanged.
+      1.004006; with an older one core booleans are sent as before.
     - Role::OpenAPI has an openapi_spec_class method naming the generated
       Langertha::Spec class an engine reads its operations from. A
       subclass overrides it to use another spec. The class is loaded on
@@ -96,16 +94,20 @@ Revision history for Langertha
       instead of required.
     - Documentation: the Plugin::Langfuse SYNOPSIS builds the plugin
       through its host (plugins => [ Langfuse => {...} ]) instead of a
-      constructor call that dies; each reasoning profile names its source
-      in words and a date.
-    - Internal: unused imports removed; hard dependencies (URI, Socket,
-      HTTP::Request, HTTP::Response, HTTP::Date, LWP::UserAgent) load at
-      compile time and module files are found through Module::Runtime
-      (the load error of a missing module in the Net::Async::HTTP connect
-      check now ends on Module::Runtime's line); Plugin::Langfuse shares
-      its id and timestamp formatting with the engine's Langfuse role,
-      and its snapshot and flush code moved into an internal role; the
-      test suite runs on Windows and on old perls.
+      constructor call that dies.
+    - Langertha::Reasoning::Profile: each profile's source names its
+      origin in words and a date.
+    - Internal: unused imports removed; in the modules that used to
+      require URI, Socket, HTTP::Request, HTTP::Response, HTTP::Date or
+      LWP::UserAgent inside a method, these load at compile time instead;
+      module files are found through Module::Runtime (the load error of a
+      missing module in the Net::Async::HTTP connect check now ends on
+      Module::Runtime's line); Plugin::Langfuse shares its id and
+      timestamp formatting with the engine's Langfuse role, and its
+      snapshot and flush code moved into an internal role; test fixes for
+      Windows (tests that need a forked HTTP daemon skip there), perl
+      5.24/5.26, long-double perls and installs without the async
+      modules.
 
 0.505     2026-11-05 15:50:14Z
 
