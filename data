@@ -1,0 +1,19 @@
+---
+class: standard
+completed: 2026-12-01T04:55:01Z
+created: 2026-11-30T23:40:38Z
+id: 433
+priority: low
+started: 2026-12-01T04:55:01Z
+status: done
+tags:
+- cleanup
+- engines
+title: 'Role::OpenAPI: one spec-class resolver instead of six _build_openapi_operations
+  loaders'
+updated: 2026-12-01T04:55:07Z
+---
+
+Six identical `use_module("Langertha::Spec::X")->data` builders: Engine/OpenAIBase, TranscriptionBase, Virtual (all Spec::OpenAI), Mistral, Ollama, LMStudio. Proposal: Role::OpenAPI gets an overridable openapi_spec_class and loads lazily; engines declare a one-liner. Keep the lazy load. ADR 0016 only mentions _build_openapi_operations as a collision example, no decision touched.
+
+done in f642a89
