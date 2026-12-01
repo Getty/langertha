@@ -1,0 +1,17 @@
+---
+class: standard
+created: 2026-12-01T02:44:18Z
+id: 437
+priority: low
+status: backlog
+tags:
+- bug
+- openapi
+title: Role::OpenAPI YAML fallback reads the document root with get('/') and gets
+  an empty operations table
+updated: 2026-12-01T05:44:27Z
+---
+
+Found while doing k433: the YAML fallback in Role::OpenAPI reads openapi_document->get(slash). That goes to Mojo::JSON::Pointer (Mojolicious 9.49) where "/" means the member named empty string, not the root, so the operations table comes out empty (0 operations from share/ollama.yaml). No engine in this distribution uses that path (all 30 name a Spec class), a third-party consumer would. Probable fix: get(""). Pin with a test (t/10_openapi_spec_class.t has a todo block that passes when "/" is mapped to the root). Also update ADR 0016 collision table rows for Ollama and LMStudio: the colliding method is now openapi_spec_class (LMStudio: plus _build_supported_operations).
+
+When fixed: drop the sentence in lib/Langertha/Role/OpenAPI.pm POD (openapi_spec_class and openapi attribute) that says the YAML fallback currently yields an empty operations table.
