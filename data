@@ -1,0 +1,18 @@
+---
+class: standard
+completed: 2026-12-01T04:54:08Z
+created: 2026-11-30T23:40:12Z
+id: 429
+priority: low
+started: 2026-12-01T04:54:08Z
+status: done
+tags:
+- cleanup
+- cpanfile
+title: 'cpanfile: drop unused YAML::XS, move Perl::Critic to develop, tidy test prereqs'
+updated: 2026-12-01T04:54:20Z
+---
+
+Audit after the JSON::PP drop (086dfa6). YAML::XS is never used (grep lib bin maint t finds nothing; ADR 0017 cites it as "already required", note that it is now historic). Perl::Critic / Test::Perl::Critic are only used by the author-only critic test: move the pin to `on develop`, drop the Test::Perl::Critic line. Math::Vector::Similarity is only loaded behind the live gate in t/82 (eval require + skip_all): recommends. Module::Runtime is listed twice. JSON::Schema::Modern 0.617 is not used directly and only lifts OpenAPI::Modern floor 0.616 to 0.617 with no recorded reason (k-card: check bd935f5). Optional: versionless core entries (Compress::Raw::*, MIME::Base64, Time::HiRes). Behavior-neutral; check dzil listdeps --author still installs the critic in CI.
+
+done in 8eb054c
