@@ -383,7 +383,9 @@ and the server.
 The stamp is read with L<Langertha::Moment/from_wire>, the lenient door every
 provider timestamp goes through, so a malformed stamp never dies. A bare
 integer string such as C<3600>, C<2026> or C<20260811> is read as a Unix epoch
-in seconds, an instant in 1970, so the age is decades rather than C<undef>.
+in seconds (below 1e12), an instant in 1970, so the age is decades rather than
+C<undef>. From 13 digits on it is read as milliseconds, so a compact stamp such
+as C<20260811100500> lands in year 2612 and its age is C<0>.
 
 =cut
 
@@ -415,8 +417,10 @@ an absolute expiry. Returns false when no expiry information is available.
 
 L</expire_time> is read with L<Langertha::Moment/from_wire>: a stamp it cannot
 read returns false (C<ttl> is not consulted then), and a bare integer string
-such as C<3600>, C<2026> or C<20260811> is read as a Unix epoch in seconds, an
-instant in 1970, so the cache counts as expired.
+such as C<3600>, C<2026> or C<20260811> is read as a Unix epoch in seconds
+(below 1e12), an instant in 1970, so the cache counts as expired. From 13
+digits on it is read as milliseconds, so a compact stamp such as
+C<20260811100500> lands in year 2612 and the cache never counts as expired.
 
 =cut
 

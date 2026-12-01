@@ -122,10 +122,12 @@ attribute
 
 =item * C<resource_attributes> — HashRef of extra resource attributes
 (e.g. C<< { trace_id => 'trace-123' } >> to attach a trace context). A value
-that looks like a number goes out as C<doubleValue>, a boolean as
-C<boolValue> (a JSON boolean of any backend, or a core boolean C<!!1> / C<!!0>
-on perl 5.36 and later, always as C<true> / C<false>), anything else as
-C<stringValue>.
+A plain decimal number (C<-12>, C<1.5>) goes out as C<doubleValue> (C<1e3>,
+C<+1> and C<.5> go out as C<stringValue>), a boolean as C<boolValue>, always as
+C<true> / C<false>: a JSON boolean of any backend, or a core boolean C<!!1> /
+C<!!0> on perl 5.36 and later with L<JSON::MaybeXS> 1.004006 or later (with an
+older one it goes out as C<doubleValue> 1 or C<stringValue> C<"">). Anything
+else is a C<stringValue>.
 
 =item * C<scope_name> — instrumentation scope name (default C<'langertha'>)
 

@@ -344,7 +344,10 @@ behaviour change in places, pinned in `t/47_gemini_cached_content_timestamps.t`:
 - An unreadable `expire_time` makes `is_expired` false without falling back to `ttl`; an
   unreadable `update_time` / `create_time` makes `age_seconds` `undef`. None of them dies.
 - A **bare integer string** (`3600`, `2026`, `20260811`) is read as a Unix epoch in seconds, an
-  instant in 1970, so the cache is decades old and `is_expired` is true. That is deliberate and
-  pinned: it is what `from_wire` does with a digit string. It also means the statement in
+  instant in 1970, so the cache is decades old and `is_expired` is true. Below 1e12 that is
+  seconds; from 13 digits on `from_wire` reads milliseconds, so a compact stamp such as
+  `20260811100500` lands in year 2612 and is never expired (`1786442700000` reads as
+  `2026-08-11T10:05:00Z`). Only the small values are pinned. That is deliberate: it is what
+  `from_wire` does with a digit string. It also means the statement in
   decision 2 that bare `2026` is rejected holds only for the ISO-8601 branch (`from_string`),
   not for `from_wire` as a whole.

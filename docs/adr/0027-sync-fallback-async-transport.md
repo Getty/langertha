@@ -311,6 +311,10 @@ Two housekeeping changes that touch this ADR's transport code without changing i
   top of the file** (`HTTP::Request`, `HTTP::Response`, `HTTP::Date`, `LWP::UserAgent`, `URI`,
   `Socket`: `Content::Image`, `HTTP::UserAgent`, `Role::HTTP`, `Role::AnthropicCompatible`,
   `Role::Tools`, `RateLimit`, `Engine::Gemini`, `Trace::OTLP`) rather than a `require` inside the
-  method. They are `requires` in the `cpanfile`, so the sync LWP fallback needs nothing new. A
-  `require` inside a method stays only for what is optional or only needed on one path
-  (`Net::Async::HTTP`, `Request::SyncHTTP`, `HTTP::Redirect`, `ConnectCheck`).
+  method. `HTTP::Request` / `HTTP::Response` come in through `HTTP::Message` (`requires` in the
+  `cpanfile`), `Socket` is core, the rest are `requires` themselves, so the
+  sync LWP fallback needs nothing new. In the files k434 touched, a `require` inside a method
+  stays for `Net::Async::HTTP`, `IO::Async::Loop`, `Request::SyncHTTP`, `HTTP::Redirect` and
+  `ConnectCheck`; `Compress::Raw::*`, the `LWP::Protocol::http(s)` hook patching and internal
+  `Langertha::*` requires were left lazy on purpose. `Role::Langfuse` still requires
+  `HTTP::Request` / `HTTP::Response` inside two helpers.

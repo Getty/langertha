@@ -132,9 +132,11 @@ Test framework: `Test2::Bundle::More`. Shared test helpers live in `t/lib/Test/`
   constructors bless from inside XS) — do not "convert it to Moose". → **ADR 0017**.
 - **`Future::AsyncAwait`** (>= 0.66) for all async methods; **IO::Async** event loop when
   `Net::Async::HTTP` is installed, else a blocking sync LWP fallback (IO::Async is `recommends`) → **ADR 0027**.
-- **JSON booleans** go through `JSON::MaybeXS::true` / `false` / `is_bool` (the backend's own
-  objects), never a `JSON::PP::Boolean` class name; `JSON::PP` is not a direct prerequisite.
-  `YAML::PP`'s `boolean => 'JSON::PP'` is the name of a mode, not a use of the class.
+- **JSON booleans** go through `JSON->true` / `JSON->false` (or `JSON::MaybeXS::true` / `false`)
+  and `JSON::MaybeXS::is_bool`, never a `JSON::PP::Boolean` class name; `JSON::PP` is not a
+  direct prerequisite. `YAML::PP`'s `boolean => 'JSON::PP'` is a YAML::PP mode name, leave it:
+  it makes YAML::PP load JSON::PP and return `JSON::PP::Boolean` objects, which `is_bool`
+  recognizes.
 - **MCP**: any `Net::Async::MCP`-compatible client via `mcp_servers` (user-supplied, not a core
   dependency since ADR 0026), `MCP::Server` (tool definitions, `inputSchema` camelCase).
 - **POD**: `@Author::GETTY` PodWeaver. `# ABSTRACT:` required on every `.pm`; inline `=attr`,
@@ -287,8 +289,8 @@ delete the inapplicable flag for their family. → **ADR 0015**.
 - **Langertha::Moment** — the instant a provider reports (`Response.created`); a `Time::Moment`
   subclass that numifies to the Unix epoch and stringifies to the full ISO-8601 stamp.
   `from_wire` is the lenient inbound door (never dies; an unreadable stamp drops the field);
-  also carries `RateLimit`'s `*_reset_at` instants and the `CachedContent` stamps behind
-  `age_seconds` / `is_expired` (k432).
+  the same door builds `RateLimit`'s `*_reset_at` instants and reads, at call time, the
+  `CachedContent` stamps behind `age_seconds` / `is_expired` (the attributes stay strings; k432).
   Deliberately **not** Moose — the one documented exception, asserted in
   `t/91_response_created.t`. → **ADR 0017**.
 - **Langertha::Stream / Stream::Chunk** — streaming iteration; `Stream::Chunk` carries
