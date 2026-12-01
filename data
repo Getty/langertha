@@ -1,0 +1,18 @@
+---
+class: standard
+completed: 2026-12-01T04:54:38Z
+created: 2026-11-30T23:40:25Z
+id: 431
+priority: low
+started: 2026-12-01T04:54:38Z
+status: done
+tags:
+- cleanup
+- langfuse
+title: 'Langfuse: one id/timestamp/ISO formatter instead of three copies'
+updated: 2026-12-01T04:54:44Z
+---
+
+Plugin/Langfuse.pm _id and _timestamp are byte copies of Role/Langfuse.pm _langfuse_id and langfuse_timestamp; the ms-ISO format exists a third time in _langfuse_iso_after. The plugin already calls Role::Langfuse class methods (_langfuse_send_chunks_f, _langfuse_iso_after), so reuse them. langfuse_timestamp stays public (ADR 0028); the k418 rounding must live in the one remaining formatter. Behavior-neutral (byte-identical output verified).
+
+done in a82d755
