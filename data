@@ -1,0 +1,15 @@
+---
+class: standard
+created: 2026-12-01T03:18:54Z
+id: 439
+priority: low
+status: backlog
+tags:
+- cleanup
+- plugins
+title: 'PluginHost and resolve_engine_class: one shared candidate loader, avoid use
+  Langertha () from the role'
+updated: 2026-12-01T03:18:54Z
+---
+
+From the k436 review: the eval / classify missing-vs-broken / croak sequence now exists twice (Langertha.pm resolve_engine_class and Role::PluginHost _load_plugin_candidate), and the role calls the private Langertha::_is_missing_module_error across packages. use Langertha () in the role is the first use Langertha in lib/ and pulls Langertha.pm, Import::Into and Module::Pluggable::Object into every engine user (412 -> 418 modules for Engine::OpenAI). Option: one shared loader (wahr / falsch / croak) that both call, living in a small module instead of Langertha.pm. Also: Raider.pm =attr plugins says plugin names are used as-is (cross-repo, raider board).
