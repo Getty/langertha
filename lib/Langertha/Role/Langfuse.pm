@@ -2,7 +2,7 @@ package Langertha::Role::Langfuse;
 # ABSTRACT: Langfuse observability integration
 our $VERSION = '0.506';
 use Moose::Role;
-use Time::HiRes qw( gettimeofday tv_interval );
+use Time::HiRes qw( gettimeofday );
 use Carp qw( croak );
 use JSON::MaybeXS qw( JSON );
 use MIME::Base64 qw( encode_base64 );
@@ -238,10 +238,7 @@ sub _langfuse_id {
 
 sub langfuse_timestamp {
   my ( $self ) = @_;
-  my ($s, $us) = gettimeofday;
-  my @t = gmtime($s);
-  return sprintf("%04d-%02d-%02dT%02d:%02d:%02d.%03dZ",
-    $t[5]+1900, $t[4]+1, $t[3], $t[2], $t[1], $t[0], int($us/1000));
+  return $self->_langfuse_iso_after( [ gettimeofday ], 0 );
 }
 
 =method langfuse_timestamp
@@ -731,6 +728,10 @@ L<Net::Async::HTTP>) it runs like L</langfuse_flush>.
 # past end. Sub-millisecond precision in the underlying hires time is
 # rounded to whole milliseconds to match the rest of Langfuse timestamp
 # formatting.
+#
+# The one Langfuse timestamp formatter (k431): langfuse_timestamp is
+# "now" at zero delta, and Langertha::Plugin::Langfuse calls both as class
+# methods, so engine and plugin events carry the same stamps.
 sub _langfuse_iso_after {
   my ( $self, $start_hires, $delta_seconds ) = @_;
   # Guard against clock skew / monotonic drift producing a negative delta

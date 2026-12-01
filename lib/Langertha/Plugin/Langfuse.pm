@@ -336,23 +336,10 @@ has _json => (
 
 # --- Langfuse utility methods ---
 
-sub _id {
-  my @hex = map { sprintf("%04x", int(rand(65536))) } 1..8;
-  return join('-',
-    $hex[0].$hex[1],
-    $hex[2],
-    '4'.substr($hex[3], 1),
-    sprintf("%x", 8 + int(rand(4))).substr($hex[4], 1),
-    $hex[5].$hex[6].$hex[7],
-  );
-}
-
-sub _timestamp {
-  my ($s, $us) = gettimeofday;
-  my @t = gmtime($s);
-  return sprintf("%04d-%02d-%02dT%02d:%02d:%02d.%03dZ",
-    $t[5]+1900, $t[4]+1, $t[3], $t[2], $t[1], $t[0], int($us/1000));
-}
+# Ids and timestamps come from Langertha::Role::Langfuse, so plugin and engine
+# events are stamped by the same code (k431).
+sub _id        { Langertha::Role::Langfuse->_langfuse_id }
+sub _timestamp { Langertha::Role::Langfuse->langfuse_timestamp }
 
 # --- Langfuse event creation ---
 
