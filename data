@@ -1,0 +1,33 @@
+---
+class: standard
+completed: 2026-12-09T20:07:05Z
+created: 2026-12-09T19:47:19Z
+id: 444
+priority: high
+started: 2026-12-09T19:48:22Z
+status: done
+tags:
+- claude-setup
+- family
+title: 'Family source for the sibling repos: langertha-coordination skill, shared
+  advisor agent, holmgang in the family map'
+updated: 2026-12-09T20:07:05Z
+---
+
+Goal: the agents in langertha-holmgang, langertha-knarr, langertha-raider and langertha-skeid work well with core. Today they install only perl-ai-langertha from this repo (skilletor source `langertha`). Model: the DBIO core repo ships a coordination skill, shared agents and rules to every driver repo.
+
+1. New skill `langertha-coordination` in `.claude/skills/` (offered through the existing skilletor source, installed by the siblings next): which repo owns what (core, holmgang, knarr, raider, skeid), the one-way dependency (core never requires a sibling), how a sibling hands a core need to this board (`karr --dir ../langertha create …`, cross-board `--needs`), dependency pins set to the version in the core tree (its next release; CPAN state is never a blocker), `dzil install` of core after a merge so siblings test against it, release order langertha → holmgang → knarr → raider → skeid, and that a core change is not done until the affected sibling is checked. Short, trigger-only description (~150 chars). Written so it reads right from inside any of the five repos.
+2. `langertha-core`: holmgang is missing from the sibling table and the description; add it. Point to langertha-coordination instead of repeating the family rules.
+3. `langertha-llm-advisor` becomes a shared agent: check that its text works from a sibling repo (no paths or skills that exist only here; its `skills:` must resolve there too, so list only skills a sibling installs). Keep it read-only.
+4. `perl-ai-langertha`: check it covers what a sibling needs to test against Langertha without live calls (the mock/virtual engine and scenario helpers that exist on main); add what is missing, briefly.
+5. Check: `ack-team check` green (OWNERS warning aside), skill lengths in house format (core skills 100–180 lines), descriptions trigger-only.
+
+Done when: the four points are committed on main through langertha-release-manager, the tree is clean, and the card carries a note listing what the siblings must install (skill and agent names exactly as skilletor offers them).
+
+Limits: no live provider calls, no docker run -d / docker exec, no push, tag or release.
+
+2026-12-09 19:52 Points 1-3 + CLAUDE.md done, uncommitted. The harness refused writes to the shared main checkout for this subagent, so the edits sit in a detached worktree .claude/worktrees/k444-family (from HEAD 88f96f4) plus the patch .claude/worktrees/k444-family.patch (applies cleanly to main: git apply --check). New: .claude/skills/langertha-coordination/SKILL.md (142 lines). Changed: langertha-core SKILL.md (136 lines; holmgang in table+description, family rules replaced by a pointer), agents/langertha-llm-advisor.md (shared: skills perl-ai-langertha + langertha-coordination only; core paths phrased as core tree / ../langertha/; never calls providers), CLAUDE.md (skills-map row, advisor marked shared). ack-team check: my files ok; only the known leaf/guard/ack/owners warnings. Siblings install: skills perl-ai-langertha@langertha, langertha-coordination@langertha; agent langertha-llm-advisor@langertha. Also found: sibling karr board.name values do not match the directory basenames that BOARD#ID resolves by (Langertha::Holmgang, Langertha::Knarr, Langertha::Raider, skeid 'Kanban Board'); skeid skilletor.json sources carry no ref main and use URLs without .git; langertha-internals 'Privates that siblings depend on' still lists only raider/knarr/skeid.
+
+Done on main (not pushed): 3b64d6d, 4ffed78, b4c0079. What the siblings (holmgang, knarr, raider, skeid) add to .claude/skilletor.json, source "langertha" (git https://github.com/Getty/langertha.git, ref main): skills "langertha-coordination@langertha" (new) and "perl-ai-langertha@langertha" (already installed, now with references/testing-without-live-calls.md); agents "langertha-llm-advisor@langertha". The advisor preloads only perl-ai-langertha and langertha-coordination, so both skills must be installed next to it. Then skilletor sync. Skilletor reads from GitHub main, so this only works after the maintainer pushes. Side notes: skeid skilletor.json sources have no "ref": "main" and no .git suffix; sibling board.name values (Langertha::Holmgang, Langertha::Knarr, Langertha::Raider, skeid "Kanban Board") differ from the directory names, so cross-board links need karr needs --board langertha=../langertha or a fleet-config scan entry. ack-team check: exit 0, only guard/ack/owners warn (pre-existing, project decisions, no card filed: my attempt to create one was refused). Follow-ups: k445 (Virtual.pm SYNOPSIS numify), holmgang k113 (local error_body_max_length misses the async path). Also seen: env -i PATH HOME prove in CLAUDE.md / langertha-rules.md cannot find Moose when the modules live in local::lib; PERL5LIB has to be passed too.
+
+Reviewed by the hub: ack-team and fleet-housecheck green, module references checked against lib/. Pushed b4c0079 to origin/main.
