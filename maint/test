@@ -1,0 +1,266 @@
+#!/usr/bin/env perl
+# One test entry point for agents and humans (k450).
+#
+#   maint/test                    # the whole suite, t/ recursive, in parallel
+#   maint/test t/20_chat_requests.t t/45_sync_http_real_lwp.t   # only these (files or dirs)
+#   maint/test -j 1 ...           # serial; -j N sets the number of parallel jobs
+#
+# It refuses to run while any TEST_LANGERTHA_* variable is set: those switches
+# arm the live t/8x tests, which spend real money at every keyed provider. A
+# deliberate live run stays a hand-typed prove after approval. The rest of the
+# environment is kept as it is, so PERL5LIB / local::lib keep working.
+#
+# Output: details only for failing files (failing tests at any subtest level
+# with their diagnostics, then the file's STDERR: die messages, warnings), then
+# one result line, then every skipped file (and every partly skipped file) with
+# its skip reason. The exit code is prove's: 0 when nothing failed, 1 otherwise
+# (a bail out included); 2 for a refusal or a usage error, before any test has
+# started.
+
+use strict;
+use warnings;
+
+# The live-spend gate runs before anything else is loaded or started. Names
+# only: the values may be provider keys.
+BEGIN {
+  my @live = sort grep { /TEST_LANGERTHA/ } keys %ENV;
+  if (@live) {
+    print STDERR 'maint/test: refusing to run, live-test variables are set: '.join( ' ', @live )
+      .' -- unset them first; a deliberate live run is a hand-typed prove after approval.'."\n";
+    exit 2;
+  }
+}
+
+use FindBin;
+use Getopt::Long qw( GetOptions );
+use Path::Tiny qw( path );
+use TAP::Harness;
+use Time::HiRes qw( time );
+
+my $max_default_jobs = 8;
+my $max_detail_lines = 100;
+my $usage            = 'usage: maint/test [-j N] [test file or directory ...]';
+
+# Each test runs through this wrapper: STDERR goes to a file of its own, so
+# STDOUT stays pure TAP (as under prove, no merged STDERR line can be misread
+# as a test result) and the STDERR of a failing file is shown with it.
+my $stderr_wrapper = 'open STDERR, q{>}, shift @ARGV or die qq{maint/test: cannot redirect STDERR: $!\n};'
+  .' exec { $ARGV[0] } @ARGV or die qq{maint/test: cannot exec $ARGV[0]: $!\n};';
+
+my $root = path($FindBin::RealBin)->parent;
+
+my $jobs = default_jobs();
+my $help;
+Getopt::Long::Configure(qw( bundling no_ignore_case ));
+GetOptions(
+  'j|jobs=i' => \$jobs,
+  'h|help'   => \$help,
+) or usage_error($usage);
+if ($help) {
+  print $usage."\n".'  no arguments: t/ recursively; default -j '.default_jobs()."\n";
+  exit 0;
+}
+usage_error('-j needs a positive number') unless $jobs > 0;
+
+my @tests = collect_tests( @ARGV ? @ARGV : ( $root->child('t')->stringify ) );
+
+chdir $root->stringify or usage_error('cannot chdir to '.$root);
+
+my $lib_dir    = $root->child('lib')->stringify;
+my $stderr_dir = Path::Tiny->tempdir( 'maint-test-XXXXXX', TMPDIR => 1 );
+my %stderr_file;
+my $test_number = 0;
+$stderr_file{$_} = $stderr_dir->child( sprintf( '%04d.stderr', ++$test_number ) ) for @tests;
+
+my ( %detail, %in_failure, %skipped_tests, $bailed_file );
+
+my $harness = TAP::Harness->new({
+  verbosity => -3,
+  jobs      => $jobs,
+  # The wrapper below sends STDERR to a file, so the merged stream carries
+  # STDOUT only. Without merge the harness also watches a STDERR pipe that the
+  # wrapper closes at once; its early EOF stalls the parallel scheduler on
+  # every new test until that test prints its first line (twice the wall time).
+  merge     => 1,
+  exec      => sub {
+    my ( $harness_self, $test ) = @_;
+    return [ $^X, '-e', $stderr_wrapper, $stderr_file{$test}->stringify, $^X, '-I'.$lib_dir, $test ];
+  },
+});
+$harness->callback( parser_args => sub {
+  my ( $args, $job ) = @_;
+  my $file = $job->[0];
+  $args->{callbacks} = { ALL => sub { record_result( $file, $_[0] ) } };
+});
+
+my $started    = time;
+my $aggregator = eval { $harness->runtests(@tests) };
+my $elapsed    = time - $started;
+
+unless ($aggregator) {
+  my $error = $@;
+  $error =~ s/\s+\z//;
+  print_failure( $bailed_file, undef ) if defined $bailed_file;
+  print 'Result: FAIL  '.( defined $bailed_file ? 'bail out in '.$bailed_file.': ' : 'harness died: ' ).$error
+    .'  [-j '.$jobs.', '.sprintf( '%.1f', $elapsed ).'s]'."\n";
+  exit 1;
+}
+
+my ( @failed_files, @skipped_files );
+for my $file ( $aggregator->descriptions ) {
+  my ($parser) = $aggregator->parsers($file);
+  push @failed_files, $file if $parser->has_problems;
+  push @skipped_files, $file if $parser->skip_all;
+}
+@failed_files  = sort @failed_files;
+@skipped_files = sort @skipped_files;
+
+for my $file (@failed_files) {
+  print_failure( $file, $aggregator->parsers($file) );
+}
+
+my $result = $aggregator->has_errors ? 'FAIL' : 'PASS';
+my $skipped_test_count = 0;
+$skipped_test_count += $_ for map { values %{ $skipped_tests{$_} } } keys %skipped_tests;
+print 'Result: '.$result
+  .'  '.scalar( $aggregator->descriptions ).' files'.( @failed_files ? ' ('.scalar(@failed_files).' failed)' : '' )
+  .', '.$aggregator->total.' tests'.( $aggregator->failed ? ' ('.scalar( $aggregator->failed ).' failed)' : '' )
+  .', '.scalar(@skipped_files).' files skipped, '.$skipped_test_count.' tests skipped'
+  .'  [-j '.$jobs.', '.sprintf( '%.1f', $elapsed ).'s]'."\n";
+
+if (@skipped_files) {
+  print 'Skipped files:'."\n";
+  for my $file (@skipped_files) {
+    my ($parser) = $aggregator->parsers($file);
+    my $reason = $parser->skip_all;
+    print '  '.$file.': '.( $reason =~ /\S/ ? $reason : '(no reason given)' )."\n";
+  }
+}
+if ( keys %skipped_tests ) {
+  print 'Partly skipped files:'."\n";
+  for my $file ( sort keys %skipped_tests ) {
+    my $reasons = $skipped_tests{$file};
+    print '  '.$file.': '.join( '; ', map { $reasons->{$_}.' x '.$_ } sort keys %{$reasons} )."\n";
+  }
+}
+
+exit( $aggregator->has_errors ? 1 : 0 );
+
+#### Helpers
+
+sub default_jobs {
+  my $cpus = 0;
+  if ( -r '/proc/cpuinfo' ) {
+    $cpus = grep { /\Aprocessor\s*:/ } path('/proc/cpuinfo')->lines;
+  }
+  return 4 unless $cpus;
+  return $cpus > $max_default_jobs ? $max_default_jobs : $cpus;
+}
+
+sub usage_error {
+  my ($message) = @_;
+  print STDERR 'maint/test: '.$message."\n";
+  exit 2;
+}
+
+# Files and directories as given, relative to the dist root; directories are
+# searched recursively for *.t (prove -r), each directory's tests sorted. A
+# target that yields no test file is a usage error, never silently dropped.
+sub collect_tests {
+  my (@targets) = @_;
+  my ( @found, %seen );
+  for my $target (@targets) {
+    my $target_path = path($target);
+    usage_error('no such test file or directory: '.$target) unless $target_path->exists;
+    $target_path = $target_path->realpath;
+    my @files;
+    if ( $target_path->is_dir ) {
+      $target_path->visit( sub {
+        my ($file) = @_;
+        push @files, $file if $file->is_file && $file->basename =~ /\.t\z/;
+      }, { recurse => 1 } );
+      @files = sort { $a cmp $b } @files;
+    }
+    else {
+      @files = ($target_path);
+    }
+    usage_error('no test files found in: '.$target) unless @files;
+    for my $file (@files) {
+      my $name = $root->subsumes($file) ? $file->relative($root)->stringify : $file->stringify;
+      push @found, $name unless $seen{$name}++;
+    }
+  }
+  return @found;
+}
+
+# Keeps, per file, what a failure report needs from STDOUT: failing tests
+# (subtest levels included: the parser sees indented subtest TAP as unknown
+# lines) with the comments that follow them, other non-TAP output, bail-outs.
+# Passing tests, subtest plans and notes are dropped. Skips counted per reason.
+sub record_result {
+  my ( $file, $tap ) = @_;
+  my $line = $tap->as_string;
+  if ( $tap->is_test ) {
+    $in_failure{$file} = !$tap->is_ok;
+    push @{ $detail{$file} }, $line if $in_failure{$file};
+    if ( $tap->has_skip ) {
+      my $reason = $tap->explanation;
+      $skipped_tests{$file}{ defined $reason && $reason =~ /\S/ ? $reason : '(no reason given)' }++;
+    }
+  }
+  elsif ( $tap->is_comment ) {
+    push @{ $detail{$file} }, $line if $in_failure{$file};
+  }
+  elsif ( $tap->is_bailout ) {
+    $bailed_file = $file;
+    push @{ $detail{$file} }, $tap->raw;
+  }
+  elsif ( $tap->is_unknown && $line =~ /\S/ ) {
+    if ( $line =~ /\A\s+(not )?ok\b/ ) {
+      $in_failure{$file} = defined $1 && $line !~ /#\s*TODO\b/i;
+      push @{ $detail{$file} }, $line if $in_failure{$file};
+    }
+    elsif ( $line =~ /\A\s+#/ ) {
+      push @{ $detail{$file} }, $line if $in_failure{$file};
+    }
+    elsif ( $line !~ /\A\s+\d+\.\.\d+/ ) {
+      push @{ $detail{$file} }, $line;
+    }
+  }
+  return;
+}
+
+sub print_lines {
+  my ( $file, $indent, @lines ) = @_;
+  my $hidden = @lines > $max_detail_lines ? @lines - $max_detail_lines : 0;
+  splice @lines, $max_detail_lines if $hidden;
+  print $indent.$_."\n" for @lines;
+  print $indent.'... '.$hidden.' more lines; run this one file verbosely: prove -lv '.$file."\n" if $hidden;
+  return;
+}
+
+# $parser is undef for the file that bailed out (the harness died on it).
+sub print_failure {
+  my ( $file, $parser ) = @_;
+  my @why;
+  if ($parser) {
+    push @why, 'failed '.scalar( $parser->failed ).'/'.$parser->tests_run if $parser->failed;
+    push @why, 'exit '.$parser->exit if $parser->exit;
+    push @why, 'wait '.$parser->wait if $parser->wait && !$parser->exit;
+    push @why, 'parse errors' if $parser->parse_errors;
+  }
+  else {
+    push @why, 'bail out';
+  }
+  print 'FAIL '.$file.' ('.join( ', ', @why ).')'."\n";
+  print_lines( $file, '  ', @{ $detail{$file} || [] } );
+  print '  parse error: '.$_."\n" for $parser ? $parser->parse_errors : ();
+  my $stderr = $stderr_file{$file};
+  my @stderr_lines = $stderr && -s $stderr ? grep { /\S/ } $stderr->lines( { chomp => 1 } ) : ();
+  if (@stderr_lines) {
+    print '  STDERR:'."\n";
+    print_lines( $file, '    ', @stderr_lines );
+  }
+  print "\n";
+  return;
+}
