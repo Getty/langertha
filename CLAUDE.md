@@ -29,7 +29,7 @@ and lane are in the house rules. Agents in this repo:
 | User-facing POD, `lib/Langertha.pm` catalogues | `langertha-pod-writer` |
 | Commits, `Changes`, card → done, pre-release audit | `langertha-release-manager` |
 | Backfill & record architecture decisions in `docs/adr/` | `langertha-adr-auditor` |
-| Validate / red-team a plan against LLM-provider reality; market & provider Sonderheiten | `langertha-llm-advisor` |
+| Validate / red-team a plan against LLM-provider reality; market & provider Sonderheiten | `langertha-llm-advisor` (shared: the siblings install it too) |
 
 The natural chain: orchestrator plans → `langertha-llm-advisor` validates it against provider
 reality → `langertha-worker` (or the `langertha-async-worker` / `langertha-wire-worker`
@@ -319,7 +319,7 @@ The autonomous agent (`Langertha::Raider`, `Raider::Result`), the Raid orchestra
 (`Langertha::Raid`, `Raid::Loop/Parallel/Sequential`) no longer ship in core; raider talks MCP
 through `Net::Async::MCP` directly (the planned `Langertha::Raider::MCP` wrapper was never
 built — ADR 0026 update). They live in **langertha-raider**
-(`requires 'Langertha'`, never the reverse — same pattern as langertha-knarr/skeid).
+(`requires 'Langertha'`, never the reverse — same pattern as langertha-holmgang/knarr/skeid).
 `Langertha::RunContext` and `Langertha::Role::Runnable` (the run context + `run_f` contract those
 nodes use) stay in core as dependency-free generic primitives. ADRs 0007/0008 record Raider
 decisions and stay here as history.
@@ -346,3 +346,4 @@ langertha-raider is installed.
 | ADR format + backfill method | `langertha-adr` |
 | GitHub public issues (`gh`) guardrails | `langertha-github-issues` |
 | karr board commands | `kanban-issues-karr-coordination` |
+| Work across core and the siblings (holmgang, knarr, raider, skeid): ownership, cross-board cards, pins, release order | `langertha-coordination` |

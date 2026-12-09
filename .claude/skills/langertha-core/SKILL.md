@@ -1,6 +1,6 @@
 ---
 name: langertha-core
-description: "Use when working inside the Langertha distribution itself — the repo map (engines, roles, value objects, request layer), the one-way dependency to the sibling distributions langertha-raider, langertha-knarr and langertha-skeid, the engine/role mesh coupling, the live-suite spend gate, the [@Author::GETTY] release wiring and the repo mechanics. Calling Langertha is perl-ai-langertha, changing core is langertha-internals, testing it is langertha-testing."
+description: "Use when working inside the Langertha core repo itself — finding where code lives, its siblings, the live-suite spend gate, the release wiring or repo mechanics."
 ---
 
 # Langertha core — the map behind the code
@@ -36,18 +36,16 @@ installed. Do not "fix" a stub by moving code back.
 | Distribution | Owns | Depends on |
 |---|---|---|
 | **langertha** (this repo) | engines, roles, value objects, the canonical API | — |
+| langertha-holmgang | deterministic tool-use benchmarks: cases in simulated worlds, graded on the end state | `requires 'Langertha'` |
+| langertha-knarr | the LLM hub: OpenAI / Anthropic / Ollama / A2A / ACP / AG-UI in, any Langertha engine out, Langfuse tracing | `requires 'Langertha'` |
 | langertha-raider | the autonomous agent (`Langertha::Raider`, `Raider::Result`) and the Raid orchestration layer | `requires 'Langertha'` |
-| langertha-knarr | the LLM proxy: OpenAI / Anthropic / Ollama / A2A / ACP / AG-UI in, any Langertha engine out, Langfuse tracing | `requires 'Langertha'` |
 | langertha-skeid | the routing service: one Mojolicious process fronting many LLM nodes | `requires 'Langertha'` |
 
-The dependency points one way: **core never requires a sibling.** A sibling may use core's
-public surface; core may not reach into a sibling. When a core change breaks a sibling, the
-change is not done until the sibling is checked. The siblings pin an exact `Langertha`
-version in their `cpanfile` — when core's version moves, those pins move with it; the
-release-manager owns that.
-
-Each sibling has its own board, its own agents, its own rules file. Tickets are the only
-legal channel between the repos.
+**Core never requires a sibling**, and core may not reach into one. Everything that crosses
+the repos — filing a card on a sibling's board, version pins, testing a sibling against this
+tree, `dzil install` after a merge, the release order, and the rule that a core change is not
+done until the affected sibling is checked — is skill `langertha-coordination`. This repo is
+also the skilletor source `langertha` the siblings install it from.
 
 ## The mesh: why "looks orthogonal" is dangerous
 
@@ -126,8 +124,9 @@ explicit instruction naming the item. Guardrails: skill `langertha-github-issues
 - **Two kinds of skill live under `.claude/skills/`.** The ones `skilletor` installs carry a
   `.gitignore` holding `*` in their own directory — build artifacts, overwritten by the next
   `skilletor sync`; change them in their source, never here. The repo-owned ones
-  (`langertha-adr`, `langertha-core`, `langertha-github-issues`, `langertha-internals`,
-  `langertha-testing`, `perl-ai-langertha`) are tracked by git and belong to this repository.
+  (`langertha-adr`, `langertha-coordination`, `langertha-core`, `langertha-github-issues`,
+  `langertha-internals`, `langertha-testing`, `perl-ai-langertha`) are tracked by git and
+  belong to this repository.
 - **An untracked file does not exist as far as dzil is concerned.** `Git::GatherDir`
   collects only what git knows: a file that was never `git add`-ed is skipped while
   gathering, so `prove` runs it and passes while the release tarball silently omits it.
