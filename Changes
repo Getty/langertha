@@ -33,6 +33,16 @@ Revision history for Langertha
       a warning. With an effort level only the effort goes out, and the
       off switch stays reasoning_effort 'none'.
 
+    - Anthropic Claude 5.5 models (from Anthropic's documentation, not
+      live-verified): claude-haiku-5-5 no longer sends temperature, as a
+      non-default value is a 400 there. claude-opus-5-5, claude-sonnet-5-5,
+      claude-fable-5-2 and claude-mythos-5-2 no longer claim a forced
+      tool_choice (named or any); chat_f sends a forced named tool as
+      native structured output instead. The Anthropic-wire request
+      builder, streaming included, now drops a forced tool_choice the
+      model rejects and warns, instead of sending it into a provider 400.
+      That also applies to claude-fable-5-1 and claude-mythos-5-1, whose
+      capability was already cleared while the field was still sent.
     - Requires perl 5.24. Only from there on does Future::AsyncAwait pass a
       cancel on to the future it awaits; on an older perl a cancelled
       stream or image prefetch kept running.
