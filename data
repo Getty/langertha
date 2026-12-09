@@ -1,0 +1,14 @@
+---
+class: standard
+created: 2026-12-09T21:18:02Z
+id: 449
+priority: low
+status: backlog
+tags:
+- llm
+- risk
+title: 'gpt-5.6-luna: Chat Completions tools + reasoning_effort, verify live'
+updated: 2026-12-09T21:18:02Z
+---
+
+From the k392 re-validation (2026-12-09). A community thread quotes "Function tools with reasoning_effort are not supported for gpt-5.6-luna in /v1/chat/completions"; no OpenAI doc page read says so. Nothing to ship without a live check.
