@@ -1,0 +1,14 @@
+---
+class: standard
+created: 2026-12-09T19:53:53Z
+id: 445
+priority: low
+status: backlog
+tags:
+- docs
+- virtual
+title: 'Virtual.pm SYNOPSIS: numify regexp captures before passing them as tool args'
+updated: 2026-12-09T19:53:53Z
+---
+
+Found while working on k444. The SYNOPSIS in lib/Langertha/Engine/Virtual.pm passes regexp captures straight into tool( add => { a => $first, ... } ). Against an MCP tool whose inputSchema says number, MCP::Server rejects that call with -32602 Invalid arguments, because the captures are strings. Fix: numify them (0+$first) in the example and add one sentence on why. POD only, for langertha-pod-writer.
