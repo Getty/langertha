@@ -1,0 +1,15 @@
+---
+class: standard
+created: 2026-12-09T23:49:10Z
+id: 453
+priority: medium
+status: backlog
+tags:
+- family
+- escalated-from:langertha-raider#211
+title: Tell a caller the context window of a model, where the provider or manifest
+  knows it
+updated: 2026-12-09T23:49:10Z
+---
+
+Needed by langertha-raider k211: raider derives its context budget from the model instead of a fixed 40k and falls back to 48k when the window is unknown. Wanted from core: one public way to ask an engine for the context window (input token limit) of its current model — from the provider model listing where it carries one, from the provider manifest, from an engine attribute such as LMStudio context_size — returning undef when unknown, never a guess. No lookup for this exists in lib/ today; the error kind `context_exceeded` in Langertha::Error already covers the other half (raider compacts and retries on it).
