@@ -1,6 +1,6 @@
 Revision history for Langertha
 
-{{$NEXT}}
+0.506     2026-12-09 21:50:47Z
 
     - Gemini 2.5: thinking_enabled => 0 is sent as thinkingBudget 0 on
       Flash and Flash-Lite. Pro and every other 2.5 id cannot switch
