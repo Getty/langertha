@@ -1,0 +1,44 @@
+---
+claimed_at: 2026-12-09T23:06:48Z
+claimed_by: langertha
+class: standard
+completed: 2026-12-09T22:35:27Z
+created: 2026-12-09T21:26:13Z
+id: 450
+priority: medium
+started: 2026-12-09T21:40:29Z
+status: done
+tags:
+- tooling
+- tests
+- agents
+title: 'maint/test: one test entry point for agents (clean env enforced, parallel,
+  terse output)'
+updated: 2026-12-09T23:06:48Z
+---
+
+Decision (maintainer, 2026-12-09): a script instead of a separate test-runner agent. Every agent calls maint/test instead of a hand-typed prove.
+- Refuses to run when any TEST_LANGERTHA_* variable is set (the live-spend rule as code, not prose); a deliberate live run stays a hand-typed prove after approval.
+- Keeps the local lib path: a bare env -i PATH HOME loses PERL5LIB and nothing loads (happened on 2026-12-09).
+- Runs recursively with -j; prints only failures, then one result line and the list of skipped files, so "tests pass" always names the skips.
+- With file arguments it runs only those tests (the loop while working); without arguments the full suite (once at the end).
+- Follow-up in the same card: the agent definitions (.claude/agents/langertha-*.md) and the skill langertha-testing name maint/test instead of prove -lr t/; CLAUDE.md build section mentions it. Skill and agent text are managed through skilletor: change them at the source.
+- The reviewer still runs the suite itself (house rule); this card does not change that.
+- perlcritic covers maint/, so a Perl script must pass .perlcriticrc.
+Start after the 0.506 commit is cut, so the file does not land in that commit by accident.
+
+2026-12-09 21:40 Started (langertha-worker): maint/test script part. maint/ is gathered into the tarball (no exclude in dist.ini or the bundle), like maint/generate_spec_data.pl; no dist.ini change planned.
+
+2026-12-09 21:49 Script part done (langertha-worker): maint/test added (mode 755, git add-ed, not committed). Refuses with exit 2 and one line naming only the variable names when any env name matches TEST_LANGERTHA (check in BEGIN, before TAP::Harness loads). No scrub: the rest of the env, incl. PERL5LIB/local::lib, stays. No args = t/ recursive; files/dirs = only those; -j N (default min(CPUs,8)). Output: failing files in detail, one Result line, skipped files + partly skipped files with reasons; exit 0/1 like prove. Verified: full run PASS 262 files / 11772 tests, 14 live files skipped (TEST_LANGERTHA_LIVE unset), t/00_minimum_perl.t 2 tests skipped (no META.json); plain prove -lr -j8 t/ gives the same 262/11772. Single file, deliberate failure (exit 1 with diag), and refusal (exit 2, no test process started, value not printed) verified. perlcritic lib/ bin/ maint/ clean. Left: doc follow-up (agents, langertha-testing skill, CLAUDE.md, langertha-core gate line) at the skilletor source; not run on perl 5.24 locally.
+
+2026-12-09 22:18 Review fixes done (langertha-worker), still staged, not committed: (1) indented passing subtest TAP (ok lines, plans, notes) no longer recorded; failing assertions at any subtest depth keep their not ok lines; (2) bail out caught: FAIL block + Result: FAIL line, exit 1; (3) every target yielding no .t is a usage error, exit 2; (4) Getopt's own message passes through, then usage, exit 2; (5) fixed rather than documented: each test runs through a tiny perl wrapper that sends its STDERR to a per-test temp file, so STDOUT is pure TAP as under prove; a failing file prints its STDERR below its TAP detail. merge=>1 kept on purpose: without it the closed STDERR pipe stalls the parallel scheduler (measured 290s vs 112s). Verified: scratch cases (fail, die, subtest burial 3x40 passing + failing is, nested 2-level failure, bail out, STDERR 'not ok' noise -> PASS like prove, mixed empty dir, -j abc), full run PASS 262/11772, 14 live files skipped + 2 tests in t/00_minimum_perl.t, plain prove -lr -j8 t/ same 262/11772 (111.6s vs 111s); perlcritic maint/ clean; refusal re-checked.
+
+2026-12-09 22:25 Script part committed locally as c6d5895 (on top of 6e9db2d, not pushed; rebase after the 0.506 release). No Changes entry (dev tooling). Left: agent definitions, skill langertha-testing, CLAUDE.md build section naming maint/test, langertha-core gate line - at the skilletor source.
+
+Correction: the langertha-* agents, the skills langertha-testing / langertha-core, langertha-rules.md and CLAUDE.md are tracked in this repo, not managed by skilletor (skilletor.json installs only the getty and karr items). Part 2 done in the working tree on 2026-12-09 by the main agent with the maintainer's go-ahead: agents worker / wire-worker / async-worker / release-manager, both skills, the rules file and the CLAUDE.md build section now name maint/test; the bare env -i isolation example is gone (it dropped PERL5LIB). Uncommitted, to be committed by the release-manager.
+
+Committed: c6d5895 (maint/test tool) and 5e401ee (agent/skill/rules/CLAUDE.md text)
+
+Hashes changed by a local reorder before the push (content identical): maint/test is e191b54 (was c6d5895), the agent/skill/CLAUDE.md text is 50ba4ab (was 5e401ee). The CI workflow commit now sits last so the first two can be pushed without it.
+
+Pushed 2026-12-09 on top of the 0.506 release: maint/test is 24abcc0, the agent/skill/CLAUDE.md text is 5e64a3b (rebased, content identical). The CI workflow commit 0dad6d6 is still local: this machine's credential lacks the workflow scope.
