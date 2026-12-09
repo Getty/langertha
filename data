@@ -1,0 +1,14 @@
+---
+class: standard
+created: 2026-12-09T21:28:13Z
+id: 451
+priority: low
+status: backlog
+tags:
+- anthropic
+- capabilities
+title: 'Anthropic: fable-5-1 / mythos-5-1 capability rows lack a multi-digit guard'
+updated: 2026-12-09T21:28:13Z
+---
+
+From the k393 review (2026-12-09). The model_capability_corrections rows for claude-(fable|mythos)-5-1 in Engine/Anthropic.pm also match ids such as claude-fable-5-10. The k393 rows got a (?!\d) guard as ADR 0023 (k196) does for reasoning profiles; the older rows were left alone on purpose. Also unchecked from k393: TSystems serves claude-* over the OpenAI wire and was not checked for the 5.5 corrections (documentation-only engine).
