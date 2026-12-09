@@ -1,0 +1,22 @@
+---
+class: standard
+created: 2026-12-09T21:47:20Z
+id: 452
+priority: low
+status: backlog
+tags:
+- cpantesters
+- tests
+- cleanup
+title: 'k418 side findings: stale Raider.pm sugar, wrong % comment in Langfuse, LocalHTTPDaemon
+  without MSWin32 guard'
+updated: 2026-12-09T21:47:20Z
+---
+
+Found during k418 (CPAN Testers 0.505), noted there as "not fixed, outside k418", never ticketed. All three still on main (checked 2026-12-09). None of them is behind a current CPAN Testers FAIL.
+
+(a) lib/Langertha.pm import sugar: `use Langertha qw(Raider)` with an installed Langertha::Raider older than 0.300 (the Raider.pm that core shipped up to 0.202, before the plugin API) quietly builds a class without plugins. A croak telling the user to install/upgrade langertha-raider would be clearer. Today t/89_langertha_sugar.t and t/91_plugin_config.t only skip in that case (k418 cause 6). Behavior-relevant: langertha-worker.
+
+(b) lib/Langertha/Role/Langfuse.pm _langfuse_iso_after: the comment "Perl's % preserves sign on negatives" is wrong for Perl. The result of % takes the sign of the right operand. The clamp below it stays. Only the comment is wrong.
+
+(c) t/lib/Test/LocalHTTPDaemon.pm (forked HTTP::Daemon) has no MSWin32 guard of its own. Every caller has to skip by itself (k418 cause 5 added those skips file by file). A guard or a skip helper in the module would stop the next new test from failing on Windows smokers. Test lane: langertha-test-writer.
