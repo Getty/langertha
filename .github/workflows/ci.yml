@@ -8,6 +8,8 @@ on:
     tags-ignore:
       - '*'
   pull_request:
+  # Manual start from the Actions tab ("Run workflow").
+  workflow_dispatch:
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -30,3 +32,21 @@ jobs:
       - name: perl -V
         run: perl -V
       - uses: Getty/p5-dist-zilla-pluginbundle-author-getty/.github/actions/dzil-test@v1
+
+  # The minimum perl of cpanfile (5.24), tested from the checkout: Dist::Zilla
+  # and the author bundle are not installed here, only the runtime and test
+  # prerequisites. perl:5.24-buster is the newest base the official image has
+  # for 5.24 (no bookworm build). The recommended modules are installed too, so
+  # the async transport is covered: it is the reason for the 5.24 floor.
+  min-perl:
+    runs-on: ubuntu-latest
+    container:
+      image: perl:5.24-buster
+    steps:
+      - uses: actions/checkout@v4
+      - name: perl -V
+        run: perl -V
+      - name: Install prerequisites
+        run: cpanm --quiet --notest --with-recommends --installdeps .
+      - name: Test
+        run: prove -lr t/
