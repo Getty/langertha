@@ -1,6 +1,6 @@
 package Langertha::Engine::OpenAIResponses;
 # ABSTRACT: OpenAI Responses API (reasoning models like gpt-5.5-pro)
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 use Moose;
 
 extends 'Langertha::Engine::OpenAI';

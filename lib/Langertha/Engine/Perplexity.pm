@@ -1,6 +1,6 @@
 package Langertha::Engine::Perplexity;
 # ABSTRACT: Perplexity Agent API (search-augmented)
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 use Moose;
 use Carp qw( croak );
 

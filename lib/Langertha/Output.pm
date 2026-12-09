@@ -1,5 +1,5 @@
 package Langertha::Output;
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 # ABSTRACT: Response output transformation helpers
 use strict;
 use warnings;

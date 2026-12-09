@@ -1,6 +1,6 @@
 package Langertha::Reasoning::BudgetPolicy;
 # ABSTRACT: Invented level<->token-budget interpolation, clamped to a Profile's enforced bounds
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 use Moose;
 use Moose::Util::TypeConstraints;
 use Carp qw( croak );

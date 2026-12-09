@@ -1,6 +1,6 @@
 package Langertha::Content;
 # ABSTRACT: Base role for canonical multimodal content blocks with cross-provider serialization
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 use Moose::Role;
 
 use Carp qw( croak );

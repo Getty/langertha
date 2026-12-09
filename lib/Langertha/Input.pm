@@ -1,5 +1,5 @@
 package Langertha::Input;
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 # ABSTRACT: Request input transformation helpers
 use strict;
 use warnings;

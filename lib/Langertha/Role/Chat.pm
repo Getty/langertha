@@ -1,6 +1,6 @@
 package Langertha::Role::Chat;
 # ABSTRACT: Role for APIs with normal chat functionality
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 use Moose::Role;
 use Future;
 use Future::AsyncAwait;

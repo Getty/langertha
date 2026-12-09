@@ -1,6 +1,6 @@
 package Langertha::Trace::OTLP;
 # ABSTRACT: Build OTLP/HTTP (JSON) trace payloads with the OpenTelemetry GenAI semantic conventions
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 use Moose;
 use Carp qw( croak );
 use JSON::MaybeXS ();

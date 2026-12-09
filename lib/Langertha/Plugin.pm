@@ -1,6 +1,6 @@
 package Langertha::Plugin;
 # ABSTRACT: Base class for plugins
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 use Moose;
 use Future::AsyncAwait;
 

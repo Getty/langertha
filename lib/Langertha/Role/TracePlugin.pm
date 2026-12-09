@@ -1,6 +1,6 @@
 package Langertha::Role::TracePlugin;
 # ABSTRACT: Shared internals of the tracing plugins: JSON-safe snapshots and non-blocking flushes
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 use Moose::Role;
 use Scalar::Util qw( blessed refaddr weaken );
 

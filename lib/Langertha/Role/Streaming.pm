@@ -1,6 +1,6 @@
 package Langertha::Role::Streaming;
 # ABSTRACT: Role for streaming support
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 use Moose::Role;
 
 requires qw(

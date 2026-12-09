@@ -1,6 +1,6 @@
 package Langertha::VLLMHook::Config;
 # ABSTRACT: Loader for vLLM-Hook model_configs/*.json files
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 use Moose;
 use Carp qw( croak );
 use JSON::MaybeXS ();

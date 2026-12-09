@@ -1,6 +1,6 @@
 package Langertha::Content::Image;
 # ABSTRACT: Canonical image content block with cross-provider conversion
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 use Moose;
 use Moose::Util::TypeConstraints qw( subtype as where message );
 use Carp qw( croak );

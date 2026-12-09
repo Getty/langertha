@@ -1,6 +1,6 @@
 package Langertha::Stream::Chunk;
 # ABSTRACT: Represents a single chunk from a streaming response
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 use Moose;
 use Langertha::ToolCall;
 

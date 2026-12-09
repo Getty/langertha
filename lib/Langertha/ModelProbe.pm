@@ -1,6 +1,6 @@
 package Langertha::ModelProbe;
 # ABSTRACT: Reads model-scoped capability facts from a provider's own model metadata
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 use Moose;
 use Carp qw( croak );
 use URI;

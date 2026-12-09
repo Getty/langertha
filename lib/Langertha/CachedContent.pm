@@ -1,6 +1,6 @@
 package Langertha::CachedContent;
 # ABSTRACT: Immutable value object for a Gemini explicit cachedContent resource
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 use Moose;
 use Carp qw( croak );
 use Langertha::Moment;

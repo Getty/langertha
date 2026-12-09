@@ -1,6 +1,6 @@
 package Langertha::Role::AnthropicCompatible;
 # ABSTRACT: Role for Anthropic-compatible API format
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 use Moose::Role;
 use Carp qw( croak );
 use JSON::MaybeXS;

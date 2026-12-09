@@ -1,6 +1,6 @@
 package Langertha::HTTP::UserAgent;
 # ABSTRACT: LWP::UserAgent that keeps credentials on their origin across redirects
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 use Moose;
 use MooseX::NonMoose;
 

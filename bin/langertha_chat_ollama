@@ -2,7 +2,7 @@
 # ABSTRACT: Simple chat with Ollama
 # PODNAME: langertha_chat_ollama
 
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 
 use strict;
 use warnings;

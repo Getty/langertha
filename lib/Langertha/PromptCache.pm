@@ -1,6 +1,6 @@
 package Langertha::PromptCache;
 # ABSTRACT: Immutable prompt-caching request control with cross-provider conversion
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 use Moose;
 use Carp qw( croak );
 

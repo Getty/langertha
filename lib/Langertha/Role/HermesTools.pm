@@ -1,6 +1,6 @@
 package Langertha::Role::HermesTools;
 # ABSTRACT: Hermes-style tool calling via XML tags
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 use Moose::Role;
 use JSON::MaybeXS;
 

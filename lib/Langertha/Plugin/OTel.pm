@@ -1,6 +1,6 @@
 package Langertha::Plugin::OTel;
 # ABSTRACT: OpenTelemetry traces (OTLP/HTTP JSON, GenAI semantic conventions) for any PluginHost
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 use Moose;
 use Future::AsyncAwait;
 use JSON::MaybeXS ();

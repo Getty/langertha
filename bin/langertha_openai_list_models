@@ -2,7 +2,7 @@
 # ABSTRACT: Simple script to check the model list on an OpenAI compatible API
 # PODNAME: langertha_list_models
 
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 
 use strict;
 use warnings;

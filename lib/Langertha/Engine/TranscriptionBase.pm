@@ -1,6 +1,6 @@
 package Langertha::Engine::TranscriptionBase;
 # ABSTRACT: Base class for OpenAI-compatible transcription-only engines
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 use Moose;
 use Carp qw( croak );
 

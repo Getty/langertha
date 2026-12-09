@@ -1,6 +1,6 @@
 package Langertha::Engine::Remote;
 # ABSTRACT: Base class for all remote engines
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 use Moose;
 
 use Langertha::RateLimit;

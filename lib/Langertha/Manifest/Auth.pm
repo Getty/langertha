@@ -1,6 +1,6 @@
 package Langertha::Manifest::Auth;
 # ABSTRACT: One auth mechanism of a provider manifest (type only, never a secret)
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 use Moose;
 with 'Langertha::Manifest::Validation';
 

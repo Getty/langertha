@@ -1,6 +1,6 @@
 package Langertha::Role::ResponsesCompatible;
 # ABSTRACT: Role for the Open-Responses wire envelope (input/instructions/output[])
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 use Moose::Role;
 use Carp qw( croak );
 use JSON::MaybeXS;

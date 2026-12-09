@@ -2,7 +2,7 @@
 # ABSTRACT: Simple chat with OpenAI
 # PODNAME: langertha_chat_openai
 
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 
 use strict;
 use warnings;

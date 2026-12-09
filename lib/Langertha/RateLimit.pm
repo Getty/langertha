@@ -1,6 +1,6 @@
 package Langertha::RateLimit;
 # ABSTRACT: Rate limit information from API response headers
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 use Moose;
 use HTTP::Date ();
 use Langertha::Moment;

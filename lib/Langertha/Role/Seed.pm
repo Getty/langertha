@@ -1,6 +1,6 @@
 package Langertha::Role::Seed;
 # ABSTRACT: Role for an engine that can set a seed
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 use Moose::Role;
 
 has randomize_seed => (

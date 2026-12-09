@@ -1,6 +1,6 @@
 package Langertha::Runtime::Metrics;
 # ABSTRACT: Prometheus text exposition format parser with prefix filter
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 use Moose;
 use Carp qw( croak );
 

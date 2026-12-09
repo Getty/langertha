@@ -1,6 +1,6 @@
 package Langertha::Chat;
 # ABSTRACT: Chat abstraction wrapping an engine with optional overrides
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 use Moose;
 use Future;
 use Future::AsyncAwait;

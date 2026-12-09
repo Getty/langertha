@@ -1,6 +1,6 @@
 package Langertha::Engine::AKIAnthropic;
 # ABSTRACT: AKI.IO via Anthropic-compatible API
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 use Moose;
 use Carp qw( croak );
 

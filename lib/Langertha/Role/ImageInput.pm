@@ -1,6 +1,6 @@
 package Langertha::Role::ImageInput;
 # ABSTRACT: Role for an engine whose wire can carry image input
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 use Moose::Role;
 
 =head1 SYNOPSIS

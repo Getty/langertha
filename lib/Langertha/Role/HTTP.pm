@@ -1,6 +1,6 @@
 package Langertha::Role::HTTP;
 # ABSTRACT: Role for HTTP APIs
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 use Moose::Role;
 
 use Carp qw( croak );

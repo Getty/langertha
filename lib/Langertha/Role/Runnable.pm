@@ -1,6 +1,6 @@
 package Langertha::Role::Runnable;
 # ABSTRACT: Common async execution contract (run_f) for runnable nodes
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 use Moose::Role;
 
 =head1 SYNOPSIS

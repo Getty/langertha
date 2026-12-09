@@ -1,6 +1,6 @@
 package Langertha::UsageRecord;
 # ABSTRACT: Tagged ledger entry combining Usage, Cost, and request metadata
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 use Moose;
 use Langertha::Usage;
 use Langertha::Cost;

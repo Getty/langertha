@@ -1,6 +1,6 @@
 package LangerthaX;
 # ABSTRACT: Bring your own viking!
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 use strict;
 use warnings;
 

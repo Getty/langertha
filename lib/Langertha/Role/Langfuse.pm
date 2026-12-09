@@ -1,6 +1,6 @@
 package Langertha::Role::Langfuse;
 # ABSTRACT: Langfuse observability integration
-our $VERSION = '0.506';
+our $VERSION = '0.507';
 use Moose::Role;
 use Time::HiRes qw( gettimeofday );
 use Carp qw( croak );
