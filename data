@@ -1,0 +1,33 @@
+---
+claimed_at: 2026-12-09T21:34:28Z
+claimed_by: claude
+class: standard
+completed: 2026-12-09T21:34:28Z
+created: 2026-11-06T04:57:58Z
+id: 393
+priority: high
+started: 2026-12-09T21:14:53Z
+status: done
+tags:
+- llm
+- risk
+- anthropic
+title: 'Anthropic 5.5: haiku-5-5 Temperature-Clear; tool_choice named/any auf opus/sonnet-5-5
+  aus; always-on/between_tools Profile-Zeilen'
+updated: 2026-12-09T21:34:50Z
+---
+
+claude-haiku-5-5 fehlt im Temperature-Clear. Erzwungenes tool_choice gibt 400 auf opus-5-5 und sonnet-5-5. thinking:disabled gibt 400 auf opus-5-5, sonnet-5-5 will between_tools, haiku-5-5 nur bis effort high. Vor dem Fix keinen Engine-Default auf ein 5.5-Modell ziehen.
+Quelle: langertha-llm-advisor, Provider-Dokus gelesen 2026-11-06 (im Zuge von k391).
+
+Scoped for 0.506 (llm-advisor re-validation 2026-12-09, documentation-derived): corrections only. haiku-5-5 temperature => 0; tool_choice_named/any => 0 on opus-5-5, sonnet-5-5 and also fable-5-2 / mythos-5-2 (the docs list them, the card did not). Changed against the card: haiku-5-5 supports all five effort levels, the high limit only applies to thinking:disabled, which Langertha never sends. Out of this card: opus-5-5 can_disable, sonnet-5-5 between_tools -> k448.
+
+2026-12-09 21:22 Wire-worker (0.506 corrections-only scope): rows added in Engine::Anthropic model_capability_corrections — qr/\Aclaude-haiku-5-5/ => {temperature=>0}; qr/\Aclaude-(?:opus|sonnet)-5-5/ and qr/\Aclaude-(?:fable|mythos)-5-2/ => {tool_choice_named=>0, tool_choice_any=>0}. Brief contradiction found: the Anthropic envelope never called Role::Chat::_gate_tool_choice, so a cleared tool_choice_any (and a named choice chat_f cannot reroute) still went on the wire verbatim — also true for fable-5-1/mythos-5-1 since k133. Fixed with one call in AnthropicCompatible::_normalize_tool_params (no-op on engines claiming all four tool_choice_* kinds = every Anthropic-wire engine except these model rows). chat_with_tools_f sends no tool_choice at all (build_tool_chat_request), unaffected. Siblings: no Anthropic-wire shim serves claude-* ids; no mirror needed. Follow-ups for the orchestrator: ADR 0002 k239 Update lists the gate's users without AnthropicCompatible (add it); POD/comments in AnthropicCompatible (_translate_response_format, chat_request comment) still name only fable-5-1/mythos-5-1; TSystems serves claude-* over OpenAI wire with no 5.5 corrections (docs-only engine, not checked).
+
+2026-12-09 21:23 Ready for review (langertha-reviewer). Files: lib/Langertha/Engine/Anthropic.pm (3 correction rows), lib/Langertha/Role/AnthropicCompatible.pm (_normalize_tool_params goes through _gate_tool_choice), t/79_anthropic_wire_drift.t (k393 block incl. mocked chat_f). Red before: rows+gate absent -> failures on every new assertion; gate-only sabotage = 51 failures. Green: env -i prove -lr -j4 t/: Files=262 Tests=11759 PASS, the 14 live t/8x files skipped (no TEST_LANGERTHA_LIVE). perlcritic lib/ exit 0. Not committed; Changes untouched.
+
+2026-12-09 21:31 Review fixes done: (?!\d) guard on the three k393 rows (dated -5-5-2026… still match); t/79 negatives claude-opus-5-50/sonnet-5-55/fable-5-20/mythos-5-21 (forced tool kept) + haiku-5-55 (temperature kept) — red without the guards (9 failures), green with; chat_stream_request gate pinned (opus-5-5 drops any, haiku-5-5 keeps) — red when the gate is reverted; tool-loop block kept, intent comment reworded to claim only 'no tool_choice'. t/79 209 tests PASS; env -i prove -lr -j4 t/: Files=262 Tests=11772 PASS, 14 live t/8x skipped; perlcritic lib/ exit 0. Existing fable-5-1/mythos-5-1 rows untouched (coordinator files the card).
+
+Committed 7d6f914... see below
+
+Committed as 7d6f914 (Changes entry included).
