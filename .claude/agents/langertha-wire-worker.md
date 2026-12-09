@@ -36,5 +36,5 @@ the same change or stops and reports. Never drift silently. Seam invariants:
 
 ## Verification
 
-`prove -lr t/` (recursive) and `perlcritic --profile .perlcriticrc lib/`. Report the
+`maint/test` (the whole suite) and `perlcritic --profile .perlcriticrc lib/`. Report the
 env-gated live tests (list in `langertha-testing`) as skipped. Never `dzil release`.

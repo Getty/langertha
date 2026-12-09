@@ -74,14 +74,19 @@ documentation-derived and has no live test.
 
 ## Running
 
-`prove -lv t/NN_name.t` for one file, then `prove -lr t/` or `dzil test` for the suite —
-`prove -l t/` is not recursive and skips any subdirectory. Report skipped live tests as
-skipped, never as passed.
+`maint/test t/NN_name.t` for one file or directory while working, then `maint/test` (or
+`dzil test`) for the suite. It runs `t/` recursively in parallel, prints only failures, and
+ends with one result line plus every skipped file and its reason — report those as skipped,
+never as passed. Exit 0 pass, 1 failure, 2 refused or bad arguments. `prove -lv t/NN_name.t`
+stays for verbose debugging of one file; a bare `prove -l t/` is not recursive and skips any
+subdirectory.
 
 **Never arm the live suite by accident.** The `t/8x` files gate on `TEST_LANGERTHA_*` in the
 environment, so any command that sources `.env` (or sets a `TEST_LANGERTHA_*`) *and* then runs
 `prove` / `dzil test` fires the whole live suite against every keyed provider — real spend, no
-approval. Keep key/fixture checks that need `.env` in their own command; before a suite run
-assert a clean environment with `[ "$(env | grep -c TEST_LANGERTHA)" = 0 ]`, or isolate the run
-as `env -i PATH="$PATH" HOME="$HOME" prove -lr t/`. Never print the process environment
+approval. Keep key/fixture checks that need `.env` in their own command. `maint/test` is the
+gate: it refuses (exit 2, before any test starts) while any `TEST_LANGERTHA_*` variable is set;
+a deliberate live run is a hand-typed `prove` after approval. For a hand-typed `prove`, assert
+a clean environment first with `[ "$(env | grep -c TEST_LANGERTHA)" = 0 ]` — do not isolate
+with a bare `env -i PATH="$PATH" HOME="$HOME"`: it drops `PERL5LIB` and nothing loads. Never print the process environment
 (`env` / `printenv`) — it carries the keys; count, don't list.

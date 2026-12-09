@@ -87,9 +87,10 @@ generation included, no approval, real spend. The environment was the trigger; t
 only the effect. That is why the rule in the rules file is phrased on the *command*, not on
 the test file.
 
-**The gate.** Before any suite run assert a clean environment:
-`[ "$(env | grep -c TEST_LANGERTHA)" = 0 ]`, or isolate it entirely:
-`env -i PATH="$PATH" HOME="$HOME" prove -lr t/`. Checks that need a key run in their own
+**The gate.** Run the suite through `maint/test`: it refuses while any `TEST_LANGERTHA_*`
+variable is set. Before a hand-typed `prove`, assert a clean environment:
+`[ "$(env | grep -c TEST_LANGERTHA)" = 0 ]` (a bare `env -i PATH="$PATH" HOME="$HOME"`
+drops `PERL5LIB` and nothing loads). Checks that need a key run in their own
 command, in a subshell that ends before any `prove`. Never print the environment — count,
 never list. Layers, fixtures and the local HTTP daemon: skill `langertha-testing`.
 

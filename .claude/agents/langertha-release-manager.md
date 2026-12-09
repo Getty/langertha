@@ -49,8 +49,8 @@ first).
    last tag (`git log --oneline <tag>..`). Every `feat:`/`fix:`/`feat!:` commit maps to an
    entry, and a breaking change is called out. The file contains no literal double
    open-brace other than `{{$NEXT}}`.
-5. **Build + test.** Run `dzil build` then `dzil clean`, and `dzil test` (or `prove -lr t/`,
-   which is recursive). Report skipped live tests (the files gated on a `TEST_LANGERTHA_*`
+5. **Build + test.** Run `dzil build` then `dzil clean`, and `dzil test` (or `maint/test`,
+   which runs the whole suite and names every skip). Report skipped live tests (the files gated on a `TEST_LANGERTHA_*`
    env var in their `BEGIN` block) as skipped, not as passed. Also run
    `perlcritic --profile .perlcriticrc lib/ bin/ maint/`.
 6. **Docs front door.** `prove -lv t/79_pod_catalogue.t` passes. The engine map in

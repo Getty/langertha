@@ -33,5 +33,5 @@ Invariants, capability layers and the engine checklist: `langertha-internals`. W
 an area: `langertha-adr` area map (read it before guessing). Test layers and the live-test
 set: `langertha-testing`.
 
-Verify with `prove -lr t/` or `dzil test`, and report skipped live tests as skipped. Never
+Verify with `maint/test` (or `dzil test`), and report the skipped files it names as skipped. Never
 `dzil release`.

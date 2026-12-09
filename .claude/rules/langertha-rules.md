@@ -51,9 +51,10 @@ The env-gated live tests (`t/8x`) spend the maintainer's real money at every key
   `_EXPENSIVE`, `_ULTRALARGE` and `_IMAGES` (it cost ~43 USD on 2026-11-06). These switches are set
   by hand for one run, after approval — never put them in `.env`, and never set them for a worker.
 - Key or fixture checks that need `.env` run in their **own** command — a subshell that ends
-  before any `prove`. Before a suite run, assert the environment is clean:
-  `[ "$(env | grep -c TEST_LANGERTHA)" = 0 ]`, or isolate it:
-  `env -i PATH="$PATH" HOME="$HOME" prove -lr t/`.
+  before any `prove`. Run the suite through `maint/test`: it refuses while any
+  `TEST_LANGERTHA_*` variable is set. Before a hand-typed `prove`, assert the environment is
+  clean: `[ "$(env | grep -c TEST_LANGERTHA)" = 0 ]` (a bare `env -i PATH="$PATH" HOME="$HOME"`
+  drops `PERL5LIB` and nothing loads).
 - **Never print the process environment** (`env`, `printenv`, a fall-through `env -u …`): it
   carries the provider keys. Count, never list: `env | grep -c TEST_LANGERTHA`.
 - Live calls otherwise need explicit approval (AKI.IO is the standing exception). When you

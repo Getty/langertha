@@ -104,12 +104,14 @@ Uses the `[@Author::GETTY]` Dist::Zilla plugin bundle.
 
 ```bash
 dzil test                       # Build and test (recursive)
-prove -lr t/                    # Run tests directly (recursive — see note)
+maint/test                      # Whole suite: recursive, parallel, failures only, names every skip
+maint/test t/60_tool_calling.t  # Only these files or directories
 prove -lv t/60_tool_calling.t   # Single test, verbose
 ```
 
 **Verify recursively.** `prove -l t/` is NOT recursive and silently skips `t/` subdir tests.
-Use `prove -lr t/` or `dzil test`. Live tests (the `t/8x` files gated in `BEGIN` — list in skill
+Use `maint/test` or `dzil test`; `maint/test` refuses to run while any `TEST_LANGERTHA_*`
+variable is set. Live tests (the `t/8x` files gated in `BEGIN` — list in skill
 `langertha-testing`) cost real money — be selective. A key alone arms nothing: each needs the master
 switch `TEST_LANGERTHA_LIVE=1` plus `TEST_LANGERTHA_<ENGINE>_API_KEY` (self-hosted ones a server
 URL). Pro / Opus pins also need `TEST_LANGERTHA_LIVE_EXPENSIVE=1`; image generation (`t/84`) needs

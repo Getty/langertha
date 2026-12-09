@@ -48,6 +48,6 @@ Recommends-not-requires, the privates siblings call (`_async_http` / `_async_loo
 
 ## Verification
 
-`prove -lr t/` or `dzil test`. Report the env-gated live tests (list in `langertha-testing`)
+`maint/test` or `dzil test`. Report the env-gated live tests (list in `langertha-testing`)
 as skipped. No live provider calls without the maintainer's OK (AKI.IO excepted). Never
 `dzil release`.
