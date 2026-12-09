@@ -1,6 +1,6 @@
 ---
 name: perl-ai-langertha
-description: Use when calling an LLM from Perl through Langertha, or building on it from another distribution — engines, chat_f, supports(), tool calling with MCP, Tool/ToolCall/Response value objects, plugins, Langertha::Raider.
+description: Use when calling an LLM from Perl through Langertha or building on it from another distribution — engines, chat_f, supports(), tools/MCP, value objects, plugins, Raider, offline tests with the Virtual/Mock engine.
 ---
 
 # Langertha — calling it
@@ -92,6 +92,24 @@ my $tc   = $response->tool_call('extract');        # or ->tool_call for the firs
 - You bring the MCP client: `mcp_servers` takes any `Net::Async::MCP`-compatible client
   (`list_tools` + `call_tool`); Langertha does not depend on one.
 
+## Testing without live calls
+
+```perl
+use Langertha::Engine::Virtual;
+use Langertha::Virtual::Rules qw( answer tool after error );
+my $engine = Langertha::Engine::Virtual->new( langfuse_enabled => 0,
+    rules    => [ 'Hello' => answer('Hi!'), qr/\ARead (\S+)\z/ => sub { tool( read_file => { path => $_[1] } ) } ],
+    fallback => answer('done') );
+$engine->simple_chat('Hello');                # Hi!  — then read $engine->requests / ->calls
+```
+
+- `Langertha::Engine::Virtual` (`Mock` is a thin subclass) answers by rules in-process; the real
+  OpenAI-dialect builder and parser, `chat_with_tools_f` and plugins run around it. An
+  unmatched request fails loudly (`500 No Reaction`), `error($status, $msg)` simulates a
+  provider error. `Langertha::Virtual::Server` puts it behind a `127.0.0.1` URL for programs
+  that take an upstream. All in `lib/` since 0.504.
+- Core's `t/lib/Test/*` helpers and `t/data/` captures are not installed; don't build on them.
+
 ## Where the details are
 
 | Need | Read |
@@ -101,3 +119,4 @@ my $tc   = $response->tool_call('extract');        # or ->tool_call for the firs
 | Response fields (`usage`, `rate_limit`, `created`, timing); `Tool` / `ToolCall` / `ToolChoice` / `ToolResult`, `Content::Image`, `CallResult` | `references/value-objects.md` |
 | MCP server + `chat_with_tools_f` example; writing and attaching plugins, hook table | `references/mcp-and-plugins.md` |
 | `Langertha::Raider`: missions, questions back, history, metrics | `references/raider.md` |
+| Offline tests: Virtual/Mock rules, script mode, rules files, errors, usage, streaming, `Virtual::Server`, request building without sending | `references/testing-without-live-calls.md` |

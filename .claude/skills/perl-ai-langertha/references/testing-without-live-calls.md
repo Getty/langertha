@@ -24,8 +24,9 @@ my $engine = Langertha::Engine::Virtual->new(
 );
 ```
 
-- `Langertha->new_engine( Mock => ... )` / `Langertha::Engine::Mock` is the same class, for
-  code that picks its engine by name.
+- `Langertha->new_engine( Mock => ... )` / `Langertha::Engine::Mock` is the same engine as a
+  thin subclass, for code that picks its engine by name; `ref` and error texts then say
+  `Langertha::Engine::Mock`.
 - Above the transport it is the real OpenAI dialect: requests are built by
   `OpenAICompatible`, replies parsed into `Langertha::Response`; `chat_f`, streaming,
   `chat_with_tools_f` and `Langertha::Chat` plugins run unchanged. `_f` futures come back
@@ -48,7 +49,8 @@ a Moose class, or call `Langertha::Virtual::Rules::after(...)`.
 **Reactions.** `answer($text)`, `tool( $name => \%args )`, `tools( [ [ $name => \%args ], ... ] )`,
 `error( $status, $message )` (400–599), a plain string (= answer),
 `{ answer => …, tool_calls => [ [ $name, \%args ] ] }` for text plus calls, or a sub
-`->( $request, @captures )` returning one of these. The helpers take `usage => \%usage`.
+`->( $request, @captures )` returning one of these. `answer`, `tool` and `tools` take `usage => \%usage` after their
+arguments (a hash reaction takes a `usage` key); `error` takes none.
 Malformed rules croak at construction. Tool calls get ids `call_virtual_1`, … and
 `finish_reason` `tool_calls`.
 
