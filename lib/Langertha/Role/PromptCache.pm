@@ -53,7 +53,9 @@ has prompt_cache_key => (
 =attr prompt_cache_key
 
 Optional OpenAI C<prompt_cache_key> routing hint. OpenAI prompt caching is
-automatic; this only steers which cache shard is used. No effect on the
+automatic; this only steers which cache shard is used. Sent as a top-level
+body field on Chat Completions and on the Responses API
+(L<Langertha::Engine::OpenAIResponses>). No effect on the
 Anthropic wire. Sent only where C<< $engine->supports('prompt_cache_key') >>;
 the self-hosted OpenAI-compatible engines (vLLM, SGLang, llama.cpp, Ollama,
 LM Studio) do not advertise it and use L<Langertha::Role::RuntimeKnobs> for

@@ -330,7 +330,7 @@ sub chat_request {
             : (),
         $self->_temperature_kwargs($controls),
         exists $controls->{seed} ? ( seed => $controls->{seed} ) : (),
-        ( $self->can('reasoning_kwargs_for') ? $self->reasoning_kwargs_for(%$controls) : () ),
+        $self->generation_kwargs_for(%$controls),
         stream => JSON->false,
         %extra,
     );
@@ -348,7 +348,11 @@ sub chat_request {
 Builds an Open-Responses request body (C<input> / C<instructions> / model or
 effort / optional structured-output slot / C<reasoning> / C<max_output_tokens>
 / C<temperature>) and hands it to L</_responses_dispatch>. Returns an HTTP
-request object.
+request object. The C<reasoning> and prompt-cache fields come from
+L<Langertha::Engine::Remote/generation_kwargs_for>, so a consumer that composes
+L<Langertha::Role::PromptCache> and C<supports('prompt_cache_key')>
+(L<Langertha::Engine::OpenAIResponses>) sends a top-level C<prompt_cache_key>;
+Perplexity composes neither cache control and sends none.
 
 =cut
 
@@ -796,7 +800,7 @@ sub chat_stream_request {
             : (),
         $self->_temperature_kwargs($controls),
         exists $controls->{seed} ? ( seed => $controls->{seed} ) : (),
-        ( $self->can('reasoning_kwargs_for') ? $self->reasoning_kwargs_for(%$controls) : () ),
+        $self->generation_kwargs_for(%$controls),
         stream => JSON->true,
         %extra,
     );

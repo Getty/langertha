@@ -59,7 +59,9 @@ what you have told it, so it is cheap to call before every request.
 A flag means B<the wire accepts the field>. It does not promise that every
 model will do something sensible with it. C<reasoning_effort> being true says
 the endpoint takes a reasoning-effort field; whether a given model reasons at
-all is the model's business. (The reference is
+all is the model's business. It is false for a model only where the provider
+is known to reject the field (OpenAI's non-reasoning chat models, for
+example). (The reference is
 L<Langertha::Role::Capabilities/engine_capabilities>.)
 
 One flag is the exception: C<image_input> means that the selected model
@@ -184,7 +186,8 @@ is dropped with a warning.
 
 =item C<reasoning_effort>
 
-The wire takes a reasoning-effort field. Not the same as "this model reasons".
+The wire takes a reasoning-effort field. Not the same as "this model reasons":
+false for a model only where the provider is known to reject the field.
 See L<Langertha::Manual::Reasoning>.
 
 =item C<thinking_budget>

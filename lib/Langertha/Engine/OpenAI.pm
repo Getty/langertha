@@ -61,6 +61,13 @@ successor of the former nano tier), C<text-embedding-3-large> (embeddings),
 C<gpt-transcribe> (transcription, default), C<gpt-image-2.6-flare> (image
 generation, default; C<gpt-image-2> is shut down on 2027-02-10).
 
+The non-reasoning chat models (C<gpt-4*>, C<gpt-3.5*>, C<chatgpt-*>,
+C<gpt-5-chat-latest> and the C<gpt-5.N-chat> ids) take no reasoning effort:
+C<< supports('reasoning_effort') >> is false for them and a configured
+C<reasoning_effort> is left out of the request without a warning, as are
+C<thinking_enabled> and C<thinking_budget>. L<Langertha::Engine::OpenAIResponses>
+inherits this.
+
 Dynamic model listing is supported via L<Langertha::Role::Models/list_models>.
 Results are cached for C<models_cache_ttl> seconds (default: 3600).
 
@@ -118,6 +125,15 @@ sub model_capability_corrections {
     qr/\Ao1-preview/                                 => { image_input => 0 },
     qr/\Agpt-oss/                                    => { image_input => 0 },
     qr/\A(?:davinci|babbage)/                        => { image_input => 0 },
+    # reasoning_effort (k462): the non-reasoning chat models reject the field
+    # ("400 Unsupported parameter: 'reasoning.effort' is not supported with this
+    # model"; OpenAI docs, llm-advisor 2026-12-10, not live-verified), so a
+    # configured effort is dropped silently through the reasoning_kwargs_for
+    # gate, as on MiniMax / Kimi K2. Same set the Reasoning::Profile
+    # classifies non-reasoning (ADR 0023): gpt-4* (gpt-4o, gpt-4.1, gpt-4-turbo),
+    # gpt-3.5*, chatgpt-*, and the gpt-5-chat / single-digit gpt-5.N-chat
+    # carve-outs. A multi-digit gpt-5.NN-chat stays an unknown id (k196 guard).
+    qr/\A(?:gpt-4|gpt-3\.5|chatgpt-|gpt-5(?:\.\d)?-chat)/ => { reasoning_effort => 0 },
   );
 }
 

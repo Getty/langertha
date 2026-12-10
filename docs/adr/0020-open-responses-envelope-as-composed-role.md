@@ -3,6 +3,7 @@
 - Status: accepted
 - Date: 2026-09-10
 - Tags: engines, inheritance, roles, composition, wire-format, symmetry, responses, perplexity
+- karr: k462 (2026-12-10 Update; the earlier Updates name their cards in their headings)
 
 ## Context
 
@@ -331,3 +332,31 @@ verbatim, because that is the body Perplexity accepted on 2026-09-29.
 `t/68_perplexity_function_tools.t` maps `preset` to `effort` when it compares a built body with
 a capture. Response parsing never read a `preset` field, so replies that carry both fields read
 unchanged.
+
+## Update (2026-12-10, k462 — both body builders use `generation_kwargs_for`; `prompt_cache_key` reaches `/v1/responses`)
+
+`chat_request` and `chat_stream_request` called `reasoning_kwargs_for` directly. The Chat
+Completions and Messages builders call `Engine::Remote::generation_kwargs_for`, the shared
+generation-parameter helper of ADR 0015 Decision 3, which emits the reasoning kwargs and the
+prompt-cache kwargs. So `OpenAIResponses` claimed `prompt_cache_key` (it composes
+`Role::PromptCache` through `Engine::OpenAI`, and nothing clears the flag) but never sent it. The
+Responses API takes a top-level `prompt_cache_key`, so both builders now call
+`generation_kwargs_for` instead. The attribute and the per-request control both reach the body.
+The envelope follows the same seam as the other two envelope roles, and the claim and the wire
+agree again.
+
+- **Perplexity is unchanged.** It shares the envelope but does not compose `Role::PromptCache`
+  (see "Capabilities stay honest by composition" above), so the `can`-guard in the helper adds
+  nothing. The reviewer compared the request bodies of the working tree with HEAD (3216 bodies:
+  models × attributes × per-request controls × both builders, OpenAI, OpenAIResponses and
+  Perplexity). The only differences were the added `prompt_cache_key` and the effort drops of the
+  ADR 0019 k462 Update. Perplexity was byte-identical.
+- **`%extra` still wins.** It is spread last in both builders, as before.
+- **A `cache_wire_format` override now reaches this wire.** This is my inference from the k200
+  rule in ADR 0009, not something the card decided. `prompt_cache` is not gated, so an
+  `OpenAIResponses` built with `cache_wire_format => 'anthropic'` and `prompt_cache => 1` now
+  sends `cache_control` on `/v1/responses`; before, the builders sent no cache field at all. The
+  default `openai` tag sends only the key. The override is the caller's explicit choice, as k200
+  intends for a proxy, so nothing was gated.
+
+Test: `t/47_openai_nonreasoning_effort.t` (the key on both builders, Perplexity without it).

@@ -41,50 +41,56 @@ sub stream_body {
 
 # --- OpenAI non-streaming scenarios (karr #98 + karr #88 pattern) ---
 
-my $oai_bare = Langertha::Engine::OpenAI->new( api_key => 'k', model => 'gpt-4o-mini' );
+# The OpenAI cases run on an unlisted model id (an OpenAI-compatible proxy's
+# own name): it takes every reasoning level and keeps a non-default
+# temperature, so reasoning and temperature both reach the body. They ran on
+# gpt-4o-mini until k462 cleared reasoning_effort on OpenAI's non-reasoning
+# models; the helper's plumbing is the claim, not the model.
+
+my $oai_bare = Langertha::Engine::OpenAI->new( api_key => 'k', model => 'proxy-model' );
 is( body($oai_bare),
-  q({"messages":[{"content":"hi","role":"user"}],"model":"gpt-4o-mini","stream":false}),
+  q({"messages":[{"content":"hi","role":"user"}],"model":"proxy-model","stream":false}),
   'OpenAI bare body: no reasoning, no cache, no temperature' );
 
-my $oai_temp = Langertha::Engine::OpenAI->new( api_key => 'k', model => 'gpt-4o-mini', temperature => 0.5 );
+my $oai_temp = Langertha::Engine::OpenAI->new( api_key => 'k', model => 'proxy-model', temperature => 0.5 );
 is( body($oai_temp),
-  q({"messages":[{"content":"hi","role":"user"}],"model":"gpt-4o-mini","stream":false,"temperature":0.5}),
+  q({"messages":[{"content":"hi","role":"user"}],"model":"proxy-model","stream":false,"temperature":0.5}),
   'OpenAI body: temperature only' );
 
-my $oai_re = Langertha::Engine::OpenAI->new( api_key => 'k', model => 'gpt-4o-mini', reasoning_effort => 'high' );
+my $oai_re = Langertha::Engine::OpenAI->new( api_key => 'k', model => 'proxy-model', reasoning_effort => 'high' );
 is( body($oai_re),
-  q({"messages":[{"content":"hi","role":"user"}],"model":"gpt-4o-mini","reasoning_effort":"high","stream":false}),
+  q({"messages":[{"content":"hi","role":"user"}],"model":"proxy-model","reasoning_effort":"high","stream":false}),
   'OpenAI body: reasoning only (via helper)' );
 
-my $oai_cache = Langertha::Engine::OpenAI->new( api_key => 'k', model => 'gpt-4o-mini', prompt_cache_key => 'my-key' );
+my $oai_cache = Langertha::Engine::OpenAI->new( api_key => 'k', model => 'proxy-model', prompt_cache_key => 'my-key' );
 is( body($oai_cache),
-  q({"messages":[{"content":"hi","role":"user"}],"model":"gpt-4o-mini","prompt_cache_key":"my-key","stream":false}),
+  q({"messages":[{"content":"hi","role":"user"}],"model":"proxy-model","prompt_cache_key":"my-key","stream":false}),
   'OpenAI body: prompt_cache_key only (via helper)' );
 
 my $oai_all = Langertha::Engine::OpenAI->new(
   api_key         => 'k',
-  model           => 'gpt-4o-mini',
+  model           => 'proxy-model',
   temperature     => 0.5,
   reasoning_effort => 'high',
   prompt_cache_key => 'my-key',
 );
 is( body($oai_all),
-  q({"messages":[{"content":"hi","role":"user"}],"model":"gpt-4o-mini","prompt_cache_key":"my-key","reasoning_effort":"high","stream":false,"temperature":0.5}),
+  q({"messages":[{"content":"hi","role":"user"}],"model":"proxy-model","prompt_cache_key":"my-key","reasoning_effort":"high","stream":false,"temperature":0.5}),
   'OpenAI body: temperature + reasoning + cache (all via helper)' );
 
 my $oai_rf = Langertha::Engine::OpenAI->new(
   api_key        => 'k',
-  model          => 'gpt-4o-mini',
+  model          => 'proxy-model',
   response_format => { type => 'json_object' },
 );
 is( body($oai_rf),
-  q({"messages":[{"content":"hi","role":"user"}],"model":"gpt-4o-mini","response_format":{"type":"json_object"},"stream":false}),
+  q({"messages":[{"content":"hi","role":"user"}],"model":"proxy-model","response_format":{"type":"json_object"},"stream":false}),
   'OpenAI body: response_format stays inline (not in helper)' );
 
 # Per-request controls beat attributes on a per-key basis; seed stays
 # inline at its original place, reasoning/cache emit via the helper.
 is( body( $oai_bare, controls => { temperature => 0.7, seed => 42, reasoning_effort => 'medium' } ),
-  q({"messages":[{"content":"hi","role":"user"}],"model":"gpt-4o-mini","reasoning_effort":"medium","seed":42,"stream":false,"temperature":0.7}),
+  q({"messages":[{"content":"hi","role":"user"}],"model":"proxy-model","reasoning_effort":"medium","seed":42,"stream":false,"temperature":0.7}),
   'OpenAI body: per-request controls (temperature + seed + reasoning); seed keeps its inline position' );
 
 # --- Anthropic non-streaming scenarios ---
@@ -141,11 +147,11 @@ is( body( $ant_bare, controls => { temperature => 0.7, reasoning_effort => 'medi
 # ADR 0038); that field comes from the envelope, not from the helper.
 
 is( stream_body($oai_bare),
-  q({"messages":[{"content":"hi","role":"user"}],"model":"gpt-4o-mini","stream":true,"stream_options":{"include_usage":true}}),
+  q({"messages":[{"content":"hi","role":"user"}],"model":"proxy-model","stream":true,"stream_options":{"include_usage":true}}),
   'OpenAI streaming bare body' );
 
 is( stream_body($oai_all),
-  q({"messages":[{"content":"hi","role":"user"}],"model":"gpt-4o-mini","prompt_cache_key":"my-key","reasoning_effort":"high","stream":true,"stream_options":{"include_usage":true},"temperature":0.5}),
+  q({"messages":[{"content":"hi","role":"user"}],"model":"proxy-model","prompt_cache_key":"my-key","reasoning_effort":"high","stream":true,"stream_options":{"include_usage":true},"temperature":0.5}),
   'OpenAI streaming body: all params via helper' );
 
 is( stream_body($ant_bare),

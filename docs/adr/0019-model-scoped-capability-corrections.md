@@ -3,6 +3,7 @@
 - Status: accepted
 - Date: 2026-09-10
 - Tags: capabilities, tools, chat_f, roles, model-scoped
+- karr: k462 (2026-12-10 Update; the earlier Updates name their cards in their headings)
 
 ## Context
 
@@ -487,3 +488,59 @@ runtime warning (Q47); the POD says to use `+capabilities`.
 
 The rule this ADR states, "per-model wire reality goes into the table, never into layer 2
 behind a regex", now has a second reason: only rows can be corrected by configuration.
+
+## Update (2026-12-10, k462 — OpenAI's non-reasoning chat models clear `reasoning_effort`)
+
+`Engine::OpenAI` gets a layer-3 row
+
+    qr/\A(?:gpt-4|gpt-3\.5|chatgpt-|gpt-5(?:\.\d)?-chat)/ => { reasoning_effort => 0 },
+
+which covers `gpt-4*` (`gpt-4o`, `gpt-4.1`, `gpt-4-turbo`), `gpt-3.5*`, `chatgpt-*`,
+`gpt-5-chat-latest` and the single-digit `gpt-5.N-chat` ids. OpenAI documents these models as
+non-reasoning and answers a `reasoning_effort` (or `reasoning.effort`) on them with
+`400 Unsupported parameter`. Before this row, the role-derived flag said the field was accepted,
+so a configured effort went out and the caller got the provider's 400. Source: OpenAI docs,
+checked by langertha-llm-advisor on 2026-12-10. This is documentation only and not
+live-verified.
+
+**Scope.** The row lives on `Engine::OpenAI`, so `OpenAIResponses` and config-only engines built
+on OpenAI (ADR 0043) inherit it. The other `OpenAIBase` engines do not: a gateway or self-hosted
+server that serves one of these ids keeps the role-derived flag.
+
+**Why the row and not the `Reasoning::Profile` registry (ADR 0023).** The card first asked
+whether the Profile should mark these ids as non-reasoning. It already does
+(`is_reasoning_model` is 0 for every id the row matches), but it still hands them a full level
+vocabulary, because unknown ids get the pass-through `$DEFAULT` profile and that must stay as it
+is. The registry is shared by every engine that resolves a profile, also engines outside this
+scope, so changing a row or `$DEFAULT` there would remove the effort on engines whose
+model really takes it. The question "does this wire take the field for this model" is a
+capability question, and the gate already exists: the ADR 0009 k204 rule
+(`reasoning_kwargs_for` sends nothing when neither `reasoning_effort` nor `thinking_budget` is
+claimed) reads `supports()`, which applies this row. No Profile row changed.
+
+**Consequences.**
+
+- **The effort is dropped silently**, like the MiniMax catch-all (k209 Update) and the Kimi K2
+  row (k207 Update). The k204 reason holds: the engine declares through `supports()` that it
+  takes no reasoning control for this model. Whether a one-time carp should be added is open on
+  k474.
+- **A `thinking_budget` on these models used to croak** in `Langertha::Reasoning::BUILD` (no
+  Gemini 2.5 model) and is now dropped silently too, because the k204 gate returns before the
+  value object is built. MiniMax and Kimi K2 already behave this way. `thinking_enabled` is
+  dropped the same way.
+- **The temperature is kept.** The ADR 0025 gate reads the resolved profile, and these models
+  are not reasoning models there, so a configured `temperature` still goes out.
+- **Deliberately not matched:** a multi-digit `gpt-5.NN-chat` id (`gpt-5.10-chat-latest`) and
+  fine-tuned `ft:` ids. They are unknown ids and stay pass-through, like the multi-digit guards
+  of ADR 0023 (k196). A prefixed id such as `openai/gpt-4.1` (a gateway spelling) is not matched
+  either.
+- **A configuration rule can claim the flag back.** A `+capabilities` rule
+  (`{ match: gpt-4.1, reasoning_effort: true }`) folds in after this row (k446 Update above,
+  ADR 0043) and the effort is sent again. A `reasoning_profiles` rule alone does not, because it
+  never touches the capability registry. Both together make the model a reasoning model with
+  its own ladder, and then the ADR 0025 gate drops the temperature.
+
+Test: `t/47_openai_nonreasoning_effort.t` (both wires, the reasoning ids unchanged, the unmatched
+ids, the configuration claim). The golden table `t/47_reasoning_capability_gate.t` changed only
+in its `gpt-4o-mini` rows (effort gone, the budget croak gone); `t/46` and `t/78` moved their
+OpenAI cases to an id no row matches, since they test the helper plumbing, not this row.

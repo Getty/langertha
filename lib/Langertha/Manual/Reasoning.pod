@@ -89,7 +89,9 @@ nothing is sent and the engine warns once, so give a level there.
 =item C<thinking_budget>
 
 An integer number of tokens. Only Gemini 2.5 takes it (see the table below);
-on any other model it croaks before the request is built.
+on most other models it croaks before the request is built; on a model whose
+engine clears C<reasoning_effort> (MiniMax M2, Kimi K2, OpenAI's non-reasoning
+chat models) it is left out without a warning.
 
 =item C<thinking_display>
 
@@ -236,11 +238,17 @@ none): dropped with a warning, once per engine.
 
 =back
 
-An id that no profile row knows keeps the full vocabulary. That includes a
-model that does not reason at all, so C<gpt-4.1> with a reasoning effort sends
-the field, and the provider answers with its own 400. Langertha does not stop
-you; C<supports('reasoning_effort')> says the wire takes the field, not that
-the model reasons.
+An id that no profile row knows keeps the full vocabulary: on a gateway or a
+self-hosted server Langertha cannot know whether the model reasons, so the
+field is sent and the provider decides. Where the provider is known to reject
+the field for a model, the engine says so: on C<OpenAI> and C<OpenAIResponses>
+the non-reasoning chat models (C<gpt-4.1>, the C<gpt-4o> family, C<gpt-4>,
+C<gpt-3.5>, C<chatgpt-*>, the C<gpt-5-chat> variants) answer false to
+C<supports('reasoning_effort')>, and an effort set for them is left out of the
+request without a warning, as on the MiniMax and Kimi K2 models
+that take none. A fine-tune id (C<ft:gpt-4.1-...>) is not recognised and still
+sends the field. A C<capabilities> rule in an engine file can claim the flag
+back for a model (L<Langertha::Manual::Configuration>).
 
 =head2 is_reasoning_model and the temperature rule
 
@@ -349,8 +357,9 @@ For the Anthropic wire. It sends one automatic C<cache_control> breakpoint:
 
 =item C<prompt_cache_key>
 
-For the OpenAI chat wire. OpenAI caches by itself; the key is a routing hint
-that sends similar requests to the same cache:
+For the OpenAI wires, chat completions and Responses, as a top-level field.
+OpenAI caches by itself; the key is a routing hint that sends similar requests
+to the same cache:
 
     my $openai = Langertha::Engine::OpenAI->new(
       api_key => 'dummy', prompt_cache_key => 'tenant-42',
@@ -363,10 +372,7 @@ Both can also be given per request to C<chat_f>. The other flag is simply
 false on the other family (C<< supports('prompt_cache') >> on OpenAI,
 C<< supports('prompt_cache_key') >> on Anthropic), so a key sent to an engine
 that does not take it is dropped without a warning. The self-hosted engines
-(vLLM, SGLang, llama.cpp, Ollama) take neither. The Responses engine
-C<OpenAIResponses> advertises C<prompt_cache_key> but does not put it into
-the request body today; use the chat-completions C<OpenAI> engine when you
-need the key.
+(vLLM, SGLang, llama.cpp, Ollama) take neither.
 
 B<Turning it on does not prove that anything was cached.> Every provider has a
 minimum prefix length, and a shorter prompt is processed without caching and

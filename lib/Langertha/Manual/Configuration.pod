@@ -488,7 +488,8 @@ over a rule for the model it describes.
 B<+capabilities> adds rules. B<-capabilities> removes rules by their C<match>
 string: an engine's exact-id row by the id, a pattern row as C</pattern/> with
 its flags. Removing the row C<gpt-4> of C<OpenAI> gives that model the flags of
-the composed roles:
+the composed roles, minus what a pattern row that also matches still clears
+(C<reasoning_effort> for the C<gpt-4> family):
 
     langertha_engine: 1
     -capabilities: [gpt-4]

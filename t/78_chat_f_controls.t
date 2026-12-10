@@ -132,7 +132,10 @@ sub wire_stream {
 
 # --- OpenAI-compatible: controls land top-level ---------------------------
 {
-  my $data = wire( openai(), controls => {
+  # An unlisted model id (an OpenAI-compatible proxy's own name): it takes a
+  # reasoning effort and keeps the temperature. gpt-4o-mini takes no effort
+  # since k462 (a non-reasoning model, t/47_openai_nonreasoning_effort.t).
+  my $data = wire( openai( model => 'proxy-model' ), controls => {
     temperature      => 0.3,
     max_tokens       => 100,
     seed             => 42,

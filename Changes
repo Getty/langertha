@@ -172,6 +172,21 @@ Revision history for Langertha
       refuses while a LANGERTHA_ENGINE_* variable is set; a plain prove
       or dzil test reads your own ~/.config/langertha.
 
+    - OpenAIResponses sends prompt_cache_key (engine attribute or
+      per-request) as a top-level field of the /v1/responses body.
+      supports('prompt_cache_key') was true before, but the key never
+      reached the request. Perplexity is unchanged.
+
+    - OpenAI and OpenAIResponses: the non-reasoning chat models (gpt-4.1,
+      the gpt-4o family, gpt-4, gpt-3.5, chatgpt-*, the gpt-5-chat
+      variants) no longer claim reasoning_effort. An effort,
+      thinking_enabled or thinking_budget set for them is left out of the
+      request without a warning; before, the effort reached the provider
+      and earned a 400, and thinking_budget croaked. A +capabilities rule
+      in the engine file turns it back on for a model (a proxy or
+      deployment with such a name). Per the provider's documentation, not
+      live-verified.
+
 0.506     2026-12-09 21:50:47Z
 
     - Gemini 2.5: thinking_enabled => 0 is sent as thinkingBudget 0 on

@@ -3,6 +3,7 @@
 - Status: accepted
 - Date: 2026-06-26
 - Tags: engines, roles, value-objects, wire-format, reasoning, prompt-cache, capabilities
+- karr: k462 (2026-12-10 line in the k200 Update; the earlier Updates name their cards in their headings)
 
 ## Context
 
@@ -203,6 +204,11 @@ silently drop it. The request body changes only where `prompt_cache_key` was cle
 the provider manifest (ADR 0029) reads the same registry, those engines' model entries stop
 publishing `prompt_cache_key` too. ADR 0015's direction-pair table still holds per family;
 this refines "all subclasses of `OpenAIBase`" per engine.
+
+*2026-12-10 (k462): the `responses` wire now carries `prompt_cache_key` too, because the
+Open-Responses builders go through `generation_kwargs_for` (ADR 0020 k462 Update). OpenAI's
+newer explicit caching (`prompt_cache_options`, `prompt_cache_breakpoint`, gpt-5.6 and later)
+has no form yet (k470).*
 
 ## Update (k204 — the reasoning concern follows the registry too; the engine stubs retire)
 
