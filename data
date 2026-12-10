@@ -1,0 +1,16 @@
+---
+class: standard
+created: 2026-12-10T08:48:23Z
+id: 468
+priority: medium
+status: backlog
+tags:
+- skills
+- tests
+- '0.600'
+title: 'langertha-testing skill: name the Test::ConfigIsolation line every t/*.t carries
+  (k464)'
+updated: 2026-12-10T08:48:23Z
+---
+
+Since k464 every test file starts with `use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;` right after `use warnings;`, and t/00_config_isolation.t fails (in a git checkout) for a file without it or with it after a `use Langertha…`. The skill langertha-testing ("House shape") does not say so yet: a test-writer following the skill writes a file the guard rejects. Also say: the helper clears XDG_CONFIG_HOME, LANGERTHA_ENGINE_*, LANGERTHA_<NAME>_API_KEY and LANGFUSE_*; a test that wants a configuration sets it on top at run time (Test::ConfigHome); `delete local $ENV{$_} for …` is a no-op (each local ends with its iteration) and must not be written. Skill text is edited at its source (skilletor), not in the installed copy.
