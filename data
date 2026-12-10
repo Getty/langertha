@@ -1,0 +1,16 @@
+---
+class: standard
+created: 2026-12-10T01:51:59Z
+id: 456
+priority: medium
+status: backlog
+tags:
+- family
+- llm
+- escalated-from:langertha-raider#206
+title: Make %extra / controls of build_tool_chat_request a public sibling hook (ADR
+  0028)
+updated: 2026-12-10T01:51:59Z
+---
+
+Needed by langertha-raider k206 (prompt caching) and k209 (reasoning effort). Raider owns its raid loop and builds requests with build_tool_chat_request. Passing controls => { prompt_cache => 1, reasoning_effort => ... } and extra body fields works in practice because every chat_request takes controls out of %extra, but the POD documents two arguments and ADR 0028 does not list it — a private handshake. Wanted: document and pin it (ADR 0028 addendum plus a test). Related, smaller: a role=system message whose content is an array of blocks is joined as a string and becomes ARRAY(0x...) in AnthropicCompatible — fix or croak; raider wants structured system blocks later for cache breakpoints.
