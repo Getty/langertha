@@ -238,6 +238,24 @@ sub clear_learned_model_capabilities {
   return;
 }
 
+# Throws the model probe's failure as the engine's Langertha::Error (karr
+# k454). The probe records no rate limit, so the error carries none (the
+# engine's would be an earlier call's). An engine without Role::HTTP croaks
+# the same text.
+sub _probe_error {
+  my ( $self, $response, $what, $message, $data ) = @_;
+  croak $message unless $self->can('_error_context');
+  my %context = $self->_error_context;
+  delete $context{rate_limit};
+  $self->_error_class->new(
+    message  => $message,
+    what     => $what,
+    response => $response,
+    defined $data ? ( provider_data => $data ) : (),
+    %context,
+  )->throw;
+}
+
 # Engine hooks (ADR 0032). An engine that can read its provider's model
 # metadata names the document format (a Langertha::ModelProbe tag) and its
 # URL. The default is no probe: probe_model_capabilities_f resolves to {}
@@ -283,21 +301,23 @@ async sub probe_model_capabilities_f {
   for my $batch (@batches) {
     my $request = $self->generate_http_request( $method, $url, sub { $_[0] },
       $per_model ? ( model => $batch->[0] ) : () );
-    my $response = await $self->_async_do_request_f( request => $request );
+    my $response = eval { await $self->_async_do_request_f( request => $request ) }
+    || $self->_rethrow_transport( $@, 'request' );
     # A per-model document that does not know the model (Ollama /api/show
     # answers 404 "model not found") gives no fact for that model; the other
     # models of the call are still learned. Every other failure fails loud.
     next if $per_model && $response->code == 404;
+    # A provider failure is a Langertha::Error, its text unchanged (karr k454).
     unless ( $response->is_success ) {
       my $body = $self->can('_error_response_body') ? $self->_error_response_body($response) : '';
-      croak ref($self) . ' model metadata probe failed: ' . $response->status_line
-        . ( length $body ? " - $body" : '' );
+      $self->_probe_error( $response, 'request', ref($self) . ' model metadata probe failed: '
+        . $response->status_line . ( length $body ? " - $body" : '' ) );
     }
     my $data;
     {
       local $@;
-      croak ref($self) . ' model metadata probe: response from ' . $request->uri->path
-        . ' is not JSON'
+      $self->_probe_error( $response, 'response', ref($self) . ' model metadata probe: response from '
+        . $request->uri->path . ' is not JSON', {} )
         unless eval { $data = $self->json->decode( $response->content ); 1 };
     }
     my $facts = $probe->extract( $format, $data, $batch );
@@ -410,8 +430,8 @@ back to its base id when the variant itself is not listed.
 
 On Ollama a model the server does not have (C</api/show> answers 404) gives
 no fact, and the other models of the call are still learned. Any other
-non-success answer fails the future with C<< <engine> model metadata probe
-failed: <status> - <body> >>, a success answer that is not JSON with C<<
+non-success answer fails the future with a L<Langertha::Error> whose text is C<< <engine> model metadata probe
+failed: <status> - <body> >>, a success answer that is not JSON with one whose text is C<<
 <engine> model metadata probe: response from <path> is not JSON >>; in both
 cases nothing from the call is stored.
 

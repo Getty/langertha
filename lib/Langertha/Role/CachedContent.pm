@@ -74,9 +74,9 @@ engine's async transport (L<Langertha::Role::AsyncHTTP>): L<Net::Async::HTTP>
 when installed, an injected C<_async_http> client, or the synchronous LWP
 fallback. On L<Net::Async::HTTP> the engine's C<user_agent_timeout> bounds each
 request. The sync methods (L</create_cached_content>, etc.) send over the
-engine's C<user_agent>. Both give the same result, and an HTTP error croaks /
-fails with the same text (the engine's C<request failed> message, see
-L<Langertha::Role::HTTP/parse_response>).
+engine's C<user_agent>. Both give the same result, and an HTTP error throws /
+fails with a L<Langertha::Error> whose text is the engine's C<request failed>
+message (see L<Langertha::Role::HTTP/parse_response>).
 
 The role owns the resource paths and the HTTP plumbing only. Base URL, API
 version and the credential are the consumer's — every request URL is built by
@@ -171,7 +171,8 @@ Returns the persisted CachedContent.
 async sub create_cached_content_f {
   my ( $self, @args ) = @_;
   my $req = $self->_create_cached_content_request(@args);
-  my $http_res = await $self->_async_do_request_f( request => $req );
+  my $http_res = eval { await $self->_async_do_request_f( request => $req ) }
+    || $self->_rethrow_transport( $@, 'request' );
   return $req->response_call->($http_res);
 }
 
@@ -223,7 +224,8 @@ Fetch a single cache by C<name> (or bare id).
 async sub get_cached_content_f {
   my ( $self, $name ) = @_;
   my $req = $self->_get_cached_content_request($name);
-  my $http_res = await $self->_async_do_request_f( request => $req );
+  my $http_res = eval { await $self->_async_do_request_f( request => $req ) }
+    || $self->_rethrow_transport( $@, 'request' );
   return $req->response_call->($http_res);
 }
 
@@ -269,7 +271,8 @@ async sub list_cached_contents_f {
   # (always issue at least one request) with a working exit.
   while (1) {
     my $req = $self->_list_cached_contents_request( $token, $opts{page_size} );
-    my $http_res = await $self->_async_do_request_f( request => $req );
+    my $http_res = eval { await $self->_async_do_request_f( request => $req ) }
+    || $self->_rethrow_transport( $@, 'request' );
     my ( $items, $next ) = $req->response_call->($http_res);
     push @all, @$items;
     $token = $next;
@@ -344,7 +347,8 @@ the caller is updating.
 async sub update_cached_content_f {
   my ( $self, $name, %opts ) = @_;
   my $req = $self->_update_cached_content_request( $name, %opts );
-  my $http_res = await $self->_async_do_request_f( request => $req );
+  my $http_res = eval { await $self->_async_do_request_f( request => $req ) }
+    || $self->_rethrow_transport( $@, 'request' );
   return $req->response_call->($http_res);
 }
 
@@ -398,7 +402,8 @@ Delete a cache. Returns C<1> on success.
 async sub delete_cached_content_f {
   my ( $self, $name ) = @_;
   my $req = $self->_delete_cached_content_request($name);
-  my $http_res = await $self->_async_do_request_f( request => $req );
+  my $http_res = eval { await $self->_async_do_request_f( request => $req ) }
+    || $self->_rethrow_transport( $@, 'request' );
   return $req->response_call->($http_res);
 }
 

@@ -713,7 +713,9 @@ Supported: OpenAI, Groq, Cerebras, OpenRouter, Replicate, HuggingFace
 A failed provider call dies (sync) or fails its Future (C<_f>) with a
 L<Langertha::Error>. It stringifies to the same text as before; C<status>,
 C<code>, C<request_id>, C<body> and the hints C<kind> / C<is_retryable> are on
-the object. Core does not retry.
+the object. A request that got no answer (timeout, refused connection, DNS,
+TLS) is kind C<transport>, with the transport's category (C<timeout>,
+C<connect>, ...) on C<< $err->category >>. Core does not retry.
 
     my $r = eval { $engine->simple_chat('Hi') };
     warn $@->kind if ref $@ && $@->isa('Langertha::Error');

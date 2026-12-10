@@ -49,7 +49,10 @@ sub do_request {
       if defined $callback_error;
     if ( defined( my $died = $response->header('X-Died') ) ) {
       $died .= "\n" unless $died =~ /\n\z/;
-      return Future->fail( $died, http => $response, $request );
+      # No byte within LWP's timeout (Net::HTTP::Methods dies "read timeout")
+      # after the stream began: what Net::Async::HTTP reports as a
+      # stall_timeout, so name it the same (k454 review).
+      return Future->fail( $died, ( $died =~ /\Aread timeout\b/ ? 'stall_timeout' : 'http' ), $response, $request );
     }
 
     # LWP never runs the content callback for a non-success response (the

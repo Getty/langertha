@@ -95,8 +95,9 @@ then not called, or did not finish. Each plugin hears of a call once, from
 one of the two hooks: a plugin whose C<plugin_after_llm_response> already
 finished is not called here, even when a later plugin's after-hook then dies
 and fails the call for the caller. C<$error> is the exception, as the caller
-will get it: usually an error message, which can quote the provider's answer
-and with it parts of the prompt. C<$call> is the HashRef described above; its
+will get it: usually a L<Langertha::Error> (it stringifies to the error
+message, which can quote the provider's answer and with it parts of the
+prompt; C<< $error->category >> names a transport failure such as C<timeout>). C<$call> is the HashRef described above; its
 C<http_response> is the L<HTTP::Response> when the server answered. The
 return value is ignored (a Future is waited for, a cancelled one counts as
 finished), and the error reaches the caller unchanged after the plugins have

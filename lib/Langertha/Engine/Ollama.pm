@@ -228,13 +228,13 @@ sub embedding_response {
     && !grep { ref $_ ne 'ARRAY' || !@{$_} } @{$embeddings} ) {
     my $err = ref $data eq 'HASH' ? $data->{error} : undef;
     $err = $err->{message} if ref $err eq 'HASH';
-    croak "".(ref $self)." embedding response contained no vector"
-      .( defined $err ? " (error: $err)" : '' );
+    $self->_provider_error( "".(ref $self)." embedding response contained no vector"
+      .( defined $err ? " (error: $err)" : '' ), 'response', defined $err ? $data : {}, $response )->throw;
   }
   if ( ref $input eq 'ARRAY' ) {
     my $count = scalar @{$embeddings};
-    croak "".(ref $self)." embedding response returned $count vectors for "
-      .scalar(@{$input})." inputs"
+    $self->_provider_error( "".(ref $self)." embedding response returned $count vectors for "
+      .scalar(@{$input})." inputs", 'response', {}, $response )->throw
       unless $count == @{$input};
     return [ @{$embeddings} ];
   }

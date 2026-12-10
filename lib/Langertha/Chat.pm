@@ -262,8 +262,9 @@ sub _warn_failed_hook {
 
 # One LLM call: $call_f is its Future, from the request to the end of the
 # plugin_after_llm_response hooks. When it fails, plugin_llm_call_failed runs
-# on every plugin, then the failure propagates unchanged (all of it, a
-# Future's category and details included). A cancel is not a failure.
+# on every plugin, then the failure propagates unchanged (all of it: the
+# engines fail with the Langertha::Error alone, its category on the object,
+# k454). A cancel is not a failure.
 sub _llm_call_f {
   my ( $self, $iteration, $call, $call_f ) = @_;
   return $call_f->else( sub {
@@ -377,9 +378,9 @@ async sub simple_chat_f {
 async sub _simple_chat_call_f {
   my ( $self, $engine, $conversation, $call ) = @_;
   my $request = $engine->chat_request($conversation, $self->_extra);
-  my $response = await $engine->_async_do_request_f(
+  my $response = eval { await $engine->_async_do_request_f(
     request => $request,
-  );
+  ) } || $engine->_rethrow_transport( $@, 'request' );
   $call->{http_response} = $response;
   unless ($response->is_success) {
     $self->_failed_error( $engine, $response, 'request' )->throw_at( __FILE__, __LINE__ );
@@ -546,7 +547,8 @@ async sub _tool_loop_call_f {
   my ( $self, $engine, $conversation, $formatted_tools, $iteration, $call ) = @_;
   my $request = $engine->build_tool_chat_request($conversation, $formatted_tools, $self->_extra);
 
-  my $response = await $engine->_async_do_request_f(request => $request);
+  my $response = eval { await $engine->_async_do_request_f(request => $request) }
+    || $engine->_rethrow_transport( $@, 'tool chat request' );
   $call->{http_response} = $response;
   unless ($response->is_success) {
     $self->_failed_error( $engine, $response, 'tool chat request' )->throw_at( __FILE__, __LINE__ );
@@ -775,7 +777,8 @@ are. The same holds when the after-hooks all finished and what they returned
 then cannot be read (the tool loops croak on an error reported in the body):
 no plugin gets C<plugin_llm_call_failed> for that call. The caller gets the
 error unchanged: the same exception, and on the C<_f> methods the same failed
-Future, category and details included. A plugin that dies in
+Future. What the plugin receives is that same L<Langertha::Error> (its
+C<category> says C<timeout>, C<connect>, ... for a transport failure). A plugin that dies in
 C<plugin_llm_call_failed> is warned about and does not replace the error;
 the other plugins still run. A plugin whose C<plugin_llm_call_failed>
 returns a Future is waited for; a cancelled one counts as finished. On the

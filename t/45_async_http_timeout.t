@@ -123,7 +123,8 @@ subtest 'non-streaming chat_f against a server that never answers fails after N 
   is failure_of($f),
     "Langertha::Engine::OpenAI: request to $hang_base/v1/chat/completions timed out after 1s\n",
     '... with the engine, the URL and the timeout in the message';
-  is( ( $f->is_failed ? ( $f->failure )[1] : undef ), 'timeout', '... category timeout' );
+  # k454: the Future fails with the Langertha::Error alone; the category is on it.
+  is( ( $f->is_failed ? scalar( $f->failure )->category : undef ), 'timeout', '... category timeout' );
   unlike failure_of($f), qr/sk-secret/, '... and no secret';
   ok $took >= 0.9 && $took < 5, "... after about the configured second (took ${\ sprintf '%.2f', $took }s)";
   is $nahttp_args[0]{timeout}, 1, '... sent as a total timeout';
@@ -151,7 +152,7 @@ subtest 'a stream that sends one chunk and then stalls fails as a stall' => sub 
   like failure_of($f),
     qr/\ALangertha::Engine::OpenAI: streaming request to \Q$base\E\/stall\/v1\/chat\/completions timed out after 2s without data \(Stalled while receiving [^)]+\)\n\z/,
     '... named a stall, with engine, URL and timeout';
-  is( ( $f->is_failed ? ( $f->failure )[1] : undef ), 'stall_timeout', '... category stall_timeout' );
+  is( ( $f->is_failed ? scalar( $f->failure )->category : undef ), 'stall_timeout', '... category stall_timeout' );
   is_deeply \@seen, ['first'], '... after delivering the chunk that did arrive';
   ok $took >= 1.9 && $took < 8, "... about the timeout after the last byte (took ${\ sprintf '%.2f', $took }s)";
   is $nahttp_args[0]{stall_timeout}, 2, '... sent as a stall timeout';

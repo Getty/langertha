@@ -472,7 +472,11 @@ synchronous fallback it B<resolves> with the 500 response LWP synthesizes
 (C<500 Can't connect ...>, header C<Client-Warning: Internal response>) — the
 future does not fail. Either way the call did not succeed, so always check
 C<is_success>; do not rely on a failed future alone to catch a dead endpoint.
-See ADR 0027 for the parity scope.
+See ADR 0027 for the parity scope. This raw contract is the one place where
+a failure is the text plus a category as the failure values (C<< ($message,
+$category) = $f->failure >>); the engine's own C<_f> methods (C<chat_f>,
+C<simple_embedding_f>, ...) fail with a L<Langertha::Error> alone and carry
+the category as L<Langertha::Error/category>.
 
 When the engine has a L<Langertha::Role::HTTP/user_agent_timeout> and the
 backend is a L<Net::Async::HTTP>, it is applied here like on the engine's own

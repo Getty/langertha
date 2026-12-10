@@ -121,7 +121,8 @@ Sends an embedding request for C<$text> and returns the embedding vector
 (an ArrayRef of floats). An ArrayRef of strings is sent as one batch
 request and returns an ArrayRef of vectors, one per input and in input
 order. Blocks until the request completes. L</simple_embedding_f> is the
-non-blocking variant.
+non-blocking variant. A failed call, or a C<200> that holds no vector, throws
+a L<Langertha::Error> whose text is the error message.
 
 =cut
 
@@ -131,7 +132,8 @@ async sub simple_embedding_f {
     ref $self, $self->embedding_model // 'default',
     ref $text eq 'ARRAY' ? 'inputs='.scalar(@{$text}) : 'input_length='.length($text // ''));
   my $request = $self->embedding($text);
-  my $response = await $self->_async_do_request_f( request => $request );
+  my $response = eval { await $self->_async_do_request_f( request => $request ) }
+    || $self->_rethrow_transport( $@, 'request' );
   return $request->response_call->($response);
 }
 
@@ -142,7 +144,7 @@ async sub simple_embedding_f {
 
 Async variant of L</simple_embedding>: returns a L<Future> that resolves to
 the same value (a vector, or an ArrayRef of vectors for an ArrayRef input)
-and fails with the same error text. The request goes through the engine's
+and fails with the same L<Langertha::Error>. The request goes through the engine's
 async backend (L<Langertha::Role::AsyncHTTP>), so
 L<Langertha::Role::HTTP/user_agent_timeout> bounds it on
 L<Net::Async::HTTP> too; without that module it runs synchronously over LWP.
@@ -172,7 +174,7 @@ sub simple_embedding_result {
 Like L</simple_embedding>, but returns a L<Langertha::CallResult>: the same
 vector (or ArrayRef of vectors for a batch) as C<value>, plus the provider's
 C<usage>, this response's C<rate_limit>, the answering C<model> and the
-measured C<total_seconds>. Croaks like L</simple_embedding>. Optional
+measured C<total_seconds>. Throws like L</simple_embedding>. Optional
 C<%extra> goes to C<embedding_request> (e.g. a C<model> override, which is
 then also the requested model of the result); L<Langertha::Embedder> uses it
 for its model override.
@@ -184,7 +186,8 @@ async sub simple_embedding_result_f {
   my $model = exists $extra{model} ? $extra{model} : $self->embedding_model;
   my $request = %extra ? $self->embedding_request($text, %extra) : $self->embedding($text);
   my $t0 = [gettimeofday];
-  my $response = await $self->_async_do_request_f( request => $request );
+  my $response = eval { await $self->_async_do_request_f( request => $request ) }
+    || $self->_rethrow_transport( $@, 'request' );
   my $elapsed = tv_interval($t0);
   my $value = $request->response_call->($response);
   return Langertha::CallResult->from_http_response( $self, $response,
@@ -197,7 +200,7 @@ async sub simple_embedding_result_f {
 
 Async variant of L</simple_embedding_result>, sent like
 L</simple_embedding_f>: resolves to the L<Langertha::CallResult> and fails
-with the same error text.
+with the same L<Langertha::Error>.
 
 =cut
 

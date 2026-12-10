@@ -306,8 +306,8 @@ sub embedding_response {
   # @{undef} ("Can't use an undefined value as an ARRAY reference"). Embeddings
   # must return a vector, so there is no graceful-empty fallback here. -- karr k171
   unless ( ref $data eq 'HASH' && ref $data->{data} eq 'ARRAY' ) {
-    croak "".(ref $self)." embedding response missing 'data' array"
-      . $self->_payload_error_suffix($data);
+    $self->_provider_error( "".(ref $self)." embedding response missing 'data' array"
+      . $self->_payload_error_suffix($data), 'response', $self->_payload_error_data($data), $response )->throw;
   }
   my @objects = @{$data->{data}};
   # data[].index is the input position and the wire does not promise the array
@@ -319,12 +319,12 @@ sub embedding_response {
   # An empty data array or an entry without a vector is not a result: undef
   # would be stored as if it were one (Raider's session search did) (k290).
   if ( !@vectors || grep { ref $_ ne 'ARRAY' || !@{$_} } @vectors ) {
-    croak "".(ref $self)." embedding response contained no vector"
-      . $self->_payload_error_suffix($data);
+    $self->_provider_error( "".(ref $self)." embedding response contained no vector"
+      . $self->_payload_error_suffix($data), 'response', $self->_payload_error_data($data), $response )->throw;
   }
   if ( ref $input eq 'ARRAY' ) {
-    croak "".(ref $self)." embedding response returned ".scalar(@vectors)
-      ." vectors for ".scalar(@{$input})." inputs"
+    $self->_provider_error( "".(ref $self)." embedding response returned ".scalar(@vectors)
+      ." vectors for ".scalar(@{$input})." inputs", 'response', {}, $response )->throw
       unless @vectors == @{$input};
     return \@vectors;
   }
@@ -343,6 +343,14 @@ sub _embedding_vector {
 }
 
 # " (error: <message>)" when a 200 body carries a provider error, else ''.
+# What a Langertha::Error reads the provider's error from (karr k454): the
+# body when it carries an `error`, else nothing (an empty HashRef), so fields
+# of a successful-looking body are never taken for an error code.
+sub _payload_error_data {
+  my ( $self, $data ) = @_;
+  return ref $data eq 'HASH' && $data->{error} ? $data : {};
+}
+
 sub _payload_error_suffix {
   my ( $self, $data ) = @_;
   my $err = ref $data eq 'HASH' && $data->{error}
@@ -593,7 +601,7 @@ sub chat_response {
     my $error = $self->_body_error_text( ref $data eq 'HASH' ? $data->{error} : undef );
     $self->_provider_error( "".(ref $self)." response carried an error: $error", 'response', $data, $response )->throw
       if defined $error;
-    croak "".(ref $self)." response contained no choices";
+    $self->_provider_error( "".(ref $self)." response contained no choices", 'response', {}, $response )->throw;
   }
   # OpenRouter reports a provider failure inside the choice (its `error`,
   # finish_reason 'error'); that parsed to an empty success. -- karr k311
@@ -1153,8 +1161,8 @@ sub image_response {
   my $data = $self->parse_response($response);
   # An image call that yields no image is an error, not an empty result (k290).
   unless ( ref $data eq 'HASH' && ref $data->{data} eq 'ARRAY' && @{$data->{data}} ) {
-    croak "".(ref $self)." image response contained no image"
-      . $self->_payload_error_suffix($data);
+    $self->_provider_error( "".(ref $self)." image response contained no image"
+      . $self->_payload_error_suffix($data), 'response', $self->_payload_error_data($data), $response )->throw;
   }
   return $data->{data};
 }

@@ -188,12 +188,95 @@ All provider facts are documentation-derived (llm-advisor, 2026-12-09), not live
 
 ## Future work
 
-- **k454 (phase 2, required before 0.600):** transport failures (connect, timeout, stall,
-  `connect_address`, the sync LWP synthetic 500) as `kind` `transport` without a response; the
-  mid-stream failure of `chat_stream_realtime_f`, which today reaches the caller wrapped in a
-  `Future::Exception` so `isa('Langertha::Error')` is false; the remaining provider-reported
+- **k454 (phase 2, required before 0.600) — done, see the Update (k454) below.** As planned
+  at phase 1: transport failures (connect, timeout, stall, `connect_address`, the sync LWP
+  synthetic 500) as `kind` `transport` without a response; the mid-stream failure of
+  `chat_stream_realtime_f`, which at phase 1 reached the caller wrapped in a
+  `Future::Exception` so `isa('Langertha::Error')` was false; the remaining provider-reported
   croaks inside a 200 body (embedding / image "no vector / no image (error: …)", AKI "API
   error").
 - **k446:** the rule lists move into the engine configuration (ADR 0029's manifest vocabulary,
   extended by ordered rule lists; user rules before the built-in ones). That card owns the ADR
   amending 0029.
+
+## Update (k454 — every `_f` failure is the error object alone; transport and in-body failures are covered)
+
+Phase 1 left three paths outside the object: a request that got no HTTP answer, an error that
+arrives in the middle of a stream, and a `200` that is no usable answer. Phase 2 closes them,
+with one interface change that phase 1 had not foreseen.
+
+1. **Every engine `_f` method fails its Future with the `Langertha::Error` alone.** Not
+   `($error, $category, @details)`: `->get`, `await` and `->failure` hand over the object
+   itself, never a `Future::Exception` around it. This holds for chat, streaming (the
+   mid-stream failure of `chat_stream_realtime_f` included), the tool loops, embedding,
+   transcription, image generation, the model probe and `Langertha::Chat`.
+2. **The category moves onto the object.** The Net::Async::HTTP failure category (`timeout`,
+   `stall_timeout`, `connect`, `connect_address`, `http`, …) that used to be the second failure
+   value is the new `Langertha::Error->category` attribute; an error inside an open stream
+   carries `http`. The sync backend (ADR 0027) is to set the same names where LWP's internal
+   response says unambiguously which failure it was; otherwise `category` is `undef`.
+3. **The `http => $response, $request` failure details are dropped.** The request held the API
+   key and the whole prompt, which phase 1 removed from the error (Decision 4); passing it on
+   beside the error would undo that. The sanitized response is on the error.
+4. **`async_request_f` keeps its contract.** The public raw transport hook (ADR 0028) still fails
+   with the raw text plus the category; it is not an engine call and builds no error.
+5. **Transport failures are kind `transport` on both backends.** Refused connection, DNS, TLS,
+   timeout, stall, a connection dropped in the middle of the body and a `connect_address`
+   refusal (ADR 0037) give an error with `status` `undef` and no response, provider code or
+   rate limit (the engine's `RateLimit` is from an earlier answer). LWP's synthetic `500`
+   (`Client-Warning: Internal response`, no `Client-Peer`) is such a failure and no longer reads
+   as a provider `500`. `is_retryable` is decided from the cause: a timeout, a stall, a refused
+   or reset or dropped connection and a temporary DNS failure are retryable; a TLS failure, a
+   `connect_address` refusal, a name that does not resolve, a body that cannot be read and
+   anything unrecognised are not.
+6. **Refusals Langertha makes about an answer it did get are kind `transport`, not
+   retryable.** A redirect `Langertha::HTTP::Redirect` refuses to follow (ADR 0036) keeps the
+   3xx status and response it got. A body refused over `response_max_bytes` or by the bounded
+   decoder is `transport` as well; that is the implementer's choice, and `unknown` would be
+   equally defensible (the server did answer; Langertha declined to read it). Both are not
+   retryable: the same request meets the same policy or the same size again.
+7. **A `200` that is no usable answer throws the object.** A body that is not JSON, no
+   `choices` / `candidates`, no vector, no image, AKI's "API error", the model probe, and the
+   `CachedContent` and `CallResult` paths. A provider error inside such a body is read by the
+   one reader of Decision 5.
+8. **Left plain on purpose.** The `/metrics` scrape (`Role::Runtime::MetricsPoll`, ADR 0014):
+   monitoring, not a provider call, and not part of a chat's failure path. Langfuse delivery,
+   the `Content::Image` fetch of an image URL, the caller's own exception (a `chunk_callback`
+   that dies comes back as it is) and the ~245 caller-usage croaks.
+9. **Error texts stay byte-identical.** Before/after captures differ only in line numbers that
+   moved with the statements. The await sites rethrow, so a croak's `at FILE line N.` still
+   names the line the caller awaits on.
+
+### Why the object alone, and not the category in the failure list
+
+Future (0.52, `Future/PP.pm`) makes the two impossible together. `->get` and `await` (which
+calls `get`) rethrow a failure of more than one element as a new `Future::Exception` built
+from the whole list; only a single-element failure is rethrown as it is. And `Future->fail`
+unpacks only an object whose class is exactly `Future::Exception`. So "the caller catches the
+object via `->get` / `await`" and "the category is the second failure value" cannot both hold.
+Phase 1 had the second, and the first is what the object exists for: a caller who has to
+reach through `Future::Exception->message` to find it does not have it. The category is a fact
+about the failure, so it belongs on the failure's record, like the request id (Decision 7).
+
+Rejected: a Future subclass that overrides `result` / `AWAIT_GET` to rethrow the first element
+while keeping the list, wrapped around every public `_f` method. The reviewer rejected it as
+too costly and fragile: Future::AsyncAwait builds the Future an `async sub` returns from the
+awaited one, so every async boundary would need the subclass again, and the category would
+still be lost as soon as a caller awaits inside an `async sub` of its own.
+
+### Consequences
+
+- **A break for callers that read `($err, $category, @details) = $f->failure`.** They read
+  `$err->category` for a `Langertha::Error`. langertha-knarr does (its timeout-to-504
+  mapping; knarr board card k95; coupled release with core 0.600). langertha-raider and
+  langertha-holmgang read only the first element and are not affected.
+- This narrows ADR 0028's k407 rule for `plugin_llm_call_failed`: the caller's error still
+  propagates unchanged and is the same object the hook sees, but the failed Future no longer
+  carries a category and details beside it.
+- `ref $@` and `isa('Langertha::Error')` now hold on the `_f` paths as on the sync ones;
+  Decision 3's "the `HTTP::Response`" is absent for kind `transport` without an answer.
+- **Known, recorded, not fixed:** LWP does not notice a body shorter than its
+  `Content-Length`. On the sync backend a truncated body gives "not valid JSON", and a
+  truncated stream resolves as a success. This predates k454.
+- Pinned in `t/44_error_transport.t`, `t/44_error_stream_failure.t`, `t/44_error_in_body.t`
+  and the extended `t/44_error_no_secrets.t`.

@@ -197,7 +197,8 @@ subtest 'user_agent_timeout bounds the _f calls on Net::Async::HTTP (k278)' => s
     $loop->await( Future->wait_any( $f->without_cancel, $cap ) );
     $cap->cancel unless $cap->is_ready;
     ok $f->is_failed, "$method fails instead of hanging";
-    my ( $message, $category ) = $f->is_failed ? $f->failure : ( '', '' );
+    # k454: the Future fails with the Langertha::Error alone; the category is on it.
+    my ( $message, $category ) = $f->is_failed ? ( scalar $f->failure, scalar( $f->failure )->category ) : ( '', '' );
     like $message, qr{\ALangertha::Engine::Gemini: request to http://127\.0\.0\.1:\d+/v1beta/cachedContents\S* timed out after 1s\n\z},
       "$method: engine-named timeout, no key in the message";
     is $category, 'timeout', "$method: timeout category";

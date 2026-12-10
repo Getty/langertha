@@ -155,7 +155,8 @@ async sub simple_embedding_f {
   my $vector;
   if ($self->has_model) {
     my $request = $engine->embedding_request($text, model => $self->model);
-    my $response = await $engine->_async_do_request_f( request => $request );
+    my $response = eval { await $engine->_async_do_request_f( request => $request ) }
+      || $engine->_rethrow_transport( $@, 'request' );
     $vector = $request->response_call->($response);
   } else {
     $vector = await $engine->simple_embedding_f($text);

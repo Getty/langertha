@@ -309,7 +309,8 @@ is not sent in the body. Returns an HTTP request object.
 sub chat_response {
   my ( $self, $response ) = @_;
   my $data = $self->parse_response($response);
-  croak "".(ref $self)." API error: ".($data->{error} || 'unknown')
+  $self->_provider_error( "".(ref $self)." API error: ".($data->{error} || 'unknown'), 'response',
+    $data->{error} ? $data : {}, $response )->throw
     unless $data->{success};
   require Langertha::Response;
   # The native endpoint composes Role::HermesTools (tool_wire_format 'hermes'),
@@ -361,7 +362,7 @@ sub chat_response {
 
     my $response = $aki->chat_response($http_response);
 
-Parses a native AKI.IO chat response. Dies with an API error message if
+Parses a native AKI.IO chat response. Throws a L<Langertha::Error> whose text is the API error message if
 C<success> is false. Returns a L<Langertha::Response> with C<content>,
 C<id> (from the wire C<job_id>), C<model>, C<usage> (from C<prompt_length> /
 C<num_generated_tokens> / C<num_cached_tokens>), C<cached_tokens> (lifted off

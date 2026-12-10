@@ -197,7 +197,10 @@ The plugin hook surface grows by one hook and three optional trailing arguments:
      second and those after it are. The bookkeeping is keyed by the `$call` HashRef itself
      (a field hash, dropped with it), so it needs no call id.
    - **The caller's error propagates unchanged:** the same exception, and on the `_f` methods
-     the same failed Future, category and details included.
+     the same failed Future, category and details included. (Narrowed by ADR 0042's k454
+     Update: an engine `_f` failure is now the `Langertha::Error` alone; the category is on
+     `Error->category` and the request details are gone. "The same object reaches plugin and
+     caller" still holds.)
    - **A hook never masks it.** A plugin that dies or returns a failed Future is warned about and
      the next plugin still runs; a returned Future is waited for, and a cancelled one counts as
      finished. A cancel of the call itself is not a failure. A plugin that dies in

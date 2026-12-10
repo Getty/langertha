@@ -1074,7 +1074,8 @@ async sub chat_with_tools_f {
       ref $self, $iteration, $self->tool_max_iterations);
 
     my $request = $self->build_tool_chat_request($conversation, $formatted_tools);
-    my $response = await $self->_async_do_request_f(request => $request);
+    my $response = eval { await $self->_async_do_request_f(request => $request) }
+      || $self->_rethrow_transport( $@, 'tool chat request' );
 
     # A failed response records its rate limit before the die, as in chat_f
     # (karr k300); a success does it in parse_response.

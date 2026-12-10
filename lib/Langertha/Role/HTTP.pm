@@ -14,6 +14,7 @@ use HTTP::Response ();
 use Encode ();
 use File::Spec;
 
+use Future::Exception;
 use Langertha::Error;
 use Langertha::Request::HTTP;
 use HTTP::Request::Common ();
@@ -404,17 +405,20 @@ sub _bounded_decoded_content {
   my $max = $self->response_max_bytes;
   return $response->decoded_content(%opt) unless $max;
   require Langertha::HTTP::BoundedDecode;
+  # A body refused here is a Langertha::Error of kind transport, as the same
+  # refusal on Net::Async::HTTP (Role::AsyncHTTP) reaches the caller (k454).
+  my $refuse = sub { $self->_transport_error( message => $_[0], what => 'response' )->throw };
   my $bytes = Langertha::HTTP::BoundedDecode::decode_within(
     $response->content, scalar $response->header('Content-Encoding'), $max, {
-      too_big     => sub { croak "".(ref $self)." response body exceeds response_max_bytes ($_[0])" },
-      undecodable => sub { croak "".(ref $self)." response body Content-Encoding '$_[0]' cannot be decoded" },
+      too_big     => sub { $refuse->( "".(ref $self)." response body exceeds response_max_bytes ($_[0])" ) },
+      undecodable => sub { $refuse->( "".(ref $self)." response body Content-Encoding '$_[0]' cannot be decoded" ) },
       # An encoding this bounded decoder cannot inflate in blocks (br, zstd, ...)
       # is refused, not passed to decoded_content: falling through to the
       # unbounded decode would reopen the bomb for that encoding. This is a
       # deliberate safety choice -- such a body IS decodable by HTTP::Message,
       # it just cannot be bounded here (karr k346).
-      unbounded_encoding => sub { croak "".(ref $self)." response body Content-Encoding '$_[0]'"
-        . " cannot be decoded within response_max_bytes ($max)" },
+      unbounded_encoding => sub { $refuse->( "".(ref $self)." response body Content-Encoding '$_[0]'"
+        . " cannot be decoded within response_max_bytes ($max)" ) },
     } );
   my $decoded = HTTP::Response->new(200);
   my $type = $response->header('Content-Type');
@@ -496,18 +500,164 @@ sub _error_context {
 }
 
 # The error of a non-2xx answer: _request_failed_message is its text, the
-# whole response and its whole body (bounded decode, k346) ride along.
+# whole response and its whole body (bounded decode, k346) ride along. Two
+# non-2xx responses are no provider answer and become kind transport with the
+# same text (karr k454): LWP's own 500 for a request that never got an answer
+# (connection refused, DNS, TLS, timeout), which carries no response and no
+# status, as the same failure on Net::Async::HTTP; and a redirect
+# Langertha::HTTP::Redirect refused to follow (ADR 0036), which keeps the 3xx
+# the server did send.
 sub _request_failed_error {
   my ( $self, $response, $what ) = @_;
+  if ( _is_lwp_internal_response($response) ) {
+    return $self->_transport_error(
+      message  => $self->_request_failed_message( $response, $what ),
+      what     => $what,
+      category => _lwp_internal_category( $response, $what ),
+      cause    => $response->status_line . ' ' . ( $response->content // '' ),
+    );
+  }
+  my @warnings = $response->header('Client-Warning');
   my $body = eval { $self->_bounded_decoded_content($response) };
   $body = $response->content unless defined $body && length $body;
+  my $refused_redirect = grep { /\Aredirect not followed: / } @warnings;
   return $self->_error_class->new(
     message  => $self->_request_failed_message( $response, $what ),
     what     => $what,
     response => $response,
     defined $body ? ( body => "$body" ) : (),
+    $refused_redirect ? ( kind => 'transport', is_retryable => 0 ) : (),
     $self->_error_context,
   );
+}
+
+# Whether $response is one LWP made up itself for a request that got no
+# answer (LWP::UserAgent::_new_response; Langertha::HTTP::UserAgent's
+# connect_address refusals are built the same way), not one a server sent. A
+# server can send any header, Client-Warning: Internal response included, so
+# the header alone does not tell (k454 review): a response read off a
+# connection has the protocol of its status line (HTTP/1.1), on LWP and on
+# Net::Async::HTTP alike, and on LWP a Client-Peer as well; one LWP built
+# has neither.
+sub _is_lwp_internal_response {
+  my ( $response ) = @_;
+  return 0 unless grep { $_ eq 'Internal response' } $response->header('Client-Warning');
+  return 0 if defined $response->protocol && length $response->protocol;
+  return 0 if defined $response->header('Client-Peer');
+  return 1;
+}
+
+# The Net::Async::HTTP category of the failure an LWP internal response
+# reports, where LWP's text names it without doubt; undef otherwise (as a
+# refused connection or a TLS failure is on Net::Async::HTTP too). LWP's
+# timeout is one of inactivity: "read timeout" (Net::HTTP::Methods, no byte
+# within the timeout) and "(timeout)" (IO::Socket's connect, "connect:
+# timeout") are the engine's own user_agent_timeout passing, which
+# Net::Async::HTTP reports as timeout for a request and as stall_timeout for
+# a stream (Role::AsyncHTTP). "Connection timed out" is left undef: it is the
+# same ETIMEDOUT whether LWP's timeout or the kernel gave up.
+sub _lwp_internal_category {
+  my ( $response, $what ) = @_;
+  my $message = $response->message // '';
+  return undef unless $message eq 'read timeout' || $message =~ /\ACan't connect to \S+ \(timeout\)\z/;
+  return ( $what // '' ) =~ /\Astreaming\b/ ? 'stall_timeout' : 'timeout';
+}
+
+# Whether a transport failure may succeed on a later try, from its Future
+# category, else from the first pattern its text matches: a refused, reset or
+# dropped connection, a timeout, a temporary DNS failure may; a TLS failure,
+# a connect_address refusal (ADR 0037), a name that does not resolve, a body
+# that cannot be read and anything not recognised do not (karr k454).
+my %TRANSPORT_RETRYABLE_CATEGORY = ( timeout => 1, stall_timeout => 1, connect => 0, connect_address => 0 );
+my @TRANSPORT_RETRYABLE = (
+  [ qr/connect_address|certificate|\bSSL\b|\bTLS\b|handshake/i => 0 ],
+  [ qr/Temporary failure in name resolution|\bEAI_AGAIN\b/i => 1 ],
+  [ qr/Name or service not known|nodename nor servname|No address associated|Unknown host|Bad hostname|Can't resolve|getaddrinfo/i => 0 ],
+  [ qr/response_max_bytes|cannot be decoded|Decode error|Corrupted chunk|followed by CRLF|Unrecognised Location|Unable to parse|is not supported|is not allowed|URL missing|failed to load/i => 0 ],
+  [ qr/timed out|timeout|Stalled|Connection refused|Connection reset|reset by peer|Broken pipe|Connection closed|Did not receive HTTP response|EOF when|Premature EOF|Server closed connection|Network is unreachable|No route to host|Host is unreachable/i => 1 ],
+);
+
+sub _transport_retryable {
+  my ( $self, $cause, $category ) = @_;
+  return $TRANSPORT_RETRYABLE_CATEGORY{$category}
+    if defined $category && exists $TRANSPORT_RETRYABLE_CATEGORY{$category};
+  for my $rule (@TRANSPORT_RETRYABLE) {
+    return $rule->[1] if $cause =~ $rule->[0];
+  }
+  return 0;
+}
+
+# The error of a request that got no usable HTTP answer: kind transport (never
+# derived by the rules, the builder passes it), no response, no status, no
+# rate limit (the engine's is from an earlier answer). %args: message (and
+# location, when the text already carries one), what, category, cause (the
+# text is_retryable is read from, the message by default).
+sub _transport_error {
+  my ( $self, %args ) = @_;
+  my %context = $self->_error_context;
+  delete $context{rate_limit};
+  return $self->_error_class->new(
+    message      => $args{message},
+    defined $args{location} ? ( location => $args{location} ) : (),
+    defined $args{what}     ? ( what     => $args{what} )     : (),
+    defined $args{category} ? ( category => $args{category} ) : (),
+    kind         => 'transport',
+    is_retryable => $self->_transport_retryable( $args{cause} // $args{message}, $args{category} ),
+    status       => undef,
+    %context,
+  );
+}
+
+# Dies with what an awaited request Future threw, as a Langertha::Error
+# (karr k454): the text unchanged (a croak's " at FILE line N." included, so
+# the caller awaits on the line that text names), the Future's category on
+# the object instead of beside it. Used as
+#   my $response = eval { await $self->_async_do_request_f(...) }
+#     || $self->_rethrow_transport( $@, 'request' );
+# A Langertha::Error passes as it is; an exception that is neither a string
+# nor a Future::Exception (an injected client's own object) too. An injected
+# client's own object inside a Future::Exception is the caller's to read, so
+# it is not turned into a Langertha::Error; it goes on with the category (a
+# Future::Exception of the two, which the async sub's Future unpacks into a
+# two-element failure) but without the details: those are the client's
+# response and request, and the request carries the credential (k454 review).
+sub _rethrow_transport {
+  my ( $self, $exception, $what ) = @_;
+  # No exception: the request resolved with a false value, left to the caller.
+  return unless ref $exception || length( $exception // '' );
+  my $category;
+  if ( Scalar::Util::blessed($exception) && $exception->isa('Future::Exception') ) {
+    $category = $exception->category;
+    my $message = $exception->message;
+    if ( Scalar::Util::blessed($message) && $message->isa('Langertha::Error') ) {
+      die $message if defined $message->category || !defined $category;
+      die $message->meta->clone_object( $message, category => $category );
+    }
+    if ( ref $message ) {
+      die $message unless defined $category;
+      die Future::Exception->new( $message, $category );
+    }
+    $exception = $message;
+  }
+  die $exception if ref $exception;
+  my $text = "$exception";
+  my ( $message, $location ) = _split_location($text);
+  die $self->_transport_error(
+    message  => $message,
+    location => $location,
+    what     => $what,
+    category => $category,
+    cause    => $text,
+  );
+}
+
+# "<message> at FILE line N.\n" (a croak's or die's text) into its message
+# and that location; a text without one keeps a final newline as location.
+sub _split_location {
+  my ( $text ) = @_;
+  return ( $1, $2 ) if $text =~ /\A(.*)( at [^\n]+? line \d+(?:, <[^>\n]*> (?:line|chunk) \d+)?\.\n(?:\t\.\.\.propagated at [^\n]+? line \d+\.\n)*)\z/s;
+  return ( $1, "\n" ) if $text =~ /\A(.*)\n\z/s;
+  return ( $text, '' );
 }
 
 # The error of a failure the provider reported in a 200 body ($what
@@ -563,8 +713,8 @@ sub parse_response {
     local $@;
     unless ( eval { $data = $self->json->decode($response->content); 1 } ) {
       my $body = $self->_error_response_body($response);
-      croak "".(ref $self)." response is not valid JSON"
-        .( length $body ? ": ".$body : " (empty body)" );
+      $self->_provider_error( "".(ref $self)." response is not valid JSON"
+        .( length $body ? ": ".$body : " (empty body)" ), 'response', {}, $response )->throw;
     }
   }
   return $data;
@@ -589,9 +739,14 @@ C<chat_with_tools_f>) fail with exactly this text on every backend. If the
 engine supports rate limiting, it records the rate limit headers via
 C<_update_rate_limit> first, for an error response too, so
 L<Langertha::Engine::Remote/rate_limit> describes the failed response after
-the error (and is cleared when the response carried none). A successful response whose body is not JSON croaks (a plain string, not a L<Langertha::Error>) with
-C<< <engine class> response is not valid JSON: <body> >> (the body shortened
-the same way).
+the error (and is cleared when the response carried none). A successful
+response whose body is not JSON throws a L<Langertha::Error> too (status
+C<200>, the whole response kept) with C<< <engine class> response is not valid
+JSON: <body> >> (the body shortened the same way). LWP's own C<500> for a
+request that got no answer (C<Client-Warning: Internal response>: connection
+refused, DNS, TLS, timeout) keeps its text but is a Langertha::Error of kind
+C<transport>, without status or response, as the same failure on
+L<Net::Async::HTTP>.
 
 =cut
 
@@ -613,8 +768,10 @@ many seconds in total, a streaming one after this many seconds without a byte
 (a long stream that keeps delivering is not cut off). The Future then fails
 with C<< <engine class>: request to <url> timed out after Ns >> (C<streaming
 request ... without data (...)> for a stream), the URL without its query
-string, and the Net::Async::HTTP category (C<timeout> / C<stall_timeout>) as
-the second failure value. When not set, the async backend has B<no> timeout,
+string: on the engine's C<_f> methods as a L<Langertha::Error> of kind
+C<transport> whose L<Langertha::Error/category> is the Net::Async::HTTP
+category (C<timeout> / C<stall_timeout>), on C<async_request_f> as that text
+with the category as the second failure value. When not set, the async backend has B<no> timeout,
 as before. The synchronous fallback uses the L<LWP::UserAgent>'s timeout; an
 injected client that is not a L<Net::Async::HTTP> keeps its own.
 

@@ -6,6 +6,7 @@ use Future::AsyncAwait;
 use Log::Any qw( $log );
 use URI;
 use Carp qw( croak );
+use Scalar::Util ();
 use HTTP::Request;
 
 use Langertha::Runtime::Metrics;
@@ -134,7 +135,15 @@ async sub poll_metrics_f {
   # (or a proxy in front of it) is not trusted to be well-behaved, so a gzip
   # body inflates under response_max_bytes (Role::HTTP) or is refused with the
   # too-big croak rather than expanding unbounded in memory.
-  my $body = $self->_bounded_decoded_content($response) // $response->content;
+  # The /metrics scrape is monitoring, not a provider call: its failures stay
+  # plain croak texts (ADR 0014; k454), so a refused body goes on as the text
+  # the Langertha::Error carries, unchanged.
+  my $body = eval { $self->_bounded_decoded_content($response) };
+  if ( my $refused = $@ ) {
+    die( ( ref $refused && Scalar::Util::blessed($refused) && $refused->isa('Langertha::Error') )
+      ? "$refused" : $refused );
+  }
+  $body //= $response->content;
   return Langertha::Runtime::Metrics->new
     ->parse_and_filter($body, @prefixes);
 }

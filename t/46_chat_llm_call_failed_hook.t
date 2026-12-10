@@ -213,7 +213,7 @@ subtest 'simple_chat_stream_realtime_f: success, ttft, rewrite' => sub {
   is( $text, 'hello there', 'no plugins: the text unchanged, undef callback allowed' );
 };
 
-subtest 'simple_chat_stream_realtime_f: failures keep category and details' => sub {
+subtest 'simple_chat_stream_realtime_f: failures reach caller and hook unchanged' => sub {
   my ( $chat, $rec ) = chat('+Test::Recorder');
   my $f = $chat->simple_chat_stream_realtime_f( undef, 'limit' );
   $f->await;
@@ -227,8 +227,11 @@ subtest 'simple_chat_stream_realtime_f: failures keep category and details' => s
   $g->await;
   my @failure = $g->failure;
   is( $failure[0], $dies, 'the callback exception object, unchanged' );
-  is( $failure[1], 'http', 'the category survives' );
-  isa_ok( $failure[2], 'HTTP::Response' );
+  # k454: a stream fails with the exception that stopped it alone (no http
+  # category, no response and request with the API key beside it), so ->get
+  # throws the object itself.
+  is( scalar @failure, 1, '... alone in the failure' );
+  is( ( eval { $g->get; 1 } ? undef : $@ ), $dies, '... and ->get throws it, not a Future::Exception' );
   is( $rec->failed->[1][0], $dies, 'the hook saw the same object' );
   ok( $rec->failed->[1][2]{stream}, 'stream flag' );
 };

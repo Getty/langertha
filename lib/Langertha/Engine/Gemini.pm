@@ -669,12 +669,12 @@ sub embedding_response {
     my $err = ref $data eq 'HASH' && $data->{error}
       ? ( ref $data->{error} eq 'HASH' ? $data->{error}{message} : $data->{error} )
       : undef;
-    croak "".(ref $self)." embedding response contained no vector"
-      . ( defined $err ? " (error: $err)" : '' );
+    $self->_provider_error( "".(ref $self)." embedding response contained no vector"
+      . ( defined $err ? " (error: $err)" : '' ), 'response', defined $err ? $data : {}, $response )->throw;
   }
   return $vectors[0] unless $batch;
-  croak "".(ref $self)." embedding response returned ".scalar(@vectors)
-    ." vectors for ".scalar(@{$input})." inputs"
+  $self->_provider_error( "".(ref $self)." embedding response returned ".scalar(@vectors)
+    ." vectors for ".scalar(@{$input})." inputs", 'response', {}, $response )->throw
     unless @vectors == @{$input};
   return \@vectors;
 }
@@ -735,7 +735,7 @@ sub chat_response {
       my $error = $self->_body_error_text( $data->{error} );
       $self->_provider_error( "".(ref $self)." response carried an error: $error", 'response', $data, $response )->throw
         if defined $error;
-      croak "".(ref $self)." response contained no candidates";
+      $self->_provider_error( "".(ref $self)." response contained no candidates", 'response', {}, $response )->throw;
     }
   }
 

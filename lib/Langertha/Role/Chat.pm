@@ -1160,7 +1160,9 @@ async sub chat_f {
     ( %$controls ? ( controls => $controls ) : () ),
     %opts );
 
-  my $response = await $self->_async_do_request_f( request => $request );
+  # A transport failure as a Langertha::Error, its text unchanged (karr k454).
+  my $response = eval { await $self->_async_do_request_f( request => $request ) }
+    || $self->_rethrow_transport( $@, 'request' );
 
   # A failed response records its rate limit before the die (a success does it
   # in parse_response), so a caller can back off from a 429 (karr k300).
@@ -1516,7 +1518,8 @@ async sub _stream_request_realtime_f {
           1;
         };
         return if $ok;
-        $stream_error = [ $@ || "streaming callback died\n", http => $response, $request ];
+        # The exception alone: no category or request beside it (karr k454).
+        $stream_error = [ $@ || "streaming callback died\n" ];
 
         # A synchronous backend (Langertha::Request::SyncHTTP) runs the
         # chunk-sub before do_request returns: die again so it stops reading
@@ -1560,9 +1563,13 @@ async sub _stream_request_realtime_f {
   $args{on_response}->( $failed // $response_status )
     if $args{on_response} && $response_status;
   # The exception that stopped the stream wins over any transport failure
-  # seen afterwards (from the cancel, a drain, or the connection itself).
-  await Future->fail(@$stream_error) if $stream_error;
-  await $request_f if $request_f->is_failed;
+  # seen afterwards (from the cancel, a drain, or the connection itself). The
+  # caller catches either as it is, not inside a Future::Exception: an error
+  # inside the stream as the Langertha::Error the parser threw (category
+  # http), a transport failure as one built from its text (karr k454).
+  $self->_rethrow_stream_error( $stream_error->[0] ) if $stream_error;
+  eval { await $request_f } || $self->_rethrow_transport( $@, 'streaming request' )
+    if $request_f->is_failed;
 
   $self->_request_failed_error( $failed, 'streaming request' )->throw_at( __FILE__, __LINE__ )
     unless $response_status->is_success;
@@ -1586,6 +1593,18 @@ async sub _stream_request_realtime_f {
     ttft_seconds  => $ttft_seconds,
     total_seconds => $total_seconds,
   }, $thinking);
+}
+
+# Dies with the exception that stopped a stream (karr k454). A
+# Langertha::Error the stream parser threw gets the category http the stream's
+# Future failure used to carry beside it (a copy: the parser's object may be
+# held elsewhere); anything else (the caller's chunk_callback died, a line
+# that is not JSON) is passed on as it is.
+sub _rethrow_stream_error {
+  my ( $self, $exception ) = @_;
+  die $exception->meta->clone_object( $exception, category => 'http' )
+    if blessed($exception) && $exception->isa('Langertha::Error') && !defined $exception->category;
+  die $exception;
 }
 
 # Decides a caller's tool_choice against supports('tool_choice_*'), in place,

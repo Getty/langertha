@@ -128,14 +128,16 @@ sub simple_transcription {
 Sends a transcription request for the audio (a path, C<\$bytes> or a
 filehandle, see L</transcription_file_part>) and returns the transcript text. Blocks until the request completes. Additional options such as
 C<language> can be passed as C<%extra> key/value pairs.
-L</simple_transcription_f> is the non-blocking variant.
+L</simple_transcription_f> is the non-blocking variant. A failed call throws
+a L<Langertha::Error> whose text is the error message.
 
 =cut
 
 async sub simple_transcription_f {
   my ( $self, $file_or_content, %extra ) = @_;
   my $request = $self->transcription($file_or_content, %extra);
-  my $response = await $self->_async_do_request_f( request => $request );
+  my $response = eval { await $self->_async_do_request_f( request => $request ) }
+    || $self->_rethrow_transport( $@, 'request' );
   return $request->response_call->($response);
 }
 
@@ -146,8 +148,8 @@ async sub simple_transcription_f {
         filename => 'audio.mp3', language => 'en');
 
 Async variant of L</simple_transcription>: same arguments, returns a
-L<Future> that resolves to the transcript text and fails with the same error
-text. The multipart upload goes through the engine's async backend
+L<Future> that resolves to the transcript text and fails with the same
+L<Langertha::Error>. The multipart upload goes through the engine's async backend
 (L<Langertha::Role::AsyncHTTP>), so L<Langertha::Role::HTTP/user_agent_timeout>
 bounds it on L<Net::Async::HTTP> too; without that module it runs
 synchronously over LWP. The audio is read into the request body when the
@@ -182,7 +184,8 @@ async sub simple_transcription_result_f {
   my ( $self, $file_or_content, %extra ) = @_;
   croak "".(ref $self)." has no transcription_result" unless $self->can('transcription_result');
   my $request = $self->transcription($file_or_content, %extra);
-  my $response = await $self->_async_do_request_f( request => $request );
+  my $response = eval { await $self->_async_do_request_f( request => $request ) }
+    || $self->_rethrow_transport( $@, 'request' );
   return $self->transcription_result($response);
 }
 
@@ -232,7 +235,8 @@ async sub simple_transcription_call_f {
   my $model = exists $extra{model} ? $extra{model} : $self->transcription_model;
   my $request = $self->transcription($file_or_content, %extra);
   my $t0 = [gettimeofday];
-  my $response = await $self->_async_do_request_f( request => $request );
+  my $response = eval { await $self->_async_do_request_f( request => $request ) }
+    || $self->_rethrow_transport( $@, 'request' );
   my $elapsed = tv_interval($t0);
   my $value = $request->response_call->($response);
   return Langertha::CallResult->from_http_response( $self, $response,
@@ -246,7 +250,7 @@ async sub simple_transcription_call_f {
 
 Async variant of L</simple_transcription_call>, sent like
 L</simple_transcription_f>: resolves to the L<Langertha::CallResult> and fails
-with the same error text.
+with the same L<Langertha::Error>.
 
 =cut
 

@@ -46,7 +46,8 @@ to the general C<model> attribute from L<Langertha::Role::Models>.
 async sub simple_image_f {
   my ( $self, $prompt, %extra ) = @_;
   my $request = $self->image_request($prompt, %extra);
-  my $response = await $self->_async_do_request_f( request => $request );
+  my $response = eval { await $self->_async_do_request_f( request => $request ) }
+    || $self->_rethrow_transport( $@, 'request' );
   return $request->response_call->($response);
 }
 
@@ -57,7 +58,7 @@ async sub simple_image_f {
 Async variant of C<simple_image>: same arguments, returns a L<Future> that
 resolves to the same value (for the OpenAI dialect an ArrayRef of image
 objects, see L<Langertha::Role::OpenAICompatible/image_response>) and fails
-with the same error text. The request goes through the engine's async
+with the same L<Langertha::Error>. The request goes through the engine's async
 backend (L<Langertha::Role::AsyncHTTP>), so
 L<Langertha::Role::HTTP/user_agent_timeout> bounds it on
 L<Net::Async::HTTP> too; without that module it runs synchronously over LWP.
@@ -85,7 +86,7 @@ sub simple_image_result {
 Like C<simple_image>, but returns a L<Langertha::CallResult>: the same image
 objects as C<value>, plus the provider's C<usage> (GPT image models report
 tokens), this response's C<rate_limit>, the model and the measured
-C<total_seconds>. Croaks like C<simple_image>.
+C<total_seconds>. Throws like C<simple_image>.
 
 =cut
 
@@ -94,7 +95,8 @@ async sub simple_image_result_f {
   my $model = exists $extra{model} ? $extra{model} : $self->image_model;
   my $request = $self->image_request($prompt, %extra);
   my $t0 = [gettimeofday];
-  my $response = await $self->_async_do_request_f( request => $request );
+  my $response = eval { await $self->_async_do_request_f( request => $request ) }
+    || $self->_rethrow_transport( $@, 'request' );
   my $elapsed = tv_interval($t0);
   my $value = $request->response_call->($response);
   return Langertha::CallResult->from_http_response( $self, $response,
@@ -106,7 +108,8 @@ async sub simple_image_result_f {
     my $result = await $engine->simple_image_result_f('A cat', size => '1024x1024');
 
 Async variant of L</simple_image_result>, sent like L</simple_image_f>:
-resolves to the L<Langertha::CallResult> and fails with the same error text.
+resolves to the L<Langertha::CallResult> and fails with the same
+L<Langertha::Error>.
 
 =cut
 

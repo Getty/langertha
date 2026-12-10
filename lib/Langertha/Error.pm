@@ -38,7 +38,10 @@ C<< ->get >> and C<< ->failure >> hand it over unchanged:
     use Future::AsyncAwait;
 
     my $response = eval { await $engine->chat_f( messages => \@messages ) };
-    say $@->kind if ref $@ && $@->isa('Langertha::Error');
+    if ( ref $@ && $@->isa('Langertha::Error') ) {
+      say $@->kind;
+      say $@->category // '-';          # timeout, stall_timeout, connect, ... or undef
+    }
 
 =cut
 
@@ -79,16 +82,23 @@ hint. Core never retries by itself.
 =back
 
 B<Coverage.> Thrown for a non-2xx answer (chat, streaming, the tool loop,
-embedding, transcription, image generation, L<Langertha::Chat>) and for an
-error a provider reports inside a C<200> body or an open stream of the chat
-paths (an C<error> object, an SSE C<error> event, an Ollama NDJSON C<error>
-line, OpenRouter's C<choices[0].error>). Not yet covered, still plain
-C<croak> texts (karr k454): transport failures (connection refused, timeout,
-stall); a failure that arrives in the middle of C<chat_stream_realtime_f>,
-which reaches the caller wrapped in a L<Future::Exception> whose C<message>
-is the object; a provider-reported failure inside a C<200> body of an
-embedding or image generation call ("no vector", "no image"); the AKI engine's
-"API error"; and a C<200> body that is not JSON. Test with
+embedding, transcription, image generation, the model probe,
+L<Langertha::Chat>); for an error a provider reports inside a C<200> body or
+an open stream (an C<error> object, an SSE C<error> event, an Ollama NDJSON
+C<error> line, OpenRouter's C<choices[0].error>, AKI's "API error"); for a
+C<200> that is no usable answer (not JSON, no choices or candidates, no
+vector, no image); and, as kind C<transport>, for a request that got no
+answer (connection refused, DNS, TLS, timeout, stall, a connection dropped in
+the middle of the body, a C<connect_address> refusal) and a body refused over
+L<Langertha::Role::HTTP/response_max_bytes>, on both backends. The C<_f>
+methods fail their Future with the object alone: C<< ->get >>, C<await> and
+C<< ->failure >> hand over the object itself, never a L<Future::Exception>
+around it, and a category the transport gave is L</category>. Not covered:
+L<Langertha::Role::AsyncHTTP/async_request_f> (the raw transport, unchanged),
+the C</metrics> scrape (L<Langertha::Role::Runtime::MetricsPoll>), Langfuse
+delivery, the fetch of an image URL (L<Langertha::Content::Image>), an
+exception of the caller's own (a C<chunk_callback> that dies, which comes back
+as it is) and a stream line that is not JSON. Test with
 C<< ref $@ && $@->isa('Langertha::Error') >>, not with C<< ref $@ >> alone.
 
 =cut
@@ -103,9 +113,14 @@ my @KINDS = qw(
 C<rate_limit>, C<quota>, C<overloaded>, C<auth>, C<not_found>,
 C<context_exceeded>, C<no_vision>, C<content_filter>, C<transport>,
 C<unknown>. C<unknown> whenever the signal is not sure. C<transport> is never
-derived by the rules; it is passed in by whoever builds an error for a failure
-without an HTTP answer (a refused connection, a timeout). The core engines do
-not build such an error yet (see L</DESCRIPTION>).
+derived by the rules; it is passed in, with L</is_retryable>, by whoever
+builds an error for a failure without a usable HTTP answer (a refused
+connection, a timeout): L<Langertha::Role::HTTP> does for the core engines.
+Retryable there: a refused, reset or dropped connection, a timeout, a
+temporary DNS failure; not retryable: a TLS failure, a C<connect_address>
+refusal, a name that does not resolve, a body that cannot be read, a redirect
+L<Langertha::HTTP::Redirect> refused (which keeps its C<3xx> status), anything
+not recognised.
 
 =cut
 
@@ -120,7 +135,10 @@ has message => (
 The error text without the C<at FILE line N.> location: C<< <engine class>
 request failed: <status line> - <body> >> and its variants, the body
 whitespace-collapsed and cut at C<$Langertha::Role::HTTP::error_body_max_length>
-as it always was. The body in full is L</body>.
+as it always was. The body in full is L</body>. For a transport failure it
+is the transport's own text (C<< <engine class>: request to <url> timed out
+after Ns >>, L<Net::Async::HTTP>'s C<Connection closed while awaiting body>,
+...), without its final newline.
 
 =cut
 
@@ -136,7 +154,9 @@ has location => (
 What C<croak> or C<die> would have appended to L</message>: C<" at FILE line
 N.\n"> (plus a C<< , <FH> line N >> part when a filehandle was read, and a
 C<\t...propagated at ...> line per bare C<die> re-throw). Set by L</throw> /
-L</throw_at>; empty for an error built with C<new> and never thrown.
+L</throw_at>; empty for an error built with C<new> and never thrown. A
+transport failure keeps the location its text already had, or C<"\n"> for a
+text that ended in a newline, so L</as_string> is that text unchanged.
 
 =cut
 
@@ -162,6 +182,27 @@ has engine_class => (
 
 The class of the engine that made the call (a class name, not the engine, so
 a kept error does not keep the engine alive).
+
+=cut
+
+has category => (
+  is  => 'ro',
+  isa => 'Maybe[Str]',
+);
+
+=attr category
+
+The failure category the request's L<Future> carried (L<Future/fail>):
+C<timeout> or C<stall_timeout> (L<Langertha::Role::HTTP/user_agent_timeout>),
+C<connect>, C<connect_address>, C<http> (L<Net::Async::HTTP>'s own, and an
+error inside an open stream). The C<_f> methods fail their Future with this
+object alone, so C<< $f->failure >> no longer lists the category beside it:
+read it here. The synchronous LWP backend gives the same names where LWP's
+text says so without doubt: C<timeout> for its C<read timeout> on a request,
+C<stall_timeout> on a stream (before or after the first byte), C<http> for a
+stream cut off. C<undef> when there was none (a refused connection, a TLS
+failure, LWP's C<Connection timed out>, which the kernel gives too, a non-2xx
+answer).
 
 =cut
 
@@ -290,7 +331,8 @@ sub _build_status {
 
 The HTTP status of L</response> (C<429>, C<529>, ...), C<200> for an error in
 a successful body, C<undef> without a response (an error found inside an
-open stream).
+open stream, a transport failure: also on the synchronous backend, where LWP
+reports one as its own C<500>).
 
 =cut
 
