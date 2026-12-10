@@ -1,0 +1,28 @@
+---
+claimed_at: 2026-12-10T07:53:25Z
+claimed_by: claude
+class: standard
+completed: 2026-12-10T07:53:16Z
+created: 2026-12-10T06:50:54Z
+id: 466
+priority: high
+started: 2026-12-10T07:22:16Z
+status: done
+tags:
+- error
+- api
+- '0.600'
+title: 'Langertha::Error subclass: no public way to tell an engine to throw it (only
+  the private _error_class in Role::HTTP)'
+updated: 2026-12-10T07:53:25Z
+---
+
+Found while writing Langertha::Manual::Errors (k459, 2026-12-10). Since the engine configuration has no errors section (maintainer decision Q48), classification is customised by subclassing Langertha::Error and overriding classification_rules - and Config::Engine tells users exactly that when it refuses an errors section. But an engine can only be made to throw the subclass through the private, undocumented, untested _error_class hook in Role::HTTP. Needed: a public, documented way - e.g. an error_class attribute on the engine (constructor argument, class name, must be a Langertha::Error subclass, checked at construction), used at every place that builds the error (both transports, mid-stream, in-body, the parse failures), inherited by clones / the per-request model probe / ->whisper; tests; POD; then the Manual Errors page drops its "private, may change" warning. Decide whether the engine configuration file may name it (it is a class name, not a secret - but loading a class named in a file is code execution by configuration: orchestrator recommends constructor only).
+
+2026-12-10 07:30 Done: public error_class attribute on Role::HTTP (next to the private hook; Engine::Remote is pod-writer's file and Role::HTTP is where every builder already lives). Str, default Langertha::Error, trigger-checked at construction: must be a LOADED class (refused, not loaded - my choice: a name in an args hash is code execution by configuration, siblings forward config hashes into new) that isa Langertha::Error; its rules are compiled at construction (my choice: fail early with the rule error). _error_class now returns the attribute, so a sibling override still wins (sibling grep: no caller of _error_class/->error_class in raider/holmgang/knarr/skeid; holmgang's error_class is a hash key of its own). Every builder already went through _error_class (HTTP non-2xx/transport/in-body/stream/parse, Capabilities _probe_error, Chat/Embedder via engine). Carried to whisper, Ollama->openai, LMStudio->openai/anthropic, AKI->openai; clones/config-only engines/apply_all_roles keep it. Transport stays kind transport, not rule-derived (ADR 0042 k454 Update 5) - the subclass is thrown, its rules do not apply there. Config::Engine errors refusal names error_class. Tests: t/92_error_class.t (new, red first), t/97_config_engine.t. maint/test PASS 285 files, 14 live t/8x skipped. Manual/Errors.pod lines 452-455 and 484-512 need the pod-writer.
+
+2026-12-10 07:30 Ready for review: error_class (Role::HTTP), POD in Role::HTTP + Langertha::Error CUSTOMISING THE CLASSIFICATION (example run offline), Config::Engine message, derived engines, t/92_error_class.t. maint/test PASS (14 live files skipped), perlcritic clean.
+
+2026-12-10 07:49 Review fixes: AKI->anthropic now carries error_class; t/92_error_class.t finds every Langertha::Engine::X->new( inside a sub of lib/Langertha/Engine/*.pm (POD stripped) and asserts the list equals its cases and each carries error_class - found: AKI::anthropic, AKI::openai, LMStudio::anthropic, LMStudio::openai, Ollama::openai, OpenAI::_build_whisper. _check_error_class croaks via Langertha::Config->croak_at_caller (location tested), separate messages: not a class name / not loaded (non-vivifying stash check) / not a Langertha::Error subclass / rules do not compile. POD: _error_class override wins (compat), rules compiled on the class at construction. Red first: 7 message/location failures + AKI->anthropic in two subtests. maint/test PASS 285 files (14 live t/8x skipped), perlcritic clean.
+
+2026-12-10 07:53 Committed d58e548.
