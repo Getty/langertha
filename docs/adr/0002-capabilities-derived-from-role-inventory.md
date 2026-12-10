@@ -177,3 +177,54 @@ Consequences:
 The provider facts are documentation-derived (Anthropic docs read 2026-12-09 via
 `langertha-llm-advisor`) and have not been verified live. Pinned in `t/79_anthropic_wire_drift.t`
 (k393 block, including a mocked `chat_f`).
+
+## Update (k446 — model-dependent layer-2 branches became layer-3 rows; configuration rules sit in layer 3)
+
+The order of the layers is unchanged: the role map, then the engine's own
+`model_capability_corrections`, then the learned facts (ADR 0032), with the engine's
+`around engine_capabilities` wrapped around all of them. Two things changed inside that order
+on 2026-12-10.
+
+- **Layer 3 has more input.** The `capabilities` rules of the engine's configuration files
+  (ADR 0043) are folded in after the engine's own rows, at the one seam
+  `_apply_model_capability_corrections`, so they win over the built-in rows. They come before
+  the learned layer, so a probed fact still wins over them. A file rule can clear any flag. It
+  can claim a flag only when layer 1 or the engine's own table grants it and the engine's
+  `around` (Decision 3) lets it pass, so the `around` stays the outer wire gate, even against
+  the user.
+- **Layer 2 no longer depends on the model.** Gemini's generation branches and Groq's
+  no-model guard moved into layer-3 rows (`f4bb222`). Six engines' unconditional `image_input`
+  clears became catch-all rows (`2a7cb6a`). Decision 3's `around` is now used only for what
+  the whole endpoint never accepts, as the ADR 0019 Update already said it should be. Details
+  are in the k446 Update of ADR 0019.
+
+## Update (k461 — a streaming call asks `supports('streaming')`, not `can('chat_stream_request')`)
+
+Decision 2 says `supports($cap)` is the only way the codebase asks "can this engine do X".
+The streaming entry points did not follow it. They refused only when
+`can('chat_stream_request')` was false. `OpenAIResponses` clears `streaming` in its `around`
+but inherits `chat_stream_request` from `Role::ResponsesCompatible`, so every streaming entry
+point sent its request anyway. This was observed: a dummy-key call reached the provider and
+came back 401. It was the only engine where the method and the flag disagreed. AKI, the other
+engine with the flag off, has no request builder.
+
+Since `bdc90d5`, the registry decides. `Role::Chat::_can_stream`, which is
+`supports('streaming') && can('chat_stream_request')`, guards `chat_stream`,
+`chat_stream_realtime_f`, and `Langertha::Chat`'s `simple_chat_stream` and
+`simple_chat_stream_realtime_f`. Every streaming method of `Role::Chat` goes through one of
+these. The `can` half stays for an engine that composes `Role::Streaming` without a request
+builder. The two low-level send sites refuse on the flag too:
+
+- `Role::HTTP::_execute_streaming_request`, for a request built by hand;
+- `Role::Chat::_stream_request_realtime_f`.
+
+The refusal happens before any request is built or sent. It keeps the old text,
+`<engine class> does not support streaming`, and it stays a plain string (a croak, or a
+failed Future on the `_f` paths): it refuses a caller's request, it is not a provider failure
+(ADR 0042, Decision 8). `simple_chat_stream` now builds the request before its debug log, so
+AKI refuses with that message instead of dying on `stream_format`.
+
+This is an Update and not a new ADR, because it applies Decision 2 to call sites that had
+bypassed it; the mechanism is unchanged. Pinned by `t/44_streaming_capability_gate.t`: every
+Chat engine is tried against eight entry points with recording transports, plus an engine that
+clears the flag through a role applied at runtime, and a flag-on engine with no builder.

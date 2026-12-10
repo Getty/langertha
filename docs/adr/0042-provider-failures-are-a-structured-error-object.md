@@ -136,7 +136,8 @@ The text is pinned: about 236 test assertions in core and holmgang's regexes mat
 - **Why data rules.** Provider wording moves faster than releases. As plain ordered data the
   rules can be loaded from user configuration (k446) without a release, merged ahead of the
   built-in ones, and validated before use. Codes before prose before status puts the most
-  reliable signal first.
+  reliable signal first. *(The configuration half was dropped on 2026-12-10: see the k460
+  Update. The rules stay data inside code, and a subclass changes them.)*
 - **Why prose is fenced in.** A body can echo the user's input; matching prose against it
   would classify a prompt that mentions "maximum context length" as `context_exceeded`.
   Restricting prose to the provider's message field, anchoring it on words and gating it on
@@ -181,7 +182,9 @@ All provider facts are documentation-derived (llm-advisor, 2026-12-09), not live
   the sync path; callers that want the body read `body`.
 - Rule changes are data changes: a new provider code or wording is a rule, not code. Because
   compiled rules are cached per class, a rule source loaded at runtime (k446) has to be in
-  place before the first error of that class, or clear the cache.
+  place before the first error of that class, or clear the cache. *(No runtime rule source
+  remains after the k460 Update; `clear_rule_cache` is still there for a subclass that
+  changes its rules.)*
 - Pinned in `t/92_error_object.t`, `t/44_error_object_choke_points.t`,
   `t/44_error_provider_families.t` and `t/44_error_no_secrets.t`; the choke-point strings were
   checked byte-identical before and after.
@@ -197,7 +200,8 @@ All provider facts are documentation-derived (llm-advisor, 2026-12-09), not live
   error").
 - **k446:** the rule lists move into the engine configuration (ADR 0029's manifest vocabulary,
   extended by ordered rule lists; user rules before the built-in ones). That card owns the ADR
-  amending 0029.
+  amending 0029. **— dropped by the maintainer on 2026-12-10, see the Update (k460) below and
+  ADR 0043.**
 
 ## Update (k454 — every `_f` failure is the error object alone; transport and in-body failures are covered)
 
@@ -280,3 +284,62 @@ still be lost as soon as a caller awaits inside an `async sub` of its own.
   truncated stream resolves as a success. This predates k454.
 - Pinned in `t/44_error_transport.t`, `t/44_error_stream_failure.t`, `t/44_error_in_body.t`
   and the extended `t/44_error_no_secrets.t`.
+
+## Update (k460 — methods work on `$@` itself; the GPU rule is gated to server failures; the rules stay code)
+
+Landed in `a332a21`, 2026-12-10, before any release.
+
+1. **Every method can be called on `$@` itself.** Before this change,
+   `$@->kind eq 'rate_limit' && $@->is_retryable` broke. On a fresh error, `$@->kind` even died
+   with `Can't use string ("") as a HASH ref`. The mechanism: Moose's inlined readers work on
+   `$_[0]` without copying it, so in `$@->kind` the invocant *is* `$@` for the whole lazy build.
+   Any `eval` under the builder (the JSON decode behind `_provider`, the `qr//` compile of
+   `compile_rules` on a cold cache, `_request_model`) resets `$@`, and the reader's final store
+   then writes into an empty string. The fix localizes `$@` in two places:
+   - **in the lazy builders** `_build_kind`, `_build_is_retryable` and `_build__provider`.
+     They run hooks a subclass may override (`classification_rules`, `default_rules`,
+     `read_provider_error`), so the builder protects itself and does not rely on the hooks.
+     An exception a hook throws still reaches the caller, because `die` sets `$@` after the
+     scope is left (perl 5.14 and later);
+   - **around each internal `eval`**: `_request_model`, `_decoded_body`, and the pattern
+     compile in `compile_rules`; also `RateLimit::_parse_retry_after` around
+     `HTTP::Date::str2time`, which evals internally, so `$@->rate_limit->retry_after` keeps
+     `$@`. Building an error while `$@` holds a caught failure also leaves that `$@` alone.
+
+   The SYNOPSIS form `say $@->kind` is correct again. Pinned by `t/92_error_dollar_at.t`:
+   every public method and overload is called on `$@` once and twice per expression, from a
+   cold rule cache, for errors from `eval`/`die`, `simple_chat` and `simple_chat_f->get`. A
+   meta-introspection guard fails on any public method the test does not cover.
+
+2. **The GPU prose rule fires only on a server failure.** The rule (`cuda`, `out of memory`,
+   `device lost`, `hipError`, `rocm error`; not retryable; from langertha-holmgang) used to
+   match on any status. The maintainer gated it to status 500, 502, 503 and 504, because on
+   other statuses the same words mean something else. The rule's `status` list is
+   `[200, 500, 502, 503, 504]`. The `200` is the implementer's reading, kept through review:
+   a GPU failure reported inside a `200` body or an open stream, without a three-digit
+   provider code, is a server failure too.
+
+   The status the rule matches on is the private `_rule_status`:
+   - `classification_status` is `status`, unless that is `200` or `undef`; then the provider's
+     own three-digit code counts (OpenRouter's `error.code`, Gemini's numeric `error.code`,
+     llama.cpp / vLLM). Without one, it is `200` inside a body and stays `undef` inside a
+     stream;
+   - `_rule_status` reports `200` where `classification_status` is `undef` for an error whose
+     `what` is `stream`. Otherwise it equals `classification_status`. `classification_status`
+     itself is unchanged and still `undef` in that case (pinned by
+     `t/44_error_provider_families.t`);
+   - a transport error (`status` `undef`, not a stream) is never matched.
+
+   So a `429` with "out of memory" stays `rate_limit` and retryable. A `400` with "CUDA"
+   follows the status rules. A stream that fails with a provider code of `503` matches. Pinned
+   by `t/44_error_gpu_status_gate.t`.
+
+3. **Classification rules are code only; a subclass is how you change them.** ADR 0043 gives
+   the engine configuration no `errors` section (the maintainer's answers Q45b and Q48), and
+   phase 6 of k446 (per-engine error rules) is dropped. The rules stay the plain data of
+   `default_rules`, compiled once per class. To classify differently, subclass
+   `Langertha::Error` and override `classification_rules` or `default_rules`; the engine picks
+   the class through `_error_class` (Decision 1). The POD of `default_rules` says that the
+   configuration file has no section for them. This withdraws the configuration half of
+   Decision 8's rationale and the k446 Future-work bullet. The rules are still data, so the
+   matching stays validated and free of code references, but they ship with a release.

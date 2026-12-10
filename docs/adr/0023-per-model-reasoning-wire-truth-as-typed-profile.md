@@ -497,3 +497,43 @@ for Gemini 3 and Gemini 4; its POD says so. A later thinkingLevel generation get
 same way. Source: ai.google.dev/gemini-api/docs/generate-content/latest-model and the Vertex
 `gemini-4-argon` guide, read 2026-10-19; documentation only, not live-verified. Pinned by
 `t/46_gemini4_controls.t`.
+
+## Update (k446 — an engine-scoped resolver `reasoning_profile_for` in front of the registry)
+
+ADR 0043 lets an engine's configuration files give a model id a profile
+(`reasoning_profiles` rules). Phase 5 (`b825727`) puts that knowledge in front of the
+registry, but leaves the registry itself as it was:
+
+- **`for_model` is unchanged.** It stays the process-global built-in registry and never sees a
+  configuration file. Code that calls it directly gets the built-in answer:
+  `BudgetPolicy->for_model`, a `Langertha::Reasoning` built without a profile, and a sibling
+  such as langertha-knarr.
+- **`reasoning_profile_for($model)` is the engine's resolver** (`Role::Configured`, so every
+  engine has it). Without a `reasoning_profiles` section it returns `for_model($model)`, the
+  same object. With one, the first match wins over: the hand file's rules, the generated
+  file's rules, then the built-in rows the files left. An id that nothing matches gets the
+  provider default, `for_model('')`.
+
+  The engine-side call sites ask it: `Role::ReasoningEffort`, the native Ollama engine, the
+  ADR 0025 temperature gate of the OpenAI engines, and the per-request model check of
+  `Role::Chat` (ADR 0019 k352). A profile from one engine's file therefore never reclassifies
+  the same id on another engine.
+- **`Profile->registry`** (new) returns the built-in rows in `for_model` order, as the same
+  objects. The configuration folds its rules over this list. The provider default is not a
+  row.
+- **`Langertha::Reasoning` takes an optional `profile` attribute.** The engine passes the
+  profile it resolved, and the serializers read it instead of calling `for_model`. Unset, the
+  behavior is as before. The `BUILD` croaks keep their old text for built-in profiles (the
+  tests match it), and name the file and the rule for a configured one.
+- **Refaddr stability holds.** Without a file, the same object comes back as before. With a
+  file, each rule's profile is built once per configuration object, so an id keeps resolving
+  to the same object until `Langertha::Config->clear_cache`. The comparisons by identity
+  (`t/48_reasoning_profile_moonshot.t`, the k352 decision compare) still work.
+
+The taxonomy of this ADR is unchanged. A configured profile is a category-(a) row given as
+data: its behavior (the Gemini level map, the toggle, the per-wire checks) stays code that
+reads the fields. It is checked when the file is loaded against what the serializers can send
+(`Config::Engine::profile_problems`), and it never changes a capability. Where the capability
+table clears `reasoning_effort` for a model, a `capabilities` rule is needed as well. The
+Gemini capability consolidation named in Consequences and Future work above is done: the
+generation branches are layer-3 rows now (ADR 0019 k446 Update).

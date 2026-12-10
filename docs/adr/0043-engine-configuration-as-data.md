@@ -3,7 +3,7 @@
 - Status: accepted
 - Date: 2026-12-10
 - Tags: config, capabilities, model-scoped, reasoning, manifest, errors, security, public-api
-- Cross-links: ADR 0002, ADR 0006, ADR 0024, ADR 0032, ADR 0033, ADR 0041, ADR 0042
+- Cross-links: ADR 0002, ADR 0006, ADR 0024, ADR 0025, ADR 0032, ADR 0033, ADR 0039, ADR 0041, ADR 0042
 - Amends: ADR 0029 (sibling config schema reuses the v1 vocabulary; `verification_level` under `extensions`), ADR 0019 (user rules join layer 3), ADR 0023 (per-engine profile overlay over the process-global registry)
 - karr: k446 (error rules from k389 / k454)
 
@@ -85,6 +85,9 @@ Facts from the code that shaped the decision (wire-worker groundwork, 2026-12-10
      corrections, response size) they are appended: built-in, generated, hand. In the
      first-wins tables (reasoning profiles, error rules) they are prepended: hand, generated,
      built-in.
+   - *Changed the same day, see the 2026-12-10 Update: response sizes are a map
+     (`defaults.response_size`), not a rule list, and there are no error rules in a
+     configuration file.*
 
 8. **Own schema, shared vocabulary.** The engine part reuses ADR 0029's vocabulary and checks
    (`dialect`, `endpoints`, `auth`, `models`). The configuration is still its own strict
@@ -93,6 +96,9 @@ Facts from the code that shaped the decision (wire-worker groundwork, 2026-12-10
 9. **Merging happens at the consuming seams, not by overriding the table subs.** The overlay
    applies where each table is read: the capability corrections, `Profile->for_model`, the
    response-size rules, the `default_*` call sites, `static_models` and the error rules.
+   *Corrected by the phase 5 Update: the profile seam is the engine-side
+   `reasoning_profile_for($model)`; `Profile->for_model` is unchanged and stays the built-in
+   registry. The error rules are not configured at all (2026-12-10 Update).*
 
 10. **Reasoning profiles from a configuration apply to that engine only** and fall through to
     the built-in registry. Profile objects stay refaddr-stable: the same id resolves to the
@@ -117,6 +123,7 @@ Facts from the code that shaped the decision (wire-worker groundwork, 2026-12-10
     - The `Reasoning::Profile` helper subs.
     - Gemini's layer-2 capability branches move into layer-3 rows before capability rules
       become configurable. Otherwise they run after the user's rules and shadow them.
+      *Done in phase 4, together with Groq's no-model guard (phase 4 Update).*
 
 15. **Verification is visible.** An engine without live verification (TSystems, Replicate,
     the NousResearch `hermes` wire) gets:
@@ -151,6 +158,9 @@ Phases 1–3 land first. The schema is closed from phase 1. Sections that belong
 (capabilities, response size, profiles, error rules, config-only engines) are parsed and
 validated, but have no effect until their phase lands.
 
+*State on 2026-12-10: phases 1–5 landed, phase 6 dropped, phases 7–9 open (see the Updates
+below).*
+
 ## Rationale
 
 - **Why data at all.** Model ids, families, allowlists and error wording change faster than
@@ -183,7 +193,8 @@ validated, but have no effect until their phase lands.
 - **Why merge at the seams.** Engines override the table subs. A role composed on
   `Engine::Remote` cannot wrap a subclass's override. Each table has exactly one reader
   (`_apply_model_capability_corrections`, `for_model`, the response-size reader, the error
-  rule compiler), and merging there reaches every engine.
+  rule compiler), and merging there reaches every engine. (As built, the profile seam is an
+  engine method and the error rules stay code; see the Updates.)
 - **Why per-engine profiles.** Today's registry is process-global. A profile added for one
   gateway must not reclassify the same id on another engine. Falling through keeps the
   built-in knowledge for every id the configuration does not name. Refaddr stability: the
@@ -231,7 +242,8 @@ validated, but have no effect until their phase lands.
   rules join it at the consuming seam and win. A bare `capabilities:` removes the built-in
   rows. Gemini's layer-2 model branches become layer-3 rows.
 - **ADR 0023.** `for_model` stays the single resolver, but with an engine-scoped overlay ahead
-  of the process-global registry.
+  of the process-global registry. *As built (phase 5 Update): the overlay is a second,
+  engine-scoped resolver, `reasoning_profile_for`, in front of an unchanged `for_model`.*
 - **ADR 0002.** The layer order is unchanged; its data source widens.
 - **ADR 0032.** A probe stays explicit. A user rule is layer-3 data, so for a model the probe
   reported, the learned layer still overrides it. Whether probe facts written to the
@@ -239,7 +251,8 @@ validated, but have no effect until their phase lands.
   override a hand rule) is open; the card says only "probe facts keep ADR 0032 semantics".
 - **ADR 0041.** The provider name of a config-only engine is `OwnName`, not the ancestor's.
 - **ADR 0042.** Error rules become per-engine data. The per-class compile cache needs the
-  configured rules in place before the first error, or a way to clear it.
+  configured rules in place before the first error, or a way to clear it. *Withdrawn on
+  2026-12-10: classification stays code (2026-12-10 Update; ADR 0042 k460 Update).*
 - **ENV and file names collide by last class segment.** `Langertha::Engine::OpenAI` and a
   `LangerthaX::Engine::OpenAI` read the same `LANGERTHA_ENGINE_OPENAI_*` and the same
   `openai.yaml` (a consequence of Decision 4, not addressed on the card).
@@ -250,4 +263,198 @@ validated, but have no effect until their phase lands.
 
 - Phases 4–9 of k446. Phase 6 also carries the maintainer's 2026-12-10 decision to gate ADR
   0042's GPU prose retry rule (cuda / out of memory) to status 500/502/503/504. That decision
-  is an Update to ADR 0042, not this ADR.
+  is an Update to ADR 0042, not this ADR. *Phases 4 and 5 landed; phase 6 was dropped; the
+  GPU gate landed on its own (k460, ADR 0042 Update). Open: phases 7–9, the probe-fact
+  question above (phase 8), and k464.*
+
+## Update (k446 phases 4–5 — capability rules and reasoning profiles take effect at their seams)
+
+Phase 4 (`f4bb222`) and phase 5 (`b825727`), both 2026-12-10.
+
+**Capability rules (phase 4).**
+
+- **One seam.** The files' `capabilities` rules merge in
+  `Role::Capabilities::_apply_model_capability_corrections`, through
+  `Role::Configured::configured_rules` and `Config::Engine::fold_rules`. Later wins: the
+  engine's own `model_capability_corrections`, then the generated file, then the hand file.
+  `-capabilities` names a built-in rule by its exact id, or as `/pattern/flags` for a `qr//`
+  (`Config::Engine::match_string`).
+- **Gemini and Groq moved first (Decision 14).** An audit of the 24 `around
+  engine_capabilities` sites found two that depend on the model. Gemini's per-generation
+  branches and Groq's no-model guard moved from layer 2 into layer-3 rows:
+  - Gemini: a catch-all row clears `cached_content`. The `gemini-2.5` row grants
+    `thinking_budget` and `cached_content` and clears `reasoning_effort`. A new `gemini-3` row
+    grants `cached_content`.
+  - Groq: the guard and its `around` are gone. With no model, `_capability_model` reads the
+    model as `''`, and only the catch-all row matches it.
+
+  A no-config sweep (35 engines × about 780 ids, with and without a model; capabilities and
+  response sizes) was byte-identical before and after. One answer changed on purpose: Groq's
+  `image_input` now also follows a model that comes from configuration (`defaults.model`,
+  `LANGERTHA_ENGINE_GROQ_MODEL`).
+- **The user-rule gate.** A file rule can clear any flag. It can claim a flag only if the
+  wire can carry it:
+  - a composed role (layer 1) or a row of the engine's own table grants the flag;
+  - the engine's layer-2 `around` chain lets it pass;
+  - for `tool_result_images` / `tool_result_pdf`, the current `tool_wire_format` has a native
+    form (`ToolResult->carries_native`, ADR 0039).
+
+  A blocked claim is ignored and warns once per configuration, rule and flag, naming the file
+  and the rule. It never croaks at request time. Layer 2 is checked by running the `around`
+  chain once with every known flag set (`%LAYER2_PROBE`, a dynamic flag keyed by the engine's
+  refaddr, so a wrapper that calls `$orig` without `@_` cannot recurse). The probe runs only
+  when a file rule claims a flag. The gate is the implementer's choice (wire-worker, phase 4),
+  kept through review. Its reason: a flag means "the wire accepts the field" (ADR 0002), and a
+  rule corrects knowledge about a model; it cannot build a field no role sends.
+- **A `-capabilities` or `-reasoning_profiles` entry that removes nothing warns once,**
+  listing the names it could have used. Rules for a table the engine does not have warn once
+  when the engine is built.
+- **The learned layer stays on top.** ADR 0032's learned facts still run after the table,
+  file rules included. For a model the probe reported, a learned fact overrides a hand rule.
+
+**Reasoning profiles (phase 5).**
+
+- **The seam is an engine method, not `Profile->for_model`** (corrects Decision 9).
+  `Role::Configured::reasoning_profile_for($model)` asks `Config::Engine::reasoning_profile_for`.
+  - With no `reasoning_profiles` section in any file, it returns `Profile->for_model($model)`,
+    the same object.
+  - With one, the first matching rule wins, in this order: hand-file rules, generated-file
+    rules, then the built-in rows the files left. The new `Profile->registry` returns those
+    rows, in `for_model` order, as the same objects. An id that nothing matches gets the
+    provider default, `for_model('')`.
+
+  `for_model` itself is unchanged and does not see engine files. Code that calls it directly
+  gets the built-in answer: a `Langertha::Reasoning` built without a `profile`,
+  `BudgetPolicy->for_model`, the `like:` lookup, and langertha-knarr's
+  `Knarr::Reasoning::budget_policy`. The reason: a process-global resolver cannot know which
+  engine is asking, and Decision 10 makes profiles per engine.
+- **Call sites routed through it:**
+  - `Role::ReasoningEffort`: it passes the profile to `Langertha::Reasoning`, to
+    `normalize_off_switch` and to the "thinking switch dropped" warning;
+  - the per-request model check of `Role::Chat` (ADR 0019 k352), which compares profiles by
+    refaddr;
+  - `Engine::OpenAI`'s temperature gate (ADR 0025; `OpenAIResponses` inherits it);
+  - the native `Engine::Ollama`.
+- **Rule form.** `like: <id>` starts from the built-in profile that id resolves to. The id must
+  hit a built-in row, not the provider default. The rule's fields are then set over that base.
+  Without `like:`, the rule needs `control` and `wire_format`. Fields are data only: profile
+  method names and `model_match` are refused as keys.
+- **Checked when the file is loaded.** The resolved profile is built on trial, then
+  `Config::Engine::profile_problems` checks that the serializers can send it:
+  - an effort profile needs a level other than `none` in `levels` and in every
+    `levels_by_wire` list, and takes no budget fields;
+  - `is_gemini3` needs a Gemini level;
+  - a budget profile needs `wire_format: gemini` and takes no levels;
+  - `budget_min` must not exceed `budget_max`, and `off_value` must be 0.
+
+  A contradiction makes `new` croak, naming the file and the rule. Every built-in row passes.
+- **A profile never changes capabilities**, just as built-in rows don't. Where the engine's
+  table clears `reasoning_effort` (or `thinking_budget`) for a model, a `capabilities` rule is
+  needed as well.
+- **`Langertha::Reasoning` takes an optional `profile` attribute.** Unset, the profile
+  resolves through `for_model` as before. The `BUILD` croaks keep their old text for built-in
+  profiles; for a profile from a file they name its source.
+- **Refaddr stability (Decision 10).** Each rule's profile is built once per configuration
+  object, so an id resolves to the same object for as long as that configuration is cached.
+  `Langertha::Config->clear_cache` gives engines built afterwards new objects.
+- An engine without a reasoning control (no `Role::ReasoningEffort`, and not the native
+  Ollama engine) warns once at construction when a file has `reasoning_profiles` rules.
+- A no-config sweep (37 chat engines × 401 ids × 12 request variants, plus the profile fields
+  and `is_reasoning_model`) was byte-identical before and after.
+
+## Update (k446 — the maintainer's 2026-12-10 decisions: defaults key by key, no `errors`, `response_size` map, Windows, `image_input` claimable)
+
+The maintainer answered Q45–Q49 on 2026-12-10, before any release. The answers landed in
+`2a7cb6a`.
+
+1. **`defaults` and `engine` merge key by key, in the bare form too (Q45a).** A bare
+   `defaults:` changes only the keys it names; every other key keeps the value of the layer
+   below (the generated file, then the engine code). That makes it the same as `+defaults:`,
+   and writing both in one file is refused because it says the same thing twice.
+   `-defaults: [key]` removes a key, so the engine's own value applies. A bare `defaults:` may
+   stand with `-defaults:` in one file (the removal runs first). Decision 6's "a bare key
+   replaces the whole value below" still holds for the list and map sections; `defaults` and
+   `engine` are the exception.
+
+2. **There is no `errors` section (Q45b, Q48).** `errors`, `+errors` and `-errors` are refused
+   at load, and the message points to `classification_rules` on your own `Langertha::Error`
+   subclass. Error classification stays code, and phase 6 is dropped. The reasons given in the
+   session:
+   - error rules have no name, so `-errors` could not remove one;
+   - they change rarely;
+   - it saves a phase.
+
+   This withdraws the error-rule halves of Decisions 7 and 9. `Langertha::Config->clear_cache`
+   no longer clears the error rule cache. The GPU-rule gate that was planned for phase 6
+   landed separately (ADR 0042, k460 Update).
+
+3. **`defaults.response_size` is a number or a map, and it replaces the `response_sizes` rule
+   list (Q45c, Q49).** `response_sizes`, `+response_sizes` and `-response_sizes` are refused,
+   and the message shows the new form. A number is the size for every model. A map's keys are
+   an exact id, a `/pattern/` or `/pattern/i`, or `default`. A model actually called
+   `default` is written `/^default$/`. The size is taken from the first of these that gives
+   one:
+   1. the constructor's `response_size` (a per-request `max_tokens` wins as well);
+   2. the exact id;
+   3. the longest matching pattern, measured by the text between the slashes (slashes and
+      flags do not count). If two equally long patterns match, the lexically smaller key wins
+      and one warning names both keys and their files. This is never a croak at request time:
+      whether two patterns overlap cannot be decided when the file is read;
+   4. `default`;
+   5. the engine's built-in per-model sizes (`model_response_size_defaults`, ADR 0019 k225
+      Update);
+   6. `default_response_size`.
+
+   So a file's size beats the per-model sizes in code. The maps merge key by key across the
+   files, hand over generated. A plain number sets only `default`. `-defaults: [response_size]`
+   drops the whole map of the files below.
+
+   There is no `*` key: a bare `*` starts an alias in YAML, and the loader refuses aliases. A
+   quoted `"*"` is refused with a pointer to `default`. `/.+/` works as an ordinary pattern.
+
+   This replaces Decision 7's description of response size as a later-wins rule list: it is a
+   map now, resolved by specificity.
+
+4. **On Windows, files load without the ownership and permission checks (Q45d).** The
+   maintainer did not want it strict there. On `MSWin32`, Perl's `stat` cannot see the ACL, so
+   neither the owner, the mode nor the device/inode re-check is applied. `%APPDATA%\langertha`
+   is the configuration directory when neither `XDG_CONFIG_HOME` nor `HOME` gives one. Cygwin
+   and MSYS perls report POSIX owners and are checked as on Unix. This has not been run on
+   real Windows: `t/97_config_windows.t` simulates the platform through
+   `Langertha::Config::_on_windows`.
+
+   Decision 3's refusal therefore holds on POSIX perls only. There, a root-owned file is
+   accepted, and a process running as root accepts only root-owned files. That rule dates from
+   phase 1; it is recorded here because Decision 3 did not state it.
+
+5. **`image_input` can be claimed by a user rule on vLLM, SGLang, HuggingFace, Replicate,
+   NousResearch and AKIAnthropic (Q46).** Their unconditional layer-2 `delete` became a
+   catch-all layer-3 row, `qr/\A/ => { image_input => 0 }`. That is seven classes, because
+   VLLMHook inherits vLLM's row. The answers without a configuration are unchanged. Before
+   this change, the phase-4 gate refused such a claim ("the engine clears it for its whole
+   endpoint"). AKIAnthropic keeps its layer-2 `tool_result_images` clear.
+
+   The consequence: a bare `capabilities:` drops the catch-all row with every other built-in
+   rule, so these engines then claim `image_input` for every model. The same holds for every
+   engine whose no-claim is a catch-all row (the probing self-hosted engines and gateways
+   among them). `+capabilities` keeps the row. See ADR 0019's k446 Update.
+
+6. **No runtime warning for a bare `capabilities:` or `reasoning_profiles:` (Q47).** The POD
+   of `Role::Configured` and `Config::Engine` says what the bare form removes and recommends
+   `+key`.
+
+**Phases.** Phases 1–5 have landed, phase 6 is dropped, and phases 7–9 are open:
+- 7: `Langertha->engine`, key isolation for a URL that comes from a file, the OTel provider
+  name;
+- 8: the update script;
+- 9: POD and verification markers.
+
+These sections are still parsed and validated but have no effect: `extends`, `provider_name`,
+`verification`, `engine` (with `base_url`), `models` and `learned`. Decision 5's key isolation
+applies today to a URL from `LANGERTHA_ENGINE_<NAME>_URL`. A file cannot move the URL yet.
+
+**Known gap (k464).** Only `maint/test` isolates the developer's configuration: it points
+`XDG_CONFIG_HOME` at an empty directory and refuses to run while `LANGERTHA_ENGINE_*` is set.
+A plain `prove` or `dzil test` (and with it `dzil release`) reads the real
+`~/.config/langertha` and the `LANGERTHA_ENGINE_*` variables. With a file in place, a test can
+fail or pass for the wrong reason.

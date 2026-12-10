@@ -444,3 +444,46 @@ Two field gates follow the flags:
 Documentation only (ai.google.dev latest-model guide and the Vertex `gemini-4-argon` guide, read
 2026-10-19), not live-verified. Pinned by `t/46_gemini4_controls.t`, which also holds Gemini 3,
 2.5 and 2.0 unchanged.
+
+## Update (k446 — the last model-dependent layer-2 branches and the no-claim clears become rows; configuration rules follow this table)
+
+Three changes on 2026-12-10 move the last model-dependent decisions and engine-wide no-claims
+out of layer 2:
+
+- **Gemini's generation branches are rows (`f4bb222`).** This closes the "Gemini
+  consolidation" Future-work item above, and the k381 Update's remark that layer 2 re-asserts
+  `cached_content` no longer applies. The rows are now:
+  - a catch-all row clears `cached_content`;
+  - the `qr/\Agemini-2\.5/` row grants `thinking_budget` and `cached_content` and clears
+    `reasoning_effort`;
+  - a new `qr/\Agemini-3/` row grants `cached_content`;
+  - the Gemini 4 row (k381) still clears it.
+
+  Gemini's `around` now only clears `parallel_tool_use`.
+- **Groq's no-model guard is gone (`f4bb222`).** The k266 Update's "empty table plus an engine
+  `around`" is replaced by the k270 walk. With no model, `_capability_model` reads the model as
+  `''`, so only the catch-all row matches it. The answers are the same, and a model that comes
+  from the configuration (ADR 0043) now counts as well.
+- **The remaining layer-2 `image_input` clears are catch-all rows (`2a7cb6a`).** The k270
+  Update said that the no-claim engines without a probe keep the layer-2 clear. That is no
+  longer true. vLLM (and VLLMHook through it), SGLang, HuggingFace, Replicate, NousResearch and
+  AKIAnthropic, seven classes in all, now carry `qr/\A/ => { image_input => 0 }`. No engine
+  clears `image_input` in layer 2 any more. The reason, from the maintainer's answer Q46: a
+  user who knows the served model can claim the flag through a configuration rule, and a
+  layer-2 clear would block that claim. AKIAnthropic keeps its layer-2 `tool_result_images`
+  clear.
+
+**Configuration rules follow this table (ADR 0043).** The `capabilities` rules of an engine's
+configuration files are folded in after the engine's own rows, at the same seam
+(`_apply_model_capability_corrections`), with the same matching (exact id or `qr//`, later
+wins): built-in, then the generated file, then the hand file. Such a rule can clear any flag.
+It can claim a flag only when layer 1 or the engine's own table grants it, layer 2 lets it
+pass, and, for tool-result media, the current wire has a native form; otherwise it warns once
+and is ignored. The learned layer (ADR 0032) still runs after all of them.
+
+A bare `capabilities:` replaces every row of this table for that engine. On every engine
+whose no-claim is a catch-all row, `image_input` is then claimed for every model, with no
+runtime warning (Q47); the POD says to use `+capabilities`.
+
+The rule this ADR states, "per-model wire reality goes into the table, never into layer 2
+behind a regex", now has a second reason: only rows can be corrected by configuration.
