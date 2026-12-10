@@ -7,7 +7,6 @@ use Moose::Util::TypeConstraints qw( find_type_constraint );
 use B ();
 use Scalar::Util qw( refaddr );
 use JSON::MaybeXS ();
-use Langertha::Error;
 use Langertha::Reasoning::Profile;
 use Langertha::Role::Capabilities ();
 
@@ -35,7 +34,7 @@ code lies below both, the environment and the constructor above both; those
 layers are applied where the value is used, not here.
 
 A file is plain data and is validated strictly, like the provider manifest
-(L<Langertha::Manifest>) and L<Langertha::Error/compile_rules>:
+(L<Langertha::Manifest>):
 
 =over
 
@@ -66,7 +65,10 @@ fragment.
       embedding_model: my-embedder
       transcription_model: my-whisper
       image_model: my-painter
-      response_size: 4096
+      response_size:                  # or one number for every model
+        my-model: 8192                # exact id
+        /^my-/: 4096                  # pattern, the longest matching one wins
+        default: 2048                 # every other model
     +static_models:
       - id: my-model
       - my-other-model                # a plain string is an id
@@ -77,27 +79,35 @@ fragment.
     +capabilities:
       - match: /^my-model/i
         image_input: true
-    +response_sizes:
-      - { match: my-model, size: 8192 }
     +reasoning_profiles:
       - { match: my-model, like: gpt-5.6-terra }
-    +errors:                          # inert in this release
-      kind:
-        - { match: { code: my_quota_code }, kind: quota }
     learned:                          # inert in this release
       my-model: { image_input: true }
 
-Only C<defaults>, C<static_models>, C<capabilities>, C<response_sizes> and
+Only C<defaults>, C<static_models>, C<capabilities> and
 C<reasoning_profiles> have an effect in this release (see
 L<Langertha::Role::Configured>). C<extends>, C<provider_name>,
-C<verification>, C<engine>, C<models>, C<errors> and C<learned> are parsed,
+C<verification>, C<engine>, C<models> and C<learned> are parsed,
 validated and stored, and do B<nothing> yet.
+
+C<defaults.response_size> is a number (the size for every model) or a map
+whose keys are an exact model id, a C</pattern/> (see L</match>) or the word
+C<default>; a model really called C<default> is written C</^default$/>.
+A quoted C<"*"> is refused: write C<default>. See
+L<Langertha::Role::Configured/Response sizes> for how a size is chosen, and
+L</response_size_for>.
+
+Two sections of earlier drafts are refused with a message saying where the
+setting went: C<errors> (error classification is code: set
+C<classification_rules> in an own subclass of L<Langertha::Error>) and
+C<response_sizes> (now C<defaults.response_size>), with or without C<+> or
+C<->.
 
 =head2 Merge operators
 
 Every list and map section (C<defaults>, C<engine>, C<static_models>,
-C<models>, C<capabilities>, C<response_sizes>, C<reasoning_profiles>,
-C<errors>, C<learned>) takes three forms of its key:
+C<models>, C<capabilities>, C<reasoning_profiles>, C<learned>) takes three
+forms of its key:
 
 =over
 
@@ -107,10 +117,8 @@ C<errors>, C<learned>) takes three forms of its key:
 names. An entry's name is its C<id> (C<static_models>, C<models>,
 C<learned>), its C<match> string as written (the rule lists; a built-in
 C<qr//> rule or reasoning profile row as C</pattern/flags>, see
-L</match_string>) or the key (C<defaults>, C<engine>). A C<-capabilities>,
-C<-response_sizes> or C<-reasoning_profiles> name that matches no rule below
-warns once. C<-errors> is not available: error rules
-have no name.
+L</match_string>) or the key (C<defaults>, C<engine>). A C<-capabilities>
+or C<-reasoning_profiles> name that matches no rule below warns once.
 
 =item * a bare C<key> replaces the whole value of the layer below. For the
 rule lists and C<static_models> that includes the built-in data of the
@@ -118,13 +126,26 @@ engine: a bare C<capabilities:> replaces every built-in per-model capability
 rule of the engine, also the ones that switch features per model generation
 (Gemini's generations, Anthropic's forced-tool rules), so every model is left
 with the flags of the composed roles and the file's rules. To add or correct
-one model's rule, write C<+capabilities>. C<defaults> and C<engine> hold
-single values: a key they leave out falls through to the engine's own value.
+one model's rule, write C<+capabilities>.
+
+=item * C<defaults> and C<engine> are the exception: they hold single values
+and always merge key by key, so a bare C<defaults:> and C<+defaults:> do the
+same - they change only the keys they name, and every key they leave out
+stays as the layer below has it (the generated file, then the engine's own
+value). Only C<-defaults: [key]> takes a key away; the engine's own value
+applies then. A bare C<defaults:> may stand together with C<-defaults:> in
+one file (the removal first); with C<+defaults:> it is refused, as it would
+say the same twice. C<defaults.response_size> is merged key by key too: a
+later file's map replaces the same keys of the map below and keeps the
+others, a plain number replaces only its C<default>. To drop the generated
+file's per-model sizes, write C<-defaults: [response_size]> and, in the same
+file, the new C<defaults: { response_size: ... }>.
 
 =back
 
 C<+key> and C<-key> may stand together (removal first, then addition); a bare
-C<key> together with C<+key> or C<-key> croaks. A list item written as
+C<key> together with C<+key> or C<-key> croaks (for C<defaults> and C<engine>
+see above). A list item written as
 C<- models:> where the key C<-models:> was meant gets a message saying so.
 
 =head2 reasoning_profiles
@@ -197,7 +218,16 @@ use constant INT_MAX        => 2_147_483_647;
 # The closed key set, in the order errors and dumps name them.
 my @SECTIONS = qw(
   langertha_engine extends provider_name verification engine defaults
-  static_models models capabilities response_sizes reasoning_profiles errors learned
+  static_models models capabilities reasoning_profiles learned
+);
+# Sections an earlier draft of the schema had (k446): refused with a message
+# that says where the setting went.
+my %RETIRED_SECTION = (
+  errors => 'error classification is not configurable in an engine file; it is code: '
+    . 'set classification_rules in an own subclass of Langertha::Error',
+  response_sizes => 'the response_sizes rule list is gone; write the sizes as defaults.response_size, '
+    . "a number or a map of model id, /pattern/ or default to the size, e.g.\n"
+    . "  defaults:\n    response_size:\n      kimi-k3: 9000\n      /^kimi-/: 4096\n      default: 2048",
 );
 my %SCALAR_SECTION = map { $_ => 1 } qw( langertha_engine extends provider_name verification );
 my %VALUE_MAP_SECTION = (
@@ -207,7 +237,6 @@ my %VALUE_MAP_SECTION = (
 my %LIST_SECTION = (
   static_models      => 'id',
   capabilities       => 'match',
-  response_sizes     => 'match',
   reasoning_profiles => 'match',
 );
 my %MAP_SECTION = map { $_ => 1 } qw( models learned );
@@ -324,6 +353,7 @@ sub _validate_layer {
     $class->_error( "key '$shown': write '$1$2' without the space (a '- $2:' line is a list item)" )
       if $key =~ /\A([+-])\s+(\w+)\z/;
     my ( $op, $name ) = $key =~ /\A([+-]?)(.*)\z/s;
+    $class->_error("key '$shown': $RETIRED_SECTION{$name}") if $RETIRED_SECTION{$name};
     unless ( $KNOWN_SECTION{$name} ) {
       $class->_error( "key '$shown': secrets never go into a configuration file; "
         . 'set LANGERTHA_ENGINE_<NAME>_API_KEY or pass api_key to the constructor' )
@@ -341,9 +371,18 @@ sub _validate_layer {
 
   my %sections;
   for my $name ( grep { $ops{$_} } @SECTIONS ) {
-    $class->_error("$name: a bare '$name' replaces the layer below and cannot stand with '+$name' or '-$name'")
-      if $form{$name}{bare} && ( $form{$name}{'+'} || $form{$name}{'-'} );
-    my %section = ( replace => $form{$name}{bare} ? 1 : 0 );
+    # defaults and engine merge key by key in both forms (Q45a): a bare key
+    # replaces nothing, so it may stand with -key (removal first); with +key
+    # it would say the same thing twice.
+    if ( $VALUE_MAP_SECTION{$name} ) {
+      $class->_error("$name: a bare '$name' and '+$name' mean the same; write one of them")
+        if $form{$name}{bare} && $form{$name}{'+'};
+    }
+    else {
+      $class->_error("$name: a bare '$name' replaces the layer below and cannot stand with '+$name' or '-$name'")
+        if $form{$name}{bare} && ( $form{$name}{'+'} || $form{$name}{'-'} );
+    }
+    my %section = ( replace => $form{$name}{bare} && !$VALUE_MAP_SECTION{$name} ? 1 : 0 );
     if ( exists $ops{$name}{'-'} ) {
       $section{remove} = $class->_remove_names( $name, $ops{$name}{'-'} );
     }
@@ -433,8 +472,6 @@ sub _check_keys {
 sub _remove_names {
   my ( $class, $name, $value ) = @_;
   my $what = "-$name";
-  $class->_error("$what: error rules have no name to remove them by; a bare 'errors' replaces them")
-    if $name eq 'errors';
   my @names = @{ $class->_list( $what, $value ) };
   for my $i ( 0 .. $#names ) {
     my $item = $class->_text( "$what\[$i]", $names[$i] );
@@ -462,8 +499,28 @@ sub _section_defaults {
   my %out;
   for my $key ( sort keys %$hash ) {
     $out{$key} = $key eq 'response_size'
-      ? $class->_positive_int( "$what.$key", $hash->{$key} )
+      ? $class->_response_size_value( "$what.$key", $hash->{$key} )
       : $class->_text( "$what.$key", $hash->{$key} );
+  }
+  return \%out;
+}
+
+# defaults.response_size (k446, Q49): a number, which is the default for
+# every model, or a map of exact model id, /pattern/ or the word default to a
+# size. Stored as a map either way.
+sub _response_size_value {
+  my ( $class, $what, $value ) = @_;
+  return { default => $class->_positive_int( $what, $value ) } unless ref $value;
+  $class->_error("$what: must be a positive whole number or a mapping of model id, /pattern/ or default to a size")
+    unless ref $value eq 'HASH';
+  $class->_error("$what: names no model and no default") unless %$value;
+  my %out;
+  for my $key ( sort keys %$value ) {
+    my $shown = $class->_display($key);
+    $class->_error("$what: key '$shown' is not a pattern; write default for the size of every other model")
+      if $key eq '*';
+    $class->_match_or_error( "$what key '$shown'", $key );
+    $out{$key} = $class->_positive_int( "$what.$shown", $value->{$key} );
   }
   return \%out;
 }
@@ -570,15 +627,6 @@ sub _section_capabilities {
     $class->_error("$path: names no capability") unless @set;
     $out->{$_} = $class->_bool( "$path.$_", $rule->{$_} ) ? JSON::MaybeXS::true() : JSON::MaybeXS::false()
       for @set;
-  } );
-}
-
-sub _section_response_sizes {
-  my ( $class, $what, $value ) = @_;
-  return $class->_rules( $what, $value, sub {
-    my ( $class, $path, $rule, $out ) = @_;
-    $class->_check_keys( $path, $rule, qw( match size ) );
-    $out->{size} = $class->_positive_int( "$path.size", $rule->{size} );
   } );
 }
 
@@ -755,21 +803,6 @@ sub _enum {
   return $text;
 }
 
-sub _section_errors {
-  my ( $class, $what, $value ) = @_;
-  my $hash = $class->_hash( $what, $value );
-  $class->_check_keys( $what, $hash, qw( kind retryable ) );
-  my %rules = map { $_ => $class->_list( "$what.$_", $hash->{$_} ) } sort keys %$hash;
-  # Langertha::Error checks rule structure itself (strict: unknown keys, a
-  # rule with both kind and retryable, a bad pattern all croak).
-  eval { Langertha::Error->compile_rules( \%rules ); 1 } or do {
-    ( my $message = "$@" ) =~ s/\s+at \S+ line \d+\.?\s*\z//s;
-    $message =~ s/\Arules: //;
-    $class->_error("$what: $message");
-  };
-  return $class->_json_clone( $what, \%rules );
-}
-
 #### match
 
 sub compile_match {
@@ -858,9 +891,15 @@ sub _value_map {
   my %value;
   for my $layer ( @{ $self->_layers } ) {
     my $section = $layer->{sections}{$name} or next;
-    %value = () if $section->{replace};
+    # defaults and engine are never replaced whole, bare or not (Q45a):
+    # validate_layer never sets replace for them.
     delete @value{ @{ $section->{remove} || [] } };
-    %value = ( %value, %{ $section->{add} || {} } );
+    my %add = %{ $section->{add} || {} };
+    # defaults.response_size merges key by key: a hand file's map replaces
+    # the same keys of the generated file's map and keeps the others (Q49).
+    $add{response_size} = { %{ ref $value{response_size} ? $value{response_size} : {} },
+      %{ $add{response_size} } } if ref $add{response_size} eq 'HASH';
+    %value = ( %value, %add );
   }
   return \%value;
 }
@@ -891,6 +930,82 @@ sub default {
     my $model = $config->default('model');
 
 One key of L</defaults>, or C<undef> when no file sets it.
+
+=cut
+
+# defaults.response_size with the file each key came from, folded like
+# defaults (k446, Q49): a bare defaults or -defaults: [response_size] starts
+# over, a later layer's keys replace the same keys below.
+has _response_sizes => ( is => 'ro', init_arg => undef, lazy => 1, builder => '_build_response_sizes' );
+
+sub _build_response_sizes {
+  my ( $self ) = @_;
+  my ( %by_key, @sources );
+  my @layers = @{ $self->_layers };
+  for my $i ( 0 .. $#layers ) {
+    my $section = $layers[$i]{sections}{defaults} or next;
+    %by_key = () if grep { $_ eq 'response_size' } @{ $section->{remove} || [] };
+    my $sizes = ( $section->{add} || {} )->{response_size} or next;
+    my $source = $self->sources->[$i] // 'configuration';
+    push @sources, $source;
+    $by_key{$_} = { size => $sizes->{$_}, source => $source } for keys %$sizes;
+  }
+  my ( %exact, @patterns, $default );
+  for my $key ( sort keys %by_key ) {
+    my $entry = { %{ $by_key{$key} }, key => $key };
+    if    ( $key eq 'default' )             { $default = $entry }
+    elsif ( substr( $key, 0, 1 ) eq '/' ) {
+      my ($body) = $key =~ m{\A/(.*)/[a-z]*\z}s;
+      push @patterns, { %$entry, matcher => $self->compile_match($key), body_length => length $body };
+    }
+    else                                    { $exact{$key} = $entry }
+  }
+  return { exact => \%exact, patterns => \@patterns, default => $default, sources => \@sources };
+}
+
+sub response_size_for {
+  my ( $self, $model ) = @_;
+  $model //= '';
+  my $sizes = $self->_response_sizes;
+  return $sizes->{exact}{$model}{size} if $sizes->{exact}{$model};
+  # The longest pattern body wins (slashes and flags do not count), then the
+  # lexically smaller key.
+  my @hits = sort { $b->{body_length} <=> $a->{body_length} || $a->{key} cmp $b->{key} }
+    grep { $model =~ $_->{matcher} } @{ $sizes->{patterns} };
+  if (@hits) {
+    # Two equally long patterns hitting one model is most likely a slip in
+    # the file. Whether two patterns can match one id is not decidable when
+    # the file is read, and a request must not die for it: warn once.
+    $self->carp_once( join( "\0", 'response_size tie', $hits[0]{key}, $hits[1]{key} ),
+      "Langertha::Config: defaults.response_size patterns '$hits[0]{key}' ($hits[0]{source}) and '"
+      . "$hits[1]{key}' ($hits[1]{source}) are equally long and both match model '$model'; "
+      . "'$hits[0]{key}' (the lexically smaller key) is used" )
+      if @hits > 1 && $hits[0]{body_length} == $hits[1]{body_length};
+    return $hits[0]{size};
+  }
+  return $sizes->{default} ? $sizes->{default}{size} : undef;
+}
+
+=method response_size_for
+
+    my $size = $config->response_size_for('kimi-k3');
+
+The C<defaults.response_size> of the files for C<$model>: the exact id, else
+the C</pattern/> key with the longest pattern that matches (the text between
+the slashes; slashes and flags do not count), then the lexically smaller
+key, else C<default>, else C<undef> (and the engine's own sizes apply). Two
+matching patterns of the same length warn once, naming both and their files,
+and the lexically smaller key is used. Keys merge across the files one by
+one, the hand file's over the generated file's, in the bare and in the C<+>
+form; a plain number is the C<default> key.
+
+=cut
+
+sub response_size_sources { @{ $_[0]->_response_sizes->{sources} } }
+
+=method response_size_sources
+
+The files (lowest layer first) whose C<defaults> set C<response_size>.
 
 =cut
 
@@ -1017,7 +1132,7 @@ sub rule_sources {
 
 =method rule_sources
 
-    my @files = $config->rule_sources('response_sizes');
+    my @files = $config->rule_sources('capabilities');
 
 The files (lowest layer first) that name the rule section C<$name> in any
 form; empty when none does.
@@ -1107,7 +1222,7 @@ sub match_string {
     Langertha::Config::Engine->match_string( qr/\Akimi-k3(?!\d)/ );   # '/\Akimi-k3(?!\d)/'
 
 The C<match> string that names a built-in rule in C<-capabilities> or
-C<-response_sizes>: an exact id as it is, a C<qr//> as C</pattern/> followed
+C<-reasoning_profiles>: an exact id as it is, a C<qr//> as C</pattern/> followed
 by its flags.
 
 =cut
@@ -1168,28 +1283,6 @@ sub carp_once {
 Warns C<$message> the first time C<$key> is seen by this configuration, and
 never again (until L<Langertha::Config/clear_cache> gives new engines a fresh
 configuration).
-
-=cut
-
-sub merge_errors {
-  my ( $self, $builtin ) = @_;
-  my %rules = map { $_ => [ @{ ( $builtin || {} )->{$_} || [] } ] } qw( kind retryable );
-  for my $layer ( @{ $self->_layers } ) {
-    my $section = $layer->{sections}{errors} or next;
-    %rules = ( kind => [], retryable => [] ) if $section->{replace};
-    my $add = $self->_json_clone( 'errors', $section->{add} || {} );
-    push @{ $rules{$_} }, @{ $add->{$_} || [] } for qw( kind retryable );
-  }
-  return \%rules;
-}
-
-=method merge_errors
-
-    my $rules = $config->merge_errors( Langertha::Error->default_rules );
-
-The C<errors> section folded over a rule structure of the
-L<Langertha::Error/default_rules> shape: a bare C<errors> starts over,
-C<+errors> appends to each list. Without effect in this release.
 
 =cut
 

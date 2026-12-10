@@ -28,10 +28,16 @@ around engine_capabilities => sub {
   my ( $orig, $self, @rest ) = @_;
   my $caps = $self->$orig(@rest);
   delete $caps->{prompt_cache_key};
-  # image_input (k266, ADR 0019): self-hosted: the served model is launch state the client cannot see, so no claim.
-  delete $caps->{image_input};
   return $caps;
 };
+
+# image_input (k266, ADR 0019): self-hosted: the served model is launch state
+# the client cannot see, so no claim. A layer-3 catch-all, not a layer-2
+# clear: the wire carries images, so a configuration file that knows the
+# served model can claim it (k446, Q46).
+sub model_capability_corrections {
+  return ( qr/\A/ => { image_input => 0 } );
+}
 
 =head1 SYNOPSIS
 

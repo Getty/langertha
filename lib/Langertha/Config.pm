@@ -8,7 +8,6 @@ use Path::Tiny qw( path );
 use YAML::PP;
 use YAML::PP::Parser;
 use Langertha::Config::Engine;
-use Langertha::Error;
 
 =head1 SYNOPSIS
 
@@ -47,7 +46,8 @@ layered below the hand-written one;
 
 C<$XDG_CONFIG_HOME> defaults to C<~/.config>. A relative C<XDG_CONFIG_HOME>
 is ignored (as the XDG specification says), a relative or empty C<HOME>
-leaves no configuration directory at all. An explicit path - the engine's
+leaves no configuration directory at all - except on Windows, where
+C<%APPDATA%\langertha> is used then (Windows sets no C<HOME> by default). An explicit path - the engine's
 C<config_file> constructor argument, else C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_CONFIG>
 - takes the place of the hand-written file; the generated file still lies
 below it. An explicit path must be absolute and must exist.
@@ -64,8 +64,13 @@ finally lies in - is writable by its group or by others, or is owned by
 another user. The file is then opened once, and read only if the open handle
 is still the file that was checked (device and inode). "Another user" means any owner other than the
 effective user and root: a root-owned file is accepted, and a process running
-as root accepts only root-owned files. On a system where the owner cannot be
-checked (Windows) every configuration file is refused. Tags, anchors and
+as root accepts only root-owned files.
+
+B<On Windows (C<MSWin32>) the file's permissions are not checked>: neither
+the owner nor who may write the file or its directories, because Perl's
+C<stat> cannot tell there (the ACL decides). A file another user can write is
+loaded. Everything else on this page still applies there. Cygwin and MSYS
+perls report POSIX owners and modes and are checked like Unix. Tags, anchors and
 aliases, more than one YAML document, bytes that are not UTF-8 and files over
 1 MiB are refused as well; a leading byte-order mark is ignored.
 
@@ -114,9 +119,6 @@ sub clear_cache {
   my ( $self ) = @_;
   $self = $self->instance unless ref $self;
   %{ $self->_cache } = ();
-  # Error classification rules may come from configuration (k389): they are
-  # compiled once per class, so they go with the configuration.
-  Langertha::Error->clear_rule_cache;
   return;
 }
 
@@ -124,9 +126,8 @@ sub clear_cache {
 
     Langertha::Config->clear_cache;
 
-Forgets every loaded file, so the next engine built reads them again, and
-clears L<Langertha::Error/clear_rule_cache>. Engines already built keep the
-configuration they were built with.
+Forgets every loaded file, so the next engine built reads them again.
+Engines already built keep the configuration they were built with.
 
 =cut
 
@@ -142,10 +143,16 @@ sub resolved_config_dir {
   if ( defined $xdg && length $xdg && path($xdg)->is_absolute ) {
     $base = path($xdg);
   }
+  elsif ( defined $ENV{HOME} && length $ENV{HOME} && path( $ENV{HOME} )->is_absolute ) {
+    $base = path( $ENV{HOME} )->child('.config');
+  }
+  # Windows sets no HOME by default; its per-user configuration lives in
+  # %APPDATA% (k446, Q45d).
+  elsif ( $self->_on_windows && defined $ENV{APPDATA} && length $ENV{APPDATA} && path( $ENV{APPDATA} )->is_absolute ) {
+    $base = path( $ENV{APPDATA} );
+  }
   else {
-    my $home = $ENV{HOME};
-    return undef unless defined $home && length $home && path($home)->is_absolute;
-    $base = path($home)->child('.config');
+    return undef;
   }
   return $base->child('langertha')->stringify;
 }
@@ -153,8 +160,9 @@ sub resolved_config_dir {
 =method resolved_config_dir
 
 The C<langertha> configuration directory in effect: L</config_dir>, else
-C<$XDG_CONFIG_HOME/langertha>, else C<$HOME/.config/langertha>; C<undef>
-when none of them is an absolute path.
+C<$XDG_CONFIG_HOME/langertha>, else C<$HOME/.config/langertha>, else on
+Windows C<%APPDATA%\langertha>; C<undef> when none of them is an absolute
+path.
 
 =cut
 
@@ -310,8 +318,6 @@ file that was checked (device and inode).
 
 sub check_file {
   my ( $self, $file, $base ) = @_;
-  croak "Langertha::Config: $file: the owner of a file cannot be checked on $^O, configuration files are refused"
-    if $^O eq 'MSWin32';
   $file = path($file)->absolute;
   # Every directory the lookup walks through, from the configuration
   # directory (or, for an explicit path, the file's own directory) down.
@@ -340,7 +346,8 @@ sub check_file {
     $config->check_file( $path, $config_dir );
 
 Croaks unless C<$path> may be read as a configuration file: a regular file,
-not writable by group or others and owned by the effective user or root.
+not writable by group or others and owned by the effective user or root
+(on Windows: a regular file, nothing else is checked).
 The same rules apply to every directory from C<$config_dir> (without it: the
 file's own directory) down to the file, to the directory holding every
 symbolic link on the way, and to the directory the file finally lies in (see
@@ -368,6 +375,9 @@ sub _check_owner_and_mode {
   my ( $self, $file, $what, $kind, @stat ) = @_;
   @stat = stat "$what" unless @stat;
   croak "Langertha::Config: $file: cannot stat the $kind $what: $!" unless @stat;
+  # Windows: stat reports no owner and a mode made up from the read-only
+  # flag, so there is nothing to check (k446, Q45d).
+  return @stat if $self->_on_windows;
   my ( $mode, $uid ) = @stat[ 2, 4 ];
   croak sprintf( 'Langertha::Config: %s: refused, the %s %s is writable by its group or by others (mode %04o)',
     $file, $kind, $what, $mode & oct(7777) )
@@ -381,6 +391,9 @@ sub _check_owner_and_mode {
 
 sub _effective_uid { $> }
 
+# The one place that asks for the platform; tests override it.
+sub _on_windows { $^O eq 'MSWin32' }
+
 # Called between the check and the open; a test hook, a no-op.
 sub _before_open { return }
 
@@ -391,8 +404,12 @@ sub _read_checked {
   open my $handle, '<:raw', $checked->{target}
     or croak "Langertha::Config: $file: cannot open: $!";
   my @stat = stat $handle;
+  croak "Langertha::Config: $file: cannot stat the open file: $!" unless @stat;
+  # Device and inode guard the checks above against a swapped file; Windows
+  # has no such checks, and its stat of a handle and of a path need not agree
+  # on them.
   croak "Langertha::Config: $file: the file changed between the check and the read"
-    unless @stat && $stat[0] == $checked->{dev} && $stat[1] == $checked->{ino};
+    unless $self->_on_windows || ( $stat[0] == $checked->{dev} && $stat[1] == $checked->{ino} );
   $self->_check_owner_and_mode( $file, $checked->{target}, 'file', @stat );
   my $bytes = '';
   my $read = read $handle, $bytes, MAX_FILE_SIZE + 1;

@@ -206,13 +206,13 @@ around _model_scoped_wire_decisions => sub {
   return %decision;
 };
 
-around engine_capabilities => sub {
-  my ( $orig, $self, @rest ) = @_;
-  my $caps = $self->$orig(@rest);
-  # image_input (k266, ADR 0019): vision is undocumented / unverified on this face, so no claim.
-  delete $caps->{image_input};
-  return $caps;
-};
+# image_input (k266, ADR 0019): vision is undocumented / unverified on this
+# face, so no claim. A layer-3 catch-all, not a layer-2
+# clear: the wire carries images, so a configuration file that knows the
+# model can claim it (k446, Q46).
+sub model_capability_corrections {
+  return ( qr/\A/ => { image_input => 0 } );
+}
 
 __PACKAGE__->meta->make_immutable;
 

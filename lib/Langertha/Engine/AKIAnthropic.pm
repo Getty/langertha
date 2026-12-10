@@ -170,11 +170,18 @@ sub _build_static_models {[
   { id => 'qwen3.6-35b' },
 ]}
 
+# image_input (k266, ADR 0019): vision is undocumented / unverified on this
+# face, so no claim. A layer-3 catch-all, not a layer-2
+# clear: the wire carries images, so a configuration file that knows the
+# model can claim it (k446, Q46).
+sub model_capability_corrections {
+  return ( qr/\A/ => { image_input => 0 } );
+}
+
 around engine_capabilities => sub {
   my ( $orig, $self, @rest ) = @_;
   my $caps = $self->$orig(@rest);
-  # image_input (k266, ADR 0019): vision is undocumented / unverified on this face, so no claim.
-  delete $caps->{image_input};
+  # image_input: no claim, a layer-3 catch-all below (k446, Q46).
   # Tool-result images (karr k359): the shim takes an image inside a tool_result
   # without error but the model does not see it. Live probe 2026-09-30
   # (llm-advisor, aki.io/anthropic/v1/messages): qwen3.6-35b read a plain

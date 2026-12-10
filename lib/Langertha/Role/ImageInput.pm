@@ -39,7 +39,14 @@ and Moonshot, which carry the same rows as their OpenAI faces;
 
 =item * gateways, self-hosted servers, AKIAnthropic and LMStudioAnthropic clear
 it for every model: the model behind them is unknown to the client, or its
-vision is unverified on that face, so the engine makes no static claim.
+vision is unverified on that face, so the engine makes no static claim. It
+is a catch-all C<model_capability_corrections> row, not an engine-wide
+clear, so a C<capabilities> rule of the engine's configuration file
+(L<Langertha::Role::Configured>) can claim it for a model the user knows
+sees images. Because the row is a built-in rule, a B<bare> C<capabilities:>
+in that file removes it with every other built-in rule: on these engines the
+engine then claims C<image_input> for every model. C<+capabilities> keeps
+the row.
 
 =back
 

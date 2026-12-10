@@ -409,7 +409,9 @@ YAML
     my ($name) = $file =~ m{/(\w+)\.pm\z};
     my $class = "Langertha::Engine::$name";
     eval "require $class; 1" or die $@;
-    for my $section ( [ capabilities => 'model_capability_corrections' ], [ response_sizes => 'model_response_size_defaults' ] ) {
+    # (The response_sizes rule list is gone, Q49: the built-in per-model sizes
+    # are overridden through defaults.response_size, not removed.)
+    for my $section ( [ capabilities => 'model_capability_corrections' ] ) {
       my ( $key, $table ) = @$section;
       next unless $class->can($table);
       my @pairs = $class->$table;

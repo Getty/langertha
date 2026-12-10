@@ -54,21 +54,28 @@ Revision history for Langertha
       engine class. It is never read from the current directory, refused
       when group- or world-writable or owned by someone else, and may
       hold no secrets. It is strict: "langertha_engine: 1", unknown keys
-      are rejected. A bare key replaces, "+key" adds, "-key" removes.
+      are rejected. For the list sections a bare key replaces, "+key"
+      adds, "-key" removes.
 
     - In effect so far: "defaults" (model, embedding_model,
       transcription_model, image_model, response_size), "static_models",
-      "capabilities", "response_sizes" and "reasoning_profiles". The other
-      sections (errors, models, learned, engine) are validated but do
-      nothing yet.
+      "capabilities" and "reasoning_profiles". The sections models,
+      learned and engine are validated but do nothing yet. There is no
+      "errors" section (classification is code, see Langertha::Error
+      above); a file that has one is refused.
+
+    - "defaults" (and "engine") change only the keys they name, across a
+      generated file, a hand file and code; "-defaults: [key]" removes
+      one key.
 
     - "capabilities" rules in an engine file correct what a model can
-      do, "response_sizes" rules set a per-model answer size. They are
-      checked after the built-in tables, so they win. A bare
+      do. They are checked after the built-in tables, so they win. A bare
       "capabilities:" replaces every built-in per-model rule of that
       engine; to change one model use "+capabilities". A rule that
       claims something the engine's wire cannot carry is ignored with a
-      warning; so is a "-" entry that removes nothing.
+      warning; so is a "-" entry that removes nothing. vLLM, SGLang,
+      HuggingFace, Replicate, NousResearch and AKIAnthropic accept a
+      rule that claims image_input for a model.
 
     - "reasoning_profiles" rules in an engine file give a model a
       reasoning profile on that engine: "like:" a known model id and/or
@@ -85,9 +92,16 @@ Revision history for Langertha
       Langertha::Reasoning::Profile->registry returns the built-in rows.
       Profile->for_model is unchanged and does not see engine files.
 
-    - Answer size order: constructor, a file's per-model rule, the
-      file's "defaults.response_size", the built-in per-model size, the
-      engine default. Sizes are whole numbers from 1 to 2147483647.
+    - "defaults.response_size" is a number or a map of model id,
+      "/pattern/" or "default". Order: constructor, exact model id,
+      longest matching pattern (equal length: the lexically smaller key,
+      with a warning), "default", the built-in per-model size, the engine
+      default. Sizes are whole numbers from 1 to 2147483647.
+
+    - On Windows an engine file loads without the owner and permission
+      checks, and %APPDATA%\langertha is used when neither
+      XDG_CONFIG_HOME nor HOME is set. Not yet run on a real Windows
+      machine.
 
     - Groq: image_input now follows a default model set through the
       configuration or LANGERTHA_ENGINE_GROQ_MODEL (it was always off

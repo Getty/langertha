@@ -58,7 +58,10 @@ defaults:
   embedding_model: my-embedder
   transcription_model: my-whisper
   image_model: my-painter
-  response_size: 4096
+  response_size:
+    my-model: 8192
+    /^my-/: 2048
+    default: 4096
 +static_models:
   - id: my-model
   - my-other-model
@@ -70,15 +73,8 @@ models:
   - match: /^my-model/i
     image_input: true
     tool_choice_named: false
-+response_sizes:
-  - { match: my-model, size: 8192 }
 +reasoning_profiles:
   - { match: my-model, like: gpt-5.6-terra, levels: [low, high], can_disable: false }
-+errors:
-  kind:
-    - { match: { code: my_quota_code }, kind: quota }
-  retryable:
-    - { match: { status: 599 }, retryable: 1 }
 learned:
   my-model: { image_input: true }
 YAML
@@ -91,14 +87,16 @@ YAML
     { dialect => 'openai-chat', base_url => 'https://llm.example.com/v1', auth => 'api_key' }, 'engine stored' );
   is_deeply( $config->defaults, {
     model => 'my-model', embedding_model => 'my-embedder', transcription_model => 'my-whisper',
-    image_model => 'my-painter', response_size => 4096,
+    image_model => 'my-painter', response_size => { 'my-model' => 8192, '/^my-/' => 2048, default => 4096 },
   }, 'defaults stored' );
+  is( $config->response_size_for('my-model'), 8192, 'response_size: exact id' );
+  is( $config->response_size_for('my-other'), 2048, '  pattern' );
+  is( $config->response_size_for('x'), 4096, '  default' );
   is_deeply( $config->merge_list( static_models => [ { id => 'builtin' } ] ),
     [ { id => 'builtin' }, { id => 'my-model' }, { id => 'my-other-model' } ],
     '+static_models adds, a plain string is an id' );
   is( $config->merge_map( models => {} )->{'my-model'}{price}{output_per_million}, 2.5, 'models stored' );
   is( scalar @{ $config->merge_list( capabilities => [] ) }, 1, 'capabilities stored' );
-  is( $config->merge_errors( { kind => [], retryable => [] } )->{kind}[0]{kind}, 'quota', 'errors stored' );
   ok( $config->merge_map( learned => {} )->{'my-model'}{image_input}, 'learned stored' );
 }
 
@@ -123,13 +121,15 @@ rejects( v1( { models => { m => { price => { input => 1 } } } } ), qr/models\.m\
   'unknown key in a price' );
 rejects( v1( { capabilities => [ { match => 'm', vision => 1 } ] } ), qr/capabilities\[0\]: unknown key 'vision'/,
   'unknown capability name' );
-rejects( v1( { response_sizes => [ { match => 'm', tokens => 1 } ] } ), qr/response_sizes\[0\]: unknown key 'tokens'/,
-  'unknown key in a response-size rule' );
 rejects( v1( { reasoning_profiles => [ { match => 'm', effort => 'high' } ] } ),
   qr/reasoning_profiles\[0\]: unknown key 'effort'/, 'unknown key in a profile' );
-rejects( v1( { errors => { kinds => [] } } ), qr/errors: unknown key 'kinds'/, 'unknown key in errors' );
-rejects( v1( { errors => { kind => [ { match => { bogus => 1 }, kind => 'quota' } ] } } ),
-  qr/errors: kind rule 1 has an unknown match key 'bogus'/, 'unknown key inside an error rule' );
+# Error classification is code (maintainer answer Q48): the section is refused
+# in every form, pointing to the place that configures it.
+for my $key (qw( errors +errors -errors )) {
+  rejects( v1( { $key => $key eq '-errors' ? ['x'] : { kind => [] } } ),
+    qr/'\Q$key\E': error classification is not configurable in an engine file; .*classification_rules.*Langertha::Error/s,
+    "the $key section" );
+}
 rejects( v1( { learned => { m => { tools_native => 1 } } } ), qr/learned\.m: unknown key 'tools_native'/,
   'unknown learned capability' );
 
@@ -167,8 +167,6 @@ rejects( v1( { verification => 'trust-me' } ), qr/verification: must be live, do
   'verification value' );
 rejects( v1( { extends => 'Not A Class' } ), qr/extends: must be an engine class name/, 'extends value' );
 rejects( v1( { engine => { dialect => 'Open AI' } } ), qr/engine\.dialect must match/, 'dialect token' );
-rejects( v1( { errors => { kind => [ { match => { code => 'x' }, kind => 'quota', retryable => 0 } ] } } ),
-  qr/carries both kind and retryable/, 'error rule with kind and retryable' );
 
 # ----------------------------------------------------------------------
 # Merge operators
@@ -224,10 +222,26 @@ my @builtin_models = map { { id => $_ } } qw( a b c );
   is_deeply( $config->defaults, { model => 'hand', embedding_model => 'gen-embed' }, 'defaults: +key over the generated layer' );
   is_deeply( $config->merge_list( static_models => \@builtin_models ), [ map { { id => $_ } } qw( g2 h1 ) ],
     'hand +/- applies to the generated replacement' );
+  # Q45a: for defaults and engine a bare key and +key are the same: key by key.
   my $bare = config( $generated, layer( { defaults => { model => 'hand' } } ) );
-  is_deeply( $bare->defaults, { model => 'hand' }, 'defaults: a bare key replaces the generated layer' );
+  is_deeply( $bare->defaults, { model => 'hand', embedding_model => 'gen-embed' },
+    'defaults: a bare key changes only the keys it names' );
+  my $engine_bare = config( layer( { engine => { dialect => 'openai-chat', auth => 'api_key' } } ),
+    layer( { engine => { auth => 'none' } } ) );
+  is_deeply( $engine_bare->engine_settings, { dialect => 'openai-chat', auth => 'none' }, 'engine: the same, key by key' );
+  my $bare_minus = config( $generated, layer( { '-defaults' => ['embedding_model'], defaults => { model => 'hand' } } ) );
+  is_deeply( $bare_minus->defaults, { model => 'hand' }, 'defaults: a bare key and -key stand together, removal first' );
+  rejects( v1( { defaults => { model => 'a' }, '+defaults' => { model => 'b' } } ),
+    qr/defaults: a bare 'defaults' and '\+defaults' mean the same; write one of them/, 'bare and + of defaults' );
   my $minus = config( $generated, layer( { '-defaults' => ['embedding_model'] } ) );
   is_deeply( $minus->defaults, { model => 'gen' }, 'defaults: -key drops a key (it falls through to the engine)' );
+  # response_size merges key by key; a plain number is the default key.
+  my $sizes = config( layer( { defaults => { response_size => { a => 1, b => 2, default => 3 } } } ),
+    layer( { '+defaults' => { response_size => { b => 20 } } } ) );
+  is_deeply( $sizes->defaults->{response_size}, { a => 1, b => 20, default => 3 }, 'response_size: the hand map overrides key by key' );
+  my $number = config( layer( { defaults => { response_size => { a => 1, default => 3 } } } ),
+    layer( { '+defaults' => { response_size => 30 } } ) );
+  is_deeply( $number->defaults->{response_size}, { a => 1, default => 30 }, 'response_size: a plain number sets default only' );
   rejects( v1( { '-defaults' => ['url'] } ), qr/-defaults: unknown key 'url'/, '-defaults names an unknown key' );
 }
 
@@ -248,7 +262,6 @@ rejects( v1( { static_models => ['a'], '+static_models' => ['b'] } ),
   qr/a bare 'static_models' replaces the layer below and cannot stand with/, 'bare and + of one key' );
 rejects( v1( { models => {}, '-models' => ['a'] } ), qr/a bare 'models' replaces/, 'bare and - of one key' );
 rejects( v1( { '+extends' => 'OpenAI' } ), qr/extends is a single value and takes no \+ or - operator/, '+ on a scalar' );
-rejects( v1( { '-errors' => ['x'] } ), qr/error rules have no name/, '-errors' );
 rejects( v1( { '- models' => ['a'] } ), qr/write '-models' without the space/, 'quoted "- models" key' );
 rejects( [ { '-models' => ['a'] } ], qr/'- models:' is a list item; to remove entries write the key '-models:'/,
   'the document is a list (the "- models" typo)' );

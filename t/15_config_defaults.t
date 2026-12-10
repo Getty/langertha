@@ -80,12 +80,22 @@ configure( engines => openai => "-defaults: [model, embedding_model]\n" );
   is( $engine->embedding_model, 'text-embedding-3-large', '  (embedding_model too)' );
   is( $engine->transcription_model, 'gen-transcribe', '  a key it does not name stays from the generated layer' );
 }
+# Q45a: a bare defaults changes only the keys it names; the others stay as
+# the layer below has them (the generated file, then the code).
 configure( engines => openai => "defaults:\n  image_model: only-this\n" );
 {
   my $engine = Langertha::Engine::OpenAI->new;
-  is( $engine->model, 'gpt-5.6-terra', 'a bare defaults replaces the generated layer: model falls through to the code' );
-  is( $engine->embedding_model, 'text-embedding-3-large', '  so does embedding_model' );
+  is( $engine->model, 'gen-model', 'a bare defaults keeps the generated keys it does not name' );
+  is( $engine->embedding_model, 'gen-embed', '  embedding_model too' );
+  is( $engine->get_response_size, 111, '  and response_size' );
   is( $engine->image_model, 'only-this', '  the key it sets applies' );
+}
+configure( engines => openai => "-defaults: [model]\ndefaults:\n  image_model: only-this\n" );
+{
+  my $engine = Langertha::Engine::OpenAI->new;
+  is( $engine->model, 'gpt-5.6-terra', '-defaults and a bare defaults in one file: the removed key falls through to the code' );
+  is( $engine->image_model, 'only-this', '  the set key applies' );
+  is( $engine->embedding_model, 'gen-embed', '  the others stay from the generated file' );
 }
 unlink "$dir/engines/openai.yaml", "$dir/generated/openai.yaml";
 Langertha::Config->clear_cache;

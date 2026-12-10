@@ -51,40 +51,44 @@ What takes effect in this release: C<defaults.model> (and
 C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_MODEL>), C<defaults.embedding_model>,
 C<defaults.transcription_model>, C<defaults.image_model>,
 C<defaults.response_size>, C<static_models> (on engines with
-L<Langertha::Role::StaticModels>), C<capabilities>, C<response_sizes>,
+L<Langertha::Role::StaticModels>), C<capabilities>,
 C<reasoning_profiles>, C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_URL> and
 C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_API_KEY>. Every other section of the file
 is validated and has no effect yet.
 
-=head2 Capability and response-size rules
+=head2 Capability rules
 
 The C<capabilities> rules follow the engine's own per-model table
-(L<Langertha::Role::Capabilities/model_capability_corrections>) and the
-C<response_sizes> rules its per-model sizes
-(L<Langertha::Role::ResponseSize/model_response_size_defaults>); the later
+(L<Langertha::Role::Capabilities/model_capability_corrections>); the later
 matching rule wins, so a rule of the hand file beats one of the generated
 file, which beats the engine's own.
 
-To add or correct the rule for one model, use C<+capabilities> /
-C<+response_sizes>. A B<bare> C<capabilities:> replaces B<every> built-in
+To add or correct the rule for one model, use C<+capabilities>. A B<bare>
+C<capabilities:> replaces B<every> built-in
 per-model capability rule of that engine, not only the ones for the models
 it names - including the rules that switch features per model generation
 (Gemini's C<thinking_budget>, C<reasoning_effort> and C<cached_content> per
 generation, Anthropic's forced-tool and C<temperature> rules, every
 C<image_input> allowlist). Every model then gets the flags of the composed
-roles plus what the file's own rules say. A bare C<response_sizes:> likewise
-drops every built-in per-model size. No warning is given for the bare form.
+roles plus what the file's own rules say. No warning is given for the bare
+form. That includes the no-claim rows of the self-hosted engines and
+gateways (vLLM, VLLMHook, SGLang, HuggingFace, Replicate, NousResearch,
+AKIAnthropic, and the probing ones such as Ollama, LlamaCpp, LM Studio and
+OpenRouter): their C<image_input> is a catch-all built-in row, so after a
+bare C<capabilities:> they claim C<image_input> for B<every> model (see
+L<Langertha::Role::ImageInput>). To claim it for the models you know, write
+C<+capabilities>.
 
-C<-capabilities> / C<-response_sizes> drop the rules named by their C<match>
+C<-capabilities> drops the rules named by their C<match>
 string: an engine's exact-id rule by the id, a C<qr//> rule as C</pattern/>
 followed by its flags (C</pattern/i>), see
 L<Langertha::Config::Engine/match_string>. An entry that names no rule of
 the layers below removes nothing and warns once, listing the names it could
 have used.
 
-Rules for a table the engine does not have (C<response_sizes> on an engine
-without L<Langertha::Role::ResponseSize>, such as Whisper) are ignored with
-one warning when the engine is built.
+Settings for a table the engine does not have (C<defaults.response_size> on
+an engine without L<Langertha::Role::ResponseSize>, such as Whisper) are
+ignored with one warning when the engine is built.
 
 A capability rule can clear any flag and claim any flag the model may have,
 but not one the engine's wire cannot carry: a flag no composed role provides
@@ -95,9 +99,34 @@ the rule. A fact learned from the provider's model metadata
 (L<Langertha::Role::Capabilities/probe_model_capabilities_f>) still wins over
 a rule for the model it describes.
 
-A C<response_sizes> rule that matches the model wins over the file's
-C<defaults.response_size>, which in turn wins over the engine's own per-model
-sizes; an explicit C<response_size> wins over both.
+=head2 Response sizes
+
+    defaults:
+      response_size:
+        kimi-k3: 50000
+        /^kimi-/: 20000
+        default: 10000
+
+C<defaults.response_size> is a number (the size for every model) or a map.
+A key is an exact model id, a C</pattern/> or C</pattern/i> (the rules of
+L<Langertha::Config::Engine/match>), or the word C<default>; a model that is
+really called C<default> is written C</^default$/>. For the engine's model
+the exact id wins, else the matching pattern with the longest pattern text
+(between the slashes; slashes and flags do not count), else C<default>.
+Two matching patterns of the same length: the lexically smaller key is used,
+with one warning naming both and their files - never an error at request
+time. Without an answer from the files the engine's own per-model size
+applies (L<Langertha::Role::ResponseSize/model_response_size_defaults>),
+then its default. An explicit C<response_size> wins over everything, a
+per-request C<max_tokens> too.
+
+The hand file's map overrides the generated file's map key by key and keeps
+its other keys; a plain number in a file sets its C<default> only. That holds
+for a bare C<defaults:> as for C<+defaults:>: C<defaults> always merges key by
+key, so a hand file that names only C<model> keeps the generated sizes
+(L<Langertha::Config::Engine/Merge operators>). C<-defaults: [response_size]>
+drops the whole map of the files below; to replace it, write that removal
+and the new C<defaults: { response_size: ... }> in the same file.
 
 =head2 Reasoning profiles
 
@@ -213,14 +242,19 @@ after BUILD => sub {
   # Role::ReasoningEffort's serializer, or the native Ollama engine's own.
   my %has_table = (
     capabilities       => $self->does('Langertha::Role::Capabilities'),
-    response_sizes     => $self->does('Langertha::Role::ResponseSize'),
     reasoning_profiles => $self->can('reasoning_kwargs_for') || $self->can('_ollama_reasoning_kwargs'),
   );
-  for my $section (qw( capabilities response_sizes reasoning_profiles )) {
+  for my $section (qw( capabilities reasoning_profiles )) {
     next if $has_table{$section};
     for my $source ( $config->rule_sources($section) ) {
       $config->carp_once( join( "\0", $source, $section ),
         "Langertha::Config: $source: " . ref($self) . " has no $section table; its $section rules are ignored" );
+    }
+  }
+  unless ( $self->does('Langertha::Role::ResponseSize') ) {
+    for my $source ( $config->response_size_sources ) {
+      $config->carp_once( join( "\0", $source, 'response_size' ),
+        "Langertha::Config: $source: " . ref($self) . ' has no response size; its defaults.response_size is ignored' );
     }
   }
   return;
@@ -268,7 +302,8 @@ sub config_default {
     my $model = $engine->config_default('model');
 
 The configured default for C<$key> (C<model>, C<embedding_model>,
-C<transcription_model>, C<image_model>, C<response_size>): for C<model>
+C<transcription_model>, C<image_model>; C<response_size> is the map of
+L</configured_response_size>, read that instead): for C<model>
 C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_MODEL> first, then the files. C<undef> when
 nothing is configured, and the engine's own default applies. A constructor
 argument is never looked up here: it always wins.
@@ -285,11 +320,26 @@ sub configured_rules {
     my $rules = $engine->configured_rules( capabilities => \@builtin );
 
 The engine's own rules (C<\@builtin>, see
-L<Langertha::Config::Engine/fold_rules>) with the C<capabilities> or
-C<response_sizes> rules of its configuration files folded in, later wins:
-built-in, generated file, hand file. The one place the consuming seams
-(L<Langertha::Role::Capabilities/engine_capabilities>,
-L<Langertha::Role::ResponseSize/get_response_size>) read the files' rules.
+L<Langertha::Config::Engine/fold_rules>) with the C<capabilities> rules of
+its configuration files folded in, later wins: built-in, generated file,
+hand file. The one place the consuming seam
+(L<Langertha::Role::Capabilities/engine_capabilities>) reads the files'
+rules.
+
+=cut
+
+sub configured_response_size {
+  my ( $self, $model ) = @_;
+  return $self->engine_config->response_size_for($model);
+}
+
+=method configured_response_size
+
+    my $size = $engine->configured_response_size('kimi-k3');
+
+The size C<defaults.response_size> of the configuration files gives
+C<$model> (see L</Response sizes>), C<undef> when they give none. Read by
+L<Langertha::Role::ResponseSize/get_response_size>.
 
 =cut
 

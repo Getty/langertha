@@ -258,13 +258,7 @@ SKIP: {
   refused( $file, qr/owned by another user/, 'under root a file of another user is refused' );
 }
 
-{
-  no warnings 'redefine';
-  local $^O = 'MSWin32';
-  my $ok = eval { $config->check_file($hand); 1 };
-  ok( !$ok, 'where the owner cannot be checked (Windows) files are refused' );
-  like( $@, qr/the owner of a file cannot be checked on MSWin32/, '  message' );
-}
+# Windows loads files without the owner and mode checks: t/97_config_windows.t (Q45d).
 
 {
   my $big = write_config( "$home/big/openai.yaml", "langertha_engine: 1\n" . ( '#' x ( 1024 * 1024 ) ) . "\n" );
@@ -272,7 +266,7 @@ SKIP: {
 }
 
 # ----------------------------------------------------------------------
-# The cache: per class and path, clear_cache reloads and clears the error rules
+# The cache: per class and path, clear_cache reloads
 # ----------------------------------------------------------------------
 {
   $config->clear_cache;
@@ -281,6 +275,8 @@ SKIP: {
   ok( $first->engine_config == $second->engine_config, 'one engine class, one cached configuration' );
   write_config( $hand, "langertha_engine: 1\n+defaults:\n  model: edited-model\n" );
   is( Langertha::Engine::OpenAI->new->model, 'hand-model', 'an edited file is not seen before clear_cache' );
+  # Error classification is no longer configurable (Q48): clear_cache leaves
+  # Langertha::Error's compiled rules alone.
   my $cleared = 0;
   {
     no warnings 'redefine';
@@ -288,7 +284,7 @@ SKIP: {
     local *Langertha::Error::clear_rule_cache = sub { $cleared++; $orig->(@_) };
     Langertha::Config->clear_cache;
   }
-  is( $cleared, 1, 'clear_cache clears the Langertha::Error rule cache' );
+  is( $cleared, 0, 'clear_cache does not touch the Langertha::Error rule cache' );
   is( Langertha::Engine::OpenAI->new->model, 'edited-model', '  and the next engine reads the file again' );
   is( $first->model, 'hand-model', '  an engine built before keeps its configuration' );
 }
