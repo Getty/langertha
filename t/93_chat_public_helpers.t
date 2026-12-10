@@ -39,6 +39,7 @@ my %defined_in = (
   langertha_carp            => 'Langertha::Role::Warnings',
   gate_tool_choice          => 'Langertha::Role::ChatControls',
   parallel_tool_calls_kwarg => 'Langertha::Role::ChatControls',
+  normalize_content_blocks  => 'Langertha::Role::ContentBlocks',
 );
 
 for my $old ( sort keys %renamed ) {
@@ -53,7 +54,7 @@ for my $old ( sort keys %renamed ) {
     "$new is documented with =method in $home" );
 }
 
-for my $role (qw( Langertha::Role::Warnings Langertha::Role::ChatControls )) {
+for my $role (qw( Langertha::Role::Warnings Langertha::Role::ChatControls Langertha::Role::ContentBlocks )) {
   ok( Langertha::Role::Chat->meta->does_role($role), "Role::Chat composes $role" );
 }
 

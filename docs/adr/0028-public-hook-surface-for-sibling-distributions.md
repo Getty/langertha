@@ -371,6 +371,12 @@ small warnings/controls role (for `langertha_carp`, `gate_tool_choice`,
 `aggregate_response` and the `aggregate_*` readers) that also serves langertha-skeid (k440). The
 public names are the promise; their home may move. (My inference, not on the card: a move that
 keeps every name callable on a chat engine changes no contract recorded here.)
+*Decided by k447 step 2, ADR 0044: `langertha_carp` lives in `Role::Warnings`,
+`gate_tool_choice` and `parallel_tool_calls_kwarg` in `Role::ChatControls`,
+`normalize_content_blocks` in `Role::ContentBlocks`, all three composed by `Role::Chat`; the
+other five stay on `Role::Chat`, `aggregate_response` included. The stream reducers moved into
+the plain module `Langertha::Stream::Aggregate`, which the `aggregate_*` methods delegate to.
+Every name is still callable on every chat engine.*
 
 **Older ADRs.** ADRs 0001, 0002, 0010, 0019, 0020, 0024, 0025, 0033 and 0035 name these methods
 with their leading underscore (`_gate_tool_choice`, `_langertha_carp`, `_can_stream`, …). They

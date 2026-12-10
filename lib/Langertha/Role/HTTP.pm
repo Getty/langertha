@@ -76,7 +76,7 @@ are not pinned. B<Not pinned either>: image URLs fetched for inlining
 their host again, even when it is the pinned host; only on the synchronous
 fallback, where the fetch runs through a copy of the engine's agent, is a
 same-host image pinned. Vet image URLs with
-L<Langertha::Role::Chat/inline_image_url_filter> if that matters.
+L<Langertha::Role::ContentBlocks/inline_image_url_filter> if that matters.
 
 Redirects: a redirect from the pinned host to another host is B<not
 followed> on any backend; the 3xx is returned with a C<Client-Warning>

@@ -592,13 +592,13 @@ is fetched. A refused URL, or a filter that dies, croaks:
 
 L</deny_private_hosts> builds a ready-made filter.
 L<Langertha::Role::Chat> passes the engine's
-L<Langertha::Role::Chat/inline_image_max_bytes> and
-L<Langertha::Role::Chat/inline_image_url_filter> as these two options.
+L<Langertha::Role::ContentBlocks/inline_image_max_bytes> and
+L<Langertha::Role::ContentBlocks/inline_image_url_filter> as these two options.
 
 The fetch is a blocking L<LWP::UserAgent> GET that gives up after
 C<timeout> seconds of inactivity, C<30> by default. When
 L<Langertha::Role::Chat> builds a request it passes the engine's
-L<Langertha::Role::Chat/inline_image_fetch_timeout>. C<< timeout => 0 >> leaves
+L<Langertha::Role::ContentBlocks/inline_image_fetch_timeout>. C<< timeout => 0 >> leaves
 LWP's own default (180 seconds) in place, because LWP cannot run without a
 timeout.
 
@@ -664,7 +664,7 @@ sub deny_private_hosts {
     );
 
 Returns a URL filter for L</ensure_base64>'s C<url_filter> (and the engine's
-L<Langertha::Role::Chat/inline_image_url_filter>) that refuses hosts on
+L<Langertha::Role::ContentBlocks/inline_image_url_filter>) that refuses hosts on
 internal networks. It resolves the URL's host and refuses it when any address
 it resolves to is one of:
 

@@ -42,6 +42,7 @@ my %NOT_A_CAPABILITY = (
   'Langertha::Role::TracePlugin'         => 'internals shared by the tracing plugins (Plugin::Langfuse, Plugin::OTel), composed by plugins, never by an engine',
   'Langertha::Role::Warnings'            => 'langertha_carp, warning infrastructure composed by Role::Chat and Role::ChatControls -- not a provider feature (k447)',
   'Langertha::Role::ChatControls'        => 'per-request controls and the tool_choice / parallel_tool_calls gates, composed by Role::Chat -- request plumbing; the gates read the capabilities, they are none (k447)',
+  'Langertha::Role::ContentBlocks'       => 'content parts in the engine content_format plus the inline_image_* fetch settings, composed by Role::Chat -- serialization infrastructure; image_input is Role::ImageInput (k447)',
 );
 
 # Read the registry out of the module source: %ROLE_TO_CAPS is lexical by

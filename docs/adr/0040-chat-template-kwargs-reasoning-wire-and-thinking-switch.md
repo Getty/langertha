@@ -67,7 +67,8 @@ Sources read for the wire truth: llama.cpp `tools/server/README.md`,
 4. **`thinking_enabled` — a tri-state switch on the same concern as `reasoning_effort`.**
    An engine attribute on `Role::ReasoningEffort`, an attribute on `Langertha::Reasoning`, and
    a canonical `chat_f` / streaming control (`%CANONICAL_CONTROLS` in `Role::Chat`). Unset,
-   `0` or `1`.
+   `0` or `1`. *Since k447 `%CANONICAL_CONTROLS` is in `Role::ChatControls`, which
+   `Role::Chat` composes (ADR 0044).*
    - **Layering — one concern, not per key.** A defined per-request value of either
      `reasoning_effort` or `thinking_enabled` replaces **both** engine values
      (`Role::ReasoningEffort::_reasoning_controls_for`). Engine `reasoning_effort => 'high'`

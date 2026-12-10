@@ -24,6 +24,10 @@ Revision history for Langertha
       (aggregate_tool_calls, aggregate_thinking, aggregate_usage,
       parse_stream_chunk) delegate to it; their results are unchanged.
 
+    - New role Langertha::Role::ContentBlocks (normalize_content_blocks,
+      the inline_image_* attributes), composed by Role::Chat; engines keep
+      the same methods and constructor arguments.
+
     - New Langertha::Manual: pages that explain how the parts fit
       together, with examples that run. Langertha::Manual::Engines (using
       an engine and building your own), ::Capabilities, ::Tools,

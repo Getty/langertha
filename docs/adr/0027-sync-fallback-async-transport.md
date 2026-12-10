@@ -165,7 +165,8 @@ Revises the last sentence of the k274 update: Net::Async::HTTP sets no timeout b
 image host that accepts and never answers stalled the `_f` call forever. Each prefetch now races
 `inline_image_fetch_timeout` (a `Role::Chat` attribute, default 30 s, like the sync fetch; `0`
 disables it) with `Future->wait_any` against `delay_future` on the backend's loop (`async_loop`).
-On timeout the call fails with the engine-named inline-image error (`… timed out after Ns`), no
+*(Since k447 the attribute is declared in `Role::ContentBlocks`, which `Role::Chat` composes; it
+is still a constructor argument of every chat engine, ADR 0044.)* On timeout the call fails with the engine-named inline-image error (`… timed out after Ns`), no
 chat request is sent, and the losing fetch is cancelled (Net::Async::HTTP closes its connection);
 a fetch that wins cancels its timer. With no loop (the `SyncHTTP` shim, an injected client without
 `loop`) the race is skipped and the client's own timeout applies — for the shim, the engine

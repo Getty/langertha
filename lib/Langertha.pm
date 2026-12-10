@@ -524,7 +524,9 @@ filtering for reasoning models, composed by L<Langertha::Role::Chat>
 
 =item * L<Langertha::Role::ChatControls> - Per-request chat controls and the C<tool_choice> / C<parallel_tool_calls> gates of the request builders, composed by L<Langertha::Role::Chat>
 
-=item * L<Langertha::Role::Warnings> - C<langertha_carp>: warnings that name the caller's line, optionally once per engine, composed by L<Langertha::Role::ChatControls> and through it by L<Langertha::Role::Chat>
+=item * L<Langertha::Role::ContentBlocks> - A message's content parts (strings, blocks, L<Langertha::Content> objects) in the engine's C<content_format>, and the C<inline_image_*> fetch settings, composed by L<Langertha::Role::Chat>
+
+=item * L<Langertha::Role::Warnings> - C<langertha_carp>: warnings that name the caller's line, optionally once per engine, composed by L<Langertha::Role::Chat> and L<Langertha::Role::ChatControls>
 
 =item * L<Langertha::Role::HTTP> - HTTP request/response handling
 

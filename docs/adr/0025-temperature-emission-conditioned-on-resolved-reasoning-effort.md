@@ -210,6 +210,8 @@ k250 "engine response_format replaced" warning):
   the instance (`init_arg => undef`), never a global, so a new engine warns again. A per-request
   value still warns every time; `tool_choice` has no engine attribute, so its drops always warn.
   The temperature key includes `chat_model`, as the message does.
+  *Since k447 the helper is the public `langertha_carp` (ADR 0028) and lives with
+  `_warned_drops` in `Role::Warnings`, which `Role::Chat` composes (ADR 0044).*
 
 Verified offline: `t/76_drop_warning_location.t` (location on OpenAI temperature, Ollama native
 `tool_choice`, Gemini `parallel_tool_use`; once-vs-every-time counts),
