@@ -1,0 +1,19 @@
+---
+class: standard
+created: 2026-12-09T21:17:54Z
+id: 448
+priority: medium
+status: backlog
+tags:
+- llm
+- risk
+- anthropic
+- reasoning
+title: 'Claude 5.x: effort none / thinking off is silently ignored; map to disabled/between_tools
+  or carp'
+updated: 2026-12-10T03:34:10Z
+---
+
+Split from k393 (llm-advisor, Anthropic docs read 2026-12-09). Across the 5.x generation sending no thinking field means adaptive thinking, so reasoning_effort none / thinking_enabled => 0 leaves thinking ON without a carp. Opus 5.5: thinking disabled returns 400 at every effort level; a plain can_disable => 0 would make it Fable-class and silently drop thinking_display (regression), so it needs care. Sonnet 5.5: wants between_tools (accepted at low/medium/high, 400 at xhigh/max, rejects display) - needs a new DisableForm value, an effort guard and dropping display. Haiku 5.5: all five effort levels; thinking disabled only up to high.
+
+From langertha-raider k209 (2026-12-10), not tested live: (1) on engines where the capability is class-level (OpenAI, Groq, Cerebras, Mistral, OpenRouter) core sends reasoning_effort to non-reasoning models too, e.g. gpt-4o-mini — the provider is expected to reject it. (2) On Gemini 2.5 a set effort croaks when the request is built instead of being dropped. (3) Native Ollama reports supports('reasoning_effort') false although core maps effort to think. Raider now strips the effort itself when supports() is false.
