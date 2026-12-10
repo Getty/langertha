@@ -1,0 +1,14 @@
+---
+class: standard
+created: 2026-12-10T00:50:24Z
+id: 455
+priority: medium
+status: backlog
+tags:
+- transport
+- sync
+title: 'Sync backend: LWP does not notice a body shorter than Content-Length'
+updated: 2026-12-10T00:50:24Z
+---
+
+Found in k454 (2026-12-10), pre-existing. LWP (6.83) leaves no marker when the connection drops before Content-Length bytes arrived: the response is a 200 with only Client-Date, Client-Peer and Client-Response-Num. On the sync backend a truncated JSON body then fails as "not valid JSON", and a truncated stream resolves as if it had succeeded. Net::Async::HTTP reports the drop. Idea from the review: in Request::SyncHTTP compare Content-Length with the received body length when there is no Content-Encoding, and fail as a transport error (Langertha::Error, kind transport). A test in t/44_error_transport.t records the current behavior.
