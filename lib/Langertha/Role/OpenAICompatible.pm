@@ -449,7 +449,7 @@ sub _temperature_kwargs {
 # for both request builders (the streaming one too, karr k235). The wire is
 # always OpenAI-shaped here (see chat_response), so pin to 'openai' rather than
 # $self->tool_wire_format (hermes engines / Perplexity). A kind the engine does
-# not support('tool_choice_*') is not sent (Role::Chat::gate_tool_choice,
+# not support('tool_choice_*') is not sent (Role::ChatControls::gate_tool_choice,
 # karr k239): Ollama's /v1 has no tool_choice field and ignores one.
 sub _openai_tool_choice_kwarg {
   my ( $self, $extra ) = @_;
@@ -460,7 +460,7 @@ sub _openai_tool_choice_kwarg {
 
 # parallel_tool_use -> OpenAI's parallel_tool_calls, gated on
 # supports('parallel_tool_use') (karr k241); see
-# Role::Chat::parallel_tool_calls_kwarg.
+# Role::ChatControls::parallel_tool_calls_kwarg.
 sub _openai_parallel_tool_calls_kwarg {
   my ( $self, $extra, $controls ) = @_;
   return $self->parallel_tool_calls_kwarg( $extra, $controls );

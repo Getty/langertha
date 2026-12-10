@@ -10,6 +10,12 @@ Revision history for Langertha
       underscore-prefixed helpers (_langertha_carp, ..., _stream_response
       became aggregate_response); the underscore names are gone.
 
+    - New roles Langertha::Role::Warnings (langertha_carp) and
+      Langertha::Role::ChatControls (per-request controls,
+      gate_tool_choice, parallel_tool_calls_kwarg). Role::Chat composes
+      both, so engines keep the same methods; an engine author who wants
+      langertha_carp without Role::Chat composes Role::Warnings.
+
     - New Langertha::Manual: pages that explain how the parts fit
       together, with examples that run. Langertha::Manual::Engines (using
       an engine and building your own), ::Capabilities, ::Tools,

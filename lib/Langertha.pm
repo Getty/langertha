@@ -522,6 +522,10 @@ calls and C<aggregate_tool_calls(\@chunks)> for streaming
 =item * L<Langertha::Role::ThinkTag> - Configurable C<E<lt>thinkE<gt>> tag
 filtering for reasoning models, composed by L<Langertha::Role::Chat>
 
+=item * L<Langertha::Role::ChatControls> - Per-request chat controls and the C<tool_choice> / C<parallel_tool_calls> gates of the request builders, composed by L<Langertha::Role::Chat>
+
+=item * L<Langertha::Role::Warnings> - C<langertha_carp>: warnings that name the caller's line, optionally once per engine, composed by L<Langertha::Role::ChatControls> and through it by L<Langertha::Role::Chat>
+
 =item * L<Langertha::Role::HTTP> - HTTP request/response handling
 
 =item * L<Langertha::Role::AsyncHTTP> - Async HTTP backend selection (injected client / Net::Async::HTTP / synchronous LWP fallback), composed by L<Langertha::Role::Chat>, L<Langertha::Role::Embedding>, L<Langertha::Role::Transcription>, L<Langertha::Role::ImageGeneration> and L<Langertha::Role::Runtime::MetricsPoll>

@@ -274,7 +274,9 @@ delete the inapplicable flag for their family. → **ADR 0015**.
   (Perplexity, NousResearch, MiniMax, MiniMaxAnthropic, Moonshot, MoonshotAnthropic, AKIAnthropic, Hetzner). **KeepAlive** — Ollama native
   `keep_alive` (model residency duration).
 - **PluginHost** (Chat, Embedder, ImageGen, Engine::Remote) · **Runnable** (dependency-free
-  `run_f` execution contract, generic) — infrastructure roles, not capabilities. (The Raid
+  `run_f` execution contract, generic) · **Warnings** (`langertha_carp`: warnings at the
+  caller's line, optionally once per engine) · **ChatControls** (per-request controls, `gate_tool_choice`,
+  `parallel_tool_calls_kwarg`; both composed by `Role::Chat`, k447) — infrastructure roles, not capabilities. (The Raid
   orchestration nodes that consumed Runnable moved to langertha-raider.)
 
 ### Core classes

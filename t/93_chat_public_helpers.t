@@ -31,13 +31,30 @@ my %renamed = (
 );
 
 my $role_meta = Langertha::Role::Chat->meta;
-my $source    = path( $INC{'Langertha/Role/Chat.pm'} )->slurp_utf8;
+
+# k447 step 2: the warning and the request-control helpers live in roles of
+# their own that Role::Chat composes; the rest stay in Role::Chat. A method is
+# documented where it is defined.
+my %defined_in = (
+  langertha_carp            => 'Langertha::Role::Warnings',
+  gate_tool_choice          => 'Langertha::Role::ChatControls',
+  parallel_tool_calls_kwarg => 'Langertha::Role::ChatControls',
+);
 
 for my $old ( sort keys %renamed ) {
-  my $new = $renamed{$old};
-  ok( $role_meta->has_method($new), "Role::Chat defines $new" );
-  ok( !$role_meta->has_method($old), "Role::Chat no longer defines $old" );
-  like( $source, qr/^=method \Q$new\E$/m, "$new is documented with =method" );
+  my $new  = $renamed{$old};
+  my $home = $defined_in{$new} // 'Langertha::Role::Chat';
+  ok( $role_meta->has_method($new), "Role::Chat has $new" );
+  ok( !$role_meta->has_method($old), "Role::Chat no longer has $old" );
+  my $method = $role_meta->get_method($new);
+  is( $method && $method->original_package_name, $home, "$new is defined in $home" );
+  ( my $file = "$home.pm" ) =~ s{::}{/}g;
+  like( path( $INC{$file} )->slurp_utf8, qr/^=method \Q$new\E$/m,
+    "$new is documented with =method in $home" );
+}
+
+for my $role (qw( Langertha::Role::Warnings Langertha::Role::ChatControls )) {
+  ok( Langertha::Role::Chat->meta->does_role($role), "Role::Chat composes $role" );
 }
 
 # The stream aggregator is named like its neighbours aggregate_usage /

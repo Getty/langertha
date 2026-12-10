@@ -217,7 +217,7 @@ sub _responses_tools_kwarg {
 # Responses-shaped (mirrors OpenAICompatible pinning 'openai'). A choice whose
 # kind the engine does not support (tool_choice_auto / _any / _none / _named)
 # is not sent: Perplexity's Agent API has no tool_choice field at all (karr
-# k213). The decision is Role::Chat::gate_tool_choice, this role's k233 rule
+# k213). The decision is Role::ChatControls::gate_tool_choice, this role's k233 rule
 # generalized to every envelope in k239: dropping 'auto' is silent, any other
 # drop carps; an unsendable 'none' also withholds every tool of the request --
 # function tools, native built-ins and server-tool defaults alike, since they
@@ -236,7 +236,7 @@ sub _responses_tool_choice_kwarg {
 # (the streaming one too, karr k240): only when tools are present, and only
 # where the wire has the field (Perplexity's Agent API does not, k213); a value
 # the caller set that this drops carps (k241). See
-# Role::Chat::parallel_tool_calls_kwarg.
+# Role::ChatControls::parallel_tool_calls_kwarg.
 sub _responses_parallel_tool_calls_kwarg {
     my ( $self, $extra, $controls ) = @_;
     return $self->parallel_tool_calls_kwarg( $extra, $controls );

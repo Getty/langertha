@@ -498,7 +498,7 @@ sub _normalize_tool_params {
   my ( $self, $extra, $controls ) = @_;
 
   # The claimed capability decides emission, as on the other envelopes
-  # (Role::Chat::gate_tool_choice, ADR 0002 k239 Update): a forced choice the
+  # (Role::ChatControls::gate_tool_choice, ADR 0002 k239 Update): a forced choice the
   # model rejects (its model_capability_corrections clear tool_choice_named /
   # tool_choice_any, k393) drops with a
   # carp; an unreadable value still passes through untouched.

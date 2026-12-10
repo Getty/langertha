@@ -193,7 +193,7 @@ for my $m (qw( claude-fable-5 claude-mythos-5 )) {
 #   - Forced tool use (tool_choice `any` / named `tool`) 400s on Opus 5.5,
 #     Sonnet 5.5, Fable 5.2 and Mythos 5.2. Haiku 5.5 accepts it.
 #   A cleared flag must also keep the field off the Messages wire: the
-#   Anthropic envelope decides tool_choice through Role::Chat::gate_tool_choice
+#   Anthropic envelope decides tool_choice through Role::ChatControls::gate_tool_choice
 #   like every other envelope (ADR 0002 k239 Update), so a forced `any` drops
 #   with a carp instead of reaching a model that answers 400.
 # Sabotage: drop the haiku-5-5 row and its temperature assertions flip; drop a
