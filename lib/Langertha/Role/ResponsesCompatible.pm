@@ -481,7 +481,8 @@ sub chat_response {
     # OpenAI-compatible parser. -- karr k311
     if ( ref $data eq 'HASH' && defined $data->{error}
         && !( ref $data->{output} eq 'ARRAY' && @{ $data->{output} } ) ) {
-        croak "".( ref $self )." response carried an error: ".$self->_body_error_text( $data->{error} );
+        $self->_provider_error( "".( ref $self )." response carried an error: ".$self->_body_error_text( $data->{error} ),
+            'response', $data, $response )->throw;
     }
 
     my %out = $self->_responses_walk_output($data);
@@ -855,7 +856,7 @@ sub parse_stream_chunk {
         my $message = ref $err eq 'HASH' && defined $err->{message} ? $err->{message}
                     : "$type without an error message";
         my $code = ref $err eq 'HASH' && defined $err->{code} && !ref $err->{code} ? " ($err->{code})" : '';
-        croak "".( ref $self )." stream failed$code: $message";
+        $self->_provider_error( "".( ref $self )." stream failed$code: $message", 'stream', $err )->throw;
     }
 
     if ( $type eq 'response.completed' || $type eq 'response.incomplete' ) {

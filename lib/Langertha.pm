@@ -579,6 +579,10 @@ offline from configured engines, never copying a secret
 
 =item * L<Langertha::RateLimit> - Normalized rate limit data from HTTP response headers
 
+=item * L<Langertha::Error> - Exception of a failed provider call: stringifies
+to the classic error text, carries status, body, provider code, request id and
+a C<kind> / C<is_retryable> hint
+
 =item * L<Langertha::Moment> - Instant reported by a provider
 (L<Langertha::Response/created>); a L<Time::Moment> subclass that keeps the
 sub-seconds and numifies to the Unix epoch
@@ -703,6 +707,16 @@ into L<Langertha::RateLimit> objects. Available per-response and on the engine:
 
 Supported: OpenAI, Groq, Cerebras, OpenRouter, Replicate, HuggingFace
 (C<x-ratelimit-*>) and Anthropic (C<anthropic-ratelimit-*>).
+
+=head2 Error Handling
+
+A failed provider call dies (sync) or fails its Future (C<_f>) with a
+L<Langertha::Error>. It stringifies to the same text as before; C<status>,
+C<code>, C<request_id>, C<body> and the hints C<kind> / C<is_retryable> are on
+the object. Core does not retry.
+
+    my $r = eval { $engine->simple_chat('Hi') };
+    warn $@->kind if ref $@ && $@->isa('Langertha::Error');
 
 =head2 MCP Tool Calling
 

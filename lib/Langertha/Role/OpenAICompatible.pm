@@ -591,17 +591,19 @@ sub chat_response {
   my $choice = ref $data eq 'HASH' && ref $data->{choices} eq 'ARRAY' ? $data->{choices}[0] : undef;
   unless ( ref $choice eq 'HASH' ) {
     my $error = $self->_body_error_text( ref $data eq 'HASH' ? $data->{error} : undef );
-    croak "".(ref $self)." response carried an error: $error" if defined $error;
+    $self->_provider_error( "".(ref $self)." response carried an error: $error", 'response', $data, $response )->throw
+      if defined $error;
     croak "".(ref $self)." response contained no choices";
   }
   # OpenRouter reports a provider failure inside the choice (its `error`,
   # finish_reason 'error'); that parsed to an empty success. -- karr k311
   if ( defined( my $error = $self->_openai_choice_error( $data, $choice ) ) ) {
-    croak "".(ref $self)." response carried an error: $error";
+    $self->_provider_error( "".(ref $self)." response carried an error: $error", 'response',
+      $self->_openai_choice_error_data( $data, $choice ), $response )->throw;
   }
   # finish_reason 'error' with no error object anywhere is still a failed
   # generation, not an answer. -- karr k317
-  croak "".(ref $self)." response ended with finish_reason error"
+  $self->_provider_error( "".(ref $self)." response ended with finish_reason error", 'response', undef, $response )->throw
     if ( $choice->{finish_reason} // '' ) eq 'error';
   my $msg = $choice->{message} || {};
   # The OpenAI-compatible response envelope is always OpenAI-shaped, even for
@@ -675,8 +677,14 @@ L<Langertha::Engine::OpenRouter> adds C<cost_usd> from its bare C<usage.cost>.
 # https://openrouter.ai/docs/api-reference/overview and .../errors -- k311
 sub _openai_choice_error {
   my ( $self, $data, $choice ) = @_;
-  return $self->_body_error_text( $choice->{error} ) if defined $choice->{error};
-  return $self->_body_error_text( $data->{error} )
+  return $self->_body_error_text( $self->_openai_choice_error_data( $data, $choice ) );
+}
+
+# The decoded `error` behind _openai_choice_error, for Langertha::Error (k389).
+sub _openai_choice_error_data {
+  my ( $self, $data, $choice ) = @_;
+  return $choice->{error} if defined $choice->{error};
+  return $data->{error}
     if defined $data->{error} && ( $choice->{finish_reason} // '' ) eq 'error';
   return undef;
 }
@@ -890,19 +898,21 @@ sub parse_stream_chunk {
   # as a short, silent success; the croak fails the stream future, as the
   # Responses parser does for its error events. -- karr k301
   if ( defined $data->{error} && !( ref $data->{choices} eq 'ARRAY' && @{ $data->{choices} } ) ) {
-    croak "".(ref $self)." stream carried an error: ".$self->_body_error_text( $data->{error} );
+    $self->_provider_error( "".(ref $self)." stream carried an error: ".$self->_body_error_text( $data->{error} ),
+      'stream', $data )->throw;
   }
   # OpenRouter's mid-stream failure frame keeps a choice (delta content '',
   # finish_reason 'error') beside the error, or puts the error on the choice;
   # both ended the stream as a silent success. -- karr k311
   if ( ref $data->{choices} eq 'ARRAY' && ref $data->{choices}[0] eq 'HASH'
     && defined( my $error = $self->_openai_choice_error( $data, $data->{choices}[0] ) ) ) {
-    croak "".(ref $self)." stream carried an error: $error";
+    $self->_provider_error( "".(ref $self)." stream carried an error: $error", 'stream',
+      $self->_openai_choice_error_data( $data, $data->{choices}[0] ) )->throw;
   }
   # The same frame without any error object still ends a failed stream. -- k317
   if ( ref $data->{choices} eq 'ARRAY' && ref $data->{choices}[0] eq 'HASH'
     && ( $data->{choices}[0]{finish_reason} // '' ) eq 'error' ) {
-    croak "".(ref $self)." stream ended with finish_reason error";
+    $self->_provider_error( "".(ref $self)." stream ended with finish_reason error", 'stream' )->throw;
   }
 
   # With stream_options.include_usage (OpenAI; vLLM and SGLang emit it too) the

@@ -1080,7 +1080,7 @@ async sub chat_with_tools_f {
     # (karr k300); a success does it in parse_response.
     unless ($response->is_success) {
       $self->_update_rate_limit($response) if $self->can('_update_rate_limit');
-      die $self->_request_failed_message( $response, 'tool chat request' );
+      $self->_request_failed_error( $response, 'tool chat request' )->throw_at( __FILE__, __LINE__ );
     }
 
     my $reply = $self->_tool_loop_response($response);
@@ -1139,7 +1139,7 @@ exceeded. Returns a L<Future> that resolves to the final text response.
 
 Each reply is read by the engine's C<chat_response>, the parser
 L<Langertha::Role::Chat/chat_f> uses: a response whose body reports an error
-fails with the text C<chat_f> croaks, the calls run are the reply's
+fails with the same L<Langertha::Error> C<chat_f> throws, the calls run are the reply's
 L<Langertha::Response/tool_calls>, and the final text is its C<content>. A
 prompt the provider refuses outright (Gemini's C<promptFeedback.blockReason>)
 dies with C<prompt blocked: REASON>, where C<chat_f> returns the Response.

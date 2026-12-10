@@ -733,7 +733,8 @@ sub chat_response {
     $finish_reason = $self->_gemini_block_reason($data);
     unless ( defined $finish_reason ) {
       my $error = $self->_body_error_text( $data->{error} );
-      croak "".(ref $self)." response carried an error: $error" if defined $error;
+      $self->_provider_error( "".(ref $self)." response carried an error: $error", 'response', $data, $response )->throw
+        if defined $error;
       croak "".(ref $self)." response contained no candidates";
     }
   }
@@ -945,7 +946,8 @@ sub parse_stream_chunk {
   # object. Skipping it ended the stream as a short, silent success; the croak
   # fails the stream, as the OpenAI-compatible parser does. -- karr k317
   if ( ref $data eq 'HASH' && defined $data->{error} ) {
-    croak "".(ref $self)." stream carried an error: ".$self->_body_error_text( $data->{error} );
+    $self->_provider_error( "".(ref $self)." stream carried an error: ".$self->_body_error_text( $data->{error} ),
+      'stream', $data )->throw;
   }
 
   # Gemini streaming format is similar to non-streaming

@@ -14,6 +14,7 @@ use HTTP::Response ();
 use Encode ();
 use File::Spec;
 
+use Langertha::Error;
 use Langertha::Request::HTTP;
 use HTTP::Request::Common ();
 
@@ -476,6 +477,53 @@ sub _request_failed_message {
     .( length $body ? " - ".$body : "" );
 }
 
+# The class every provider failure of this engine is thrown as (karr k389).
+sub _error_class { 'Langertha::Error' }
+
+# What every Langertha::Error of this engine carries besides the failure
+# itself: the engine class, its model, and the rate limit recorded from the
+# failed response (ADR 0022) -- so callers build the error after
+# _update_rate_limit.
+sub _error_context {
+  my ( $self ) = @_;
+  my $model = eval { $self->can('chat_model') ? $self->chat_model : undef };
+  my $rate_limit = $self->can('rate_limit') ? $self->rate_limit : undef;
+  return (
+    engine_class => ref $self,
+    defined $model && !ref $model ? ( engine_model => "$model" ) : (),
+    defined $rate_limit ? ( rate_limit => $rate_limit ) : (),
+  );
+}
+
+# The error of a non-2xx answer: _request_failed_message is its text, the
+# whole response and its whole body (bounded decode, k346) ride along.
+sub _request_failed_error {
+  my ( $self, $response, $what ) = @_;
+  my $body = eval { $self->_bounded_decoded_content($response) };
+  $body = $response->content unless defined $body && length $body;
+  return $self->_error_class->new(
+    message  => $self->_request_failed_message( $response, $what ),
+    what     => $what,
+    response => $response,
+    defined $body ? ( body => "$body" ) : (),
+    $self->_error_context,
+  );
+}
+
+# The error of a failure the provider reported in a 200 body ($what
+# 'response', with that $response) or inside an open stream ($what 'stream',
+# no response at hand); $data is the decoded error as it arrived.
+sub _provider_error {
+  my ( $self, $message, $what, $data, $response ) = @_;
+  return $self->_error_class->new(
+    message => $message,
+    what    => $what,
+    defined $data ? ( provider_data => $data ) : (),
+    defined $response ? ( response => $response ) : (),
+    $self->_error_context,
+  );
+}
+
 # "message (code)" of an `error` a provider put into a 200 body: an object
 # with message/code, the same nested once more under `error`, or a plain
 # string; undef when there is none. Shared by the chat parsers that croak on
@@ -497,7 +545,7 @@ sub parse_response {
   $self->_update_rate_limit($response) if $self->can('_update_rate_limit');
   unless ($response->is_success) {
     $log->errorf("[%s] HTTP %s", ref $self, $response->status_line);
-    croak $self->_request_failed_message( $response, 'request' );
+    $self->_request_failed_error( $response, 'request' )->throw;
   }
   # Bounded (karr k346) and computed only when trace is on: decoded_content
   # inflates a Content-Encoding unbounded, and this ran on every response. A
@@ -527,10 +575,13 @@ sub parse_response {
     my $data = $engine->parse_response($http_response);
 
 Decodes a successful L<HTTP::Response> body as JSON and returns the data
-structure. On failure croaks with the HTTP status line, and appends the
+structure. On a non-success response throws a L<Langertha::Error> (it
+stringifies to the text below, C<at FILE line N.> included, so matching the
+text keeps working; the status, the whole body and the provider's error code
+are on the object). The text is the HTTP status line, and the
 provider's response body (whitespace-collapsed and truncated to
 C<$error_body_max_length> characters) so the real cause — e.g. a provider
-JSON error object — is visible in the croak message; when the response sent a
+JSON error object — is visible in the message; when the response sent a
 C<Retry-After> or C<retry-after-ms>, the status line is followed by
 C<(retry after Ns)> (the value of L<Langertha::RateLimit/retry_after>). The
 async paths (C<chat_f>, C<simple_chat_f>, C<chat_stream_realtime_f>,
@@ -538,7 +589,7 @@ C<chat_with_tools_f>) fail with exactly this text on every backend. If the
 engine supports rate limiting, it records the rate limit headers via
 C<_update_rate_limit> first, for an error response too, so
 L<Langertha::Engine::Remote/rate_limit> describes the failed response after
-the croak (and is cleared when the response carried none). A successful response whose body is not JSON croaks with
+the error (and is cleared when the response carried none). A successful response whose body is not JSON croaks (a plain string, not a L<Langertha::Error>) with
 C<< <engine class> response is not valid JSON: <body> >> (the body shortened
 the same way).
 
@@ -650,7 +701,7 @@ sub _execute_streaming_request {
 
   $self->_update_rate_limit($response) if $self->can('_update_rate_limit');
   unless ($response->is_success) {
-    croak $self->_request_failed_message( $response, 'streaming request' );
+    $self->_request_failed_error( $response, 'streaming request' )->throw;
   }
 
   my $chunks = $self->process_stream_data($response->content, $chunk_callback);
@@ -675,9 +726,9 @@ Executes a streaming HTTP request synchronously using L<LWP::UserAgent> and
 delegates stream parsing to L<Langertha::Role::Streaming/process_stream_data>.
 Requires the engine to also compose L<Langertha::Role::Streaming>. The
 response's rate limit headers replace the engine's rate limit first, as in
-L</parse_response>. On a non-success response croaks with the HTTP status line and the provider's
-response body appended (whitespace-collapsed and length-limited), mirroring
-L</parse_response>. Returns an
+L</parse_response>. On a non-success response throws a L<Langertha::Error> whose text is the HTTP
+status line and the provider's response body (whitespace-collapsed and
+length-limited), mirroring L</parse_response>. Returns an
 ArrayRef of L<Langertha::Stream::Chunk> objects and a timing HashRef with
 C<total_seconds> (Float, seconds). C<ttft_seconds> is omitted because this
 method reads the whole body before parsing — use

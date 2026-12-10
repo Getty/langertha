@@ -509,7 +509,7 @@ sub parse_stream_chunk {
   my $type = $data->{type} // $event // '';
   if ($type eq 'error') {
     my $message = ref $data->{error} eq 'HASH' ? ($data->{error}{message} // 'Unknown LM Studio stream error') : 'Unknown LM Studio stream error';
-    croak "LMStudio stream error: $message";
+    $self->_provider_error( "LMStudio stream error: $message", 'stream', $data )->throw;
   }
   # reasoning.start / reasoning.delta / reasoning.end
   # (lmstudio.ai/docs/developer/rest/streaming-events): each delta goes onto

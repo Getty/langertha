@@ -960,7 +960,9 @@ sub _error_type {
   undef $response unless blessed($response) && $response->isa('HTTP::Response');
   my $code = $response ? _provider_error_code($response) : undef;
   return $code if defined $code;
-  return ref $error if blessed($error);
+  # A Langertha::Error stands for the provider failure, not for an exception
+  # class of its own: it keeps the status / _OTHER the error text had (k389).
+  return ref $error if blessed($error) && !$error->isa('Langertha::Error');
   return '' . $response->code if $response && !$response->is_success && $response->code;
   return '_OTHER';
 }

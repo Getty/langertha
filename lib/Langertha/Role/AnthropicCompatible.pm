@@ -540,8 +540,8 @@ sub chat_response {
        && ( ( $data->{type} // '' ) eq 'error'
          || ( defined $data->{error}
            && !( ref $data->{content} eq 'ARRAY' && @{ $data->{content} } ) ) ) ) {
-    croak "".( ref $self )." response carried an error: "
-      .( $self->_body_error_text( $data->{error} ) // 'no error message' );
+    $self->_provider_error( "".( ref $self )." response carried an error: "
+      .( $self->_body_error_text( $data->{error} ) // 'no error message' ), 'response', $data, $response )->throw;
   }
   # A malformed/error payload that still parses as a 200 JSON body (a shim
   # error shape) can lack the `content` array; default it to empty so callers
@@ -744,8 +744,8 @@ sub parse_stream_chunk {
   # short, silent success. Fail the stream, as the non-streaming chat_response
   # does for the same envelope (k338) -- karr k378
   if ( $type eq 'error' ) {
-    croak "".(ref $self)." stream carried an error: "
-      .( $self->_body_error_text( $data->{error} ) // 'no error message' );
+    $self->_provider_error( "".(ref $self)." stream carried an error: "
+      .( $self->_body_error_text( $data->{error} ) // 'no error message' ), 'stream', $data )->throw;
   }
 
   # A streamed tool call is a tool_use content block: content_block_start

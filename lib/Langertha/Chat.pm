@@ -9,6 +9,7 @@ use Scalar::Util qw( blessed refaddr );
 use Hash::Util::FieldHash qw( fieldhash );
 use JSON::MaybeXS;
 use Log::Any qw( $log );
+use Langertha::Error;
 use Langertha::Role::Tools ();
 
 with 'Langertha::Role::PluginHost';
@@ -345,14 +346,19 @@ C<plugin_llm_call_failed> when the call fails (see L</FAILED CALLS>).
 =cut
 
 # A failed response still updates the engine's rate limit before the die, so
-# a caller can back off from a 429 (karr k300); returns the engine's error
-# text, the same as its sync croak (karr k312).
-sub _failed_message {
+# a caller can back off from a 429 (karr k300); returns the engine's
+# Langertha::Error, the same text as its sync croak (karr k312, k389).
+sub _failed_error {
   my ( $self, $engine, $response, $what ) = @_;
   $engine->_update_rate_limit($response) if $engine->can('_update_rate_limit');
-  return $engine->can('_request_failed_message')
-    ? $engine->_request_failed_message( $response, $what )
-    : "" . (ref $engine) . " $what failed: " . $response->status_line;
+  return $engine->_request_failed_error( $response, $what )
+    if $engine->can('_request_failed_error');
+  return Langertha::Error->new(
+    message      => "" . (ref $engine) . " $what failed: " . $response->status_line,
+    what         => $what,
+    response     => $response,
+    engine_class => ref $engine,
+  );
 }
 
 async sub simple_chat_f {
@@ -376,7 +382,7 @@ async sub _simple_chat_call_f {
   );
   $call->{http_response} = $response;
   unless ($response->is_success) {
-    die $self->_failed_message( $engine, $response, 'request' );
+    $self->_failed_error( $engine, $response, 'request' )->throw_at( __FILE__, __LINE__ );
   }
   my $data = $request->response_call->($response);
   return await $self->_run_plugin_after_llm_response($data, 1, $call);
@@ -511,7 +517,7 @@ sub _tool_loop_iteration {
     my $response = $engine->user_agent->request($request);
     $call->{http_response} = $response;
     # The same failure text and rate-limit update as the async loop (karr k312).
-    die $self->_failed_message( $engine, $response, 'tool chat request' )
+    $self->_failed_error( $engine, $response, 'tool chat request' )->throw_at( __FILE__, __LINE__ )
       unless $response->is_success;
 
     return $self->_tool_loop_reply_f( $engine, $response, $iteration, $call )->get;
@@ -543,7 +549,7 @@ async sub _tool_loop_call_f {
   my $response = await $engine->_async_do_request_f(request => $request);
   $call->{http_response} = $response;
   unless ($response->is_success) {
-    die $self->_failed_message( $engine, $response, 'tool chat request' );
+    $self->_failed_error( $engine, $response, 'tool chat request' )->throw_at( __FILE__, __LINE__ );
   }
 
   # As the sync loop: the raw body to the hook, chat_f's parser on what it
@@ -649,7 +655,8 @@ receives the raw decoded wire body before it is read, and the body it returns
 is what the turn is read from: the calls run, the final text and the
 assistant turn echoed back to the provider all follow its edits, so a call a
 plugin removes is neither run nor echoed. A failed request dies with
-C<tool chat request failed>, in the sync and the async loop alike. A call
+a L<Langertha::Error> whose text is C<< <engine class> tool chat request
+failed: ... >>, in the sync and the async loop alike. A call
 whose arguments were cut off by the token limit is not run, a call whose
 arguments otherwise do not decode is answered with an error result, a call to an
 unknown tool is answered with an error result, and a tool name two servers

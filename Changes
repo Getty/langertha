@@ -2,6 +2,17 @@ Revision history for Langertha
 
 {{$NEXT}}
 
+    - New Langertha::Error: a failed provider call (a non-2xx answer, or
+      an error the provider reports inside a 200 body or an open stream)
+      throws it. It stringifies to exactly the text the call died with
+      before; "ref $@" is now the class. It carries the status, the
+      provider's code and type, request_id, rate_limit, model and the
+      response with its full body (the request inside is reduced to
+      method and URL, without credentials); "kind" and "is_retryable"
+      are hints. Not covered yet, still plain errors: connection and
+      timeout failures, a failure mid-stream on chat_stream_realtime_f,
+      and "no vector / no image" and the AKI "API error" inside a 200.
+
 0.506     2026-12-09 21:50:47Z
 
     - Gemini 2.5: thinking_enabled => 0 is sent as thinkingBudget 0 on

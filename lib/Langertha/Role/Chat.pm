@@ -571,7 +571,9 @@ sub simple_chat {
     my $response = $engine->simple_chat('Hello, how are you?');
 
 Sends a synchronous chat request and returns the response text. Blocks until
-the request completes.
+the request completes. A failed request dies with a L<Langertha::Error>
+(status, body and provider code on the object; it stringifies to the usual
+C<< <engine class> request failed: ... >> text).
 
 =cut
 
@@ -1165,7 +1167,7 @@ async sub chat_f {
   unless ($response->is_success) {
     $self->_update_rate_limit($response) if $self->can('_update_rate_limit');
     # The sync croak's text, body included (karr k312).
-    die $self->_request_failed_message( $response, 'request' );
+    $self->_request_failed_error( $response, 'request' )->throw_at( __FILE__, __LINE__ );
   }
 
   my $elapsed = tv_interval($t0);
@@ -1242,7 +1244,9 @@ synchronous L<LWP::UserAgent> fallback under which the call blocks and several
 C<_f> calls run one after another rather than concurrently.
 
 For requests that need named arguments (tools, tool_choice,
-response_format, etc.) use L</chat_f>; C<simple_chat_f> delegates to it.
+response_format, etc.) use L</chat_f>; C<simple_chat_f> delegates to it. A
+failed request fails the Future with the same L<Langertha::Error> as
+L</simple_chat> dies with.
 
 =cut
 
@@ -1560,7 +1564,7 @@ async sub _stream_request_realtime_f {
   await Future->fail(@$stream_error) if $stream_error;
   await $request_f if $request_f->is_failed;
 
-  die $self->_request_failed_message( $failed, 'streaming request' )
+  $self->_request_failed_error( $failed, 'streaming request' )->throw_at( __FILE__, __LINE__ )
     unless $response_status->is_success;
 
   # Process remaining buffer

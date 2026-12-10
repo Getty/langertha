@@ -591,8 +591,8 @@ sub parse_stream_chunk {
   # the 200; it parsed to an empty, non-final chunk and the stream ended as a
   # silent, truncated success. -- karr k378
   if ( ref $data eq 'HASH' && defined $data->{error} ) {
-    croak "".(ref $self)." stream carried an error: "
-      .( $self->_body_error_text( $data->{error} ) // 'no error message' );
+    $self->_provider_error( "".(ref $self)." stream carried an error: "
+      .( $self->_body_error_text( $data->{error} ) // 'no error message' ), 'stream', $data )->throw;
   }
 
   my $content = $data->{message}{content} // '';

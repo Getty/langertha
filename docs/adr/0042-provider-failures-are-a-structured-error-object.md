@@ -1,0 +1,199 @@
+# ADR 0042 — Provider failures are a structured `Langertha::Error` that stringifies to the old text, carries the whole sanitized response, and classifies by data rules
+
+- Status: accepted
+- Date: 2026-12-10
+- Tags: errors, http, observability, public-api, siblings, security
+- Cross-links: ADR 0022, ADR 0028, ADR 0029, ADR 0036, ADR 0041
+- karr: k389 (from langertha-holmgang k16, k9; phase 2 k454; rule configuration k446)
+
+## Context
+
+Until k389 every failed provider call ended in a plain string: `croak` or `die` with
+`<engine class> request failed: <status line> - <body>` (and the variants `streaming request
+failed`, `tool chat request failed`, `response carried an error`, `stream carried an error`),
+plus the ` at FILE line N.` location Perl appends. The siblings that build on core
+(langertha-holmgang, -raider, -knarr, -skeid) had nothing else to go on:
+
+- They classified failures by regex over that text: holmgang's `Target` decides
+  context-window-exceeded, no-vision and retry-on-429/5xx from it, and callers stripped the
+  ` at FILE line N` suffix by regex before showing or storing it.
+- There was no machine-readable signal. The provider's own error code (`insufficient_quota`,
+  `context_length_exceeded`, `RESOURCE_EXHAUSTED`, …) existed only inside the body text.
+- The body in the text is cut at `$Langertha::Role::HTTP::error_body_max_length` (500
+  characters). A caller could raise it with `local` around `chat_f`, but only on the sync path:
+  on the async path the text is built after the `await`, when the `local` has already ended.
+
+Core has about 316 raising sites. About 245 of them are caller-usage croaks (a bad argument, a
+missing capability, an unsupported combination); they are not provider failures. The provider
+and HTTP failure text came from one choke point: `Role::HTTP::_request_failed_message` (with
+`_body_error_text` for errors inside a 200 body) and its call sites.
+
+The text is pinned: about 236 test assertions in core and holmgang's regexes match its wording.
+
+## Decision
+
+1. **One base class in core, `Langertha::Error`; siblings derive from it.** It is thrown for a
+   non-2xx answer (chat, streaming, the tool loops, embedding, transcription, image
+   generation, the `Langertha::Chat` wrapper) and for a failure the provider reports inside a
+   `200` body or an open stream (an `error` object, an SSE `error` event, OpenRouter's
+   `choices[0].error` or `finish_reason` `error`, an Ollama NDJSON `error` line). Caller-usage
+   croaks stay plain croaks. The engine picks the class through an overridable `_error_class`
+   on `Role::HTTP`; a sibling builds its own subclass rather than a parallel hierarchy.
+
+2. **It stringifies byte-identically to the old text, location included.** The object holds
+   `message` (the old text without location) and `location`. `throw` replaces a former
+   `croak` and computes the location the way Carp would at the caller; `throw_at(__FILE__,
+   __LINE__)` replaces a former `die` and computes it the way `die` would on that line
+   (`caller` is not enough there: a lone statement in a block can report the enclosing `if`
+   line). A bare re-`die` gets the `...propagated at` line through `PROPAGATE`, on a copy.
+   `TO_JSON` returns the string. The one visible change is `ref $@`: `Langertha::Error` (or a
+   subclass) instead of the empty string. The same object reaches the
+   `plugin_llm_call_failed` hook and the caller, so ADR 0028's "the caller's error propagates
+   unchanged" holds.
+
+3. **It carries everything the text had to shorten or leave out.** The `HTTP::Response` (status,
+   every header, the untruncated body, bounded only by `response_max_bytes`), `status`, the
+   provider's `code` / `type` / `param` / `provider_message` / `metadata`, `request_id`,
+   `should_retry`, the `RateLimit` the engine recorded from the failed response before the
+   error, `engine_class` (a class name, so a kept error does not keep the engine alive) and
+   `model`. `message` keeps its 500-character cut; `body` is never cut.
+
+4. **The stored response is a sanitized copy.** Its request, and the request of every earlier
+   response of a redirect chain, is reduced to method + URL, without userinfo and without
+   credential query parameters (Gemini's `?key=` and its kin); no headers, no content. The
+   model is read from the request body before the request is dropped. The caller's own
+   response object is not touched.
+
+5. **The provider's error is read by one reader, per wire family, not by a new wire tag.**
+   `read_provider_error` takes the decoded body (or the error object alone, or a bare string)
+   and reads the code from where each family puts it: OpenAI and its compatibles `error.code`,
+   Anthropic `error.type` and `error.details.error_code`, Gemini `error.status` (its
+   `error.code` is only the HTTP number), Mistral the top-level four-digit `code`, OpenRouter
+   `error.code` plus `error.metadata`, Ollama native a bare `error` string.
+
+6. **Two hints on top: `kind` and `is_retryable`, decided separately.** `kind` is one of ten
+   values: `rate_limit`, `quota`, `overloaded`, `auth`, `not_found`, `context_exceeded`,
+   `no_vision`, `content_filter`, `transport`, `unknown`; `unknown` whenever no rule is sure.
+   `transport` is never derived; the builder of an error without an HTTP answer passes it.
+   `is_retryable` has its own rule list: the provider's own advice first (Anthropic
+   `x-should-retry`), then a kind that cannot succeed as sent (a used-up quota, a prompt over
+   the window, no vision, auth, not found, a content filter), then provider codes, then the
+   HTTP status; nothing matching means not retryable. Core does not retry and does not back
+   off; callers do, from `is_retryable` and `retry_after`.
+
+7. **The request id and `x-should-retry` live on the error, not on `Langertha::RateLimit`.**
+
+8. **The classification rules are plain data.** `default_rules` returns two ordered lists
+   (`kind`, `retryable`), first match wins; a rule matches on strings and numbers only, no code
+   references. `compile_rules` validates the structure (unknown keys, an unknown kind, a pattern
+   that does not compile all croak, naming the rule) and compiles it once per class;
+   `classification_rules` is the override point. Order within the `kind` list: provider codes
+   first, prose second, the HTTP status last. Prose is matched only against the provider's
+   own message field, never the raw body, word-anchored, and the context / vision prose only on
+   the client-error statuses the providers answer with (plus one llama.cpp `500` wording).
+
+## Rationale
+
+- **Why an object at all.** A caller that needs to decide (retry, shrink the prompt, drop the
+  image, stop and tell the user) needs the provider's code and the status, not a sentence to
+  parse. The siblings each reimplemented the parsing, and the 500-character cut and the
+  sync-only `local` made the body unreliable to get at. Since all provider failure text already
+  came from one choke point, the object could be introduced there without touching the ~245
+  caller-usage croaks.
+- **Why byte-identical text.** The maintainer made "error information stays maximally
+  available" the condition, and 0.600 may break compatibility only behind a one-version
+  deprecation warning; ~236 assertions and holmgang's regexes read the text. An object that
+  stringifies to the same bytes, location included, keeps every `=~`, `eq`, `print` and
+  re-throw working; a caller opts into the structure by checking `isa`. Computing the
+  location the way `croak` or `die` did at that site (rather than one
+  convention for all) is what makes the bytes match.
+- **Why the whole response, unshortened.** holmgang must still be able to look at the failure
+  itself, including what Langertha does not classify. The full body and every header are the
+  raw material for any later rule; a curated subset would drop exactly the field the next
+  provider adds.
+- **Why sanitize.** The first review showed `Data::Dumper($@)` printing the API key and the
+  whole prompt, because `HTTP::Response->request` holds both. An exception travels further
+  than a response: into logs, dumps, failed Futures, collected error lists, traces. Method and
+  URL are enough to say which call failed; ADR 0036 already strips the same credentials from a
+  redirect chain on the wire. Copying rather than editing the response leaves the caller's own
+  objects as they were.
+- **Why one reader and not a per-engine wire tag** (the implementer's choice, kept
+  through the first review). The families put their code in fields that do not collide: no body is both
+  Anthropic-shaped and Gemini-shaped, so one reader can try each place and be right. A
+  `tool_wire_format`-style tag would add a builder to every engine for no gain. A wire tag
+  becomes necessary when two families put *different* meanings in the *same* field (for
+  example one provider's `error.status` holding free text the reader would take for a Gemini
+  code), or when a gateway relays a nested upstream error that the reader cannot tell from
+  its own.
+- **Why `quota` apart from `rate_limit`, and `is_retryable` apart from `kind`.** A billing or
+  spend-cap `429` (OpenAI `insufficient_quota`, Anthropic `enforced_spend_limit_reached`)
+  keeps failing until someone pays; retrying it as a rate limit loops forever. Keeping the two
+  questions separate also gives `unknown` a clear retry answer (from status or provider
+  advice) without pretending to know the kind.
+- **Why not on `RateLimit`.** ADR 0022 makes `RateLimit` the record of the provider's
+  rate-limit facts for the latest response. A request id and a retry recommendation are facts
+  about this failure, not about the limit.
+- **Why data rules.** Provider wording moves faster than releases. As plain ordered data the
+  rules can be loaded from user configuration (k446) without a release, merged ahead of the
+  built-in ones, and validated before use. Codes before prose before status puts the most
+  reliable signal first.
+- **Why prose is fenced in.** A body can echo the user's input; matching prose against it
+  would classify a prompt that mentions "maximum context length" as `context_exceeded`.
+  Restricting prose to the provider's message field, anchoring it on words and gating it on
+  the client-error statuses narrows that. **The residual risk is accepted**: a provider that
+  quotes user text inside its own message, on a 400, can still trigger a wrong `kind`. `kind`
+  is a hint, and the code, status and body remain on the object.
+
+### What is not machine-readable
+
+All provider facts are documentation-derived (llm-advisor, 2026-12-09), not live-verified.
+
+- `no_vision` has no machine-readable signal on any provider; it is a prose guess on llama.cpp
+  and vLLM only. OpenAI's `invalid_image*` codes mean a bad image, not a model without vision,
+  and classify as `unknown`.
+- `context_exceeded` is machine-readable only on OpenAI (`context_length_exceeded`), Mistral
+  (`3059`) and llama.cpp (`exceed_context_size_error`); elsewhere it is prose (Anthropic,
+  Gemini, vLLM, SGLang). Ollama truncates silently and never signals it.
+- Uncovered 403s, most 400s of Groq, Cerebras, DeepSeek, xAI, LM Studio and Perplexity, and
+  OpenAI Chat SSE errors stay `unknown`.
+
+### Alternatives considered
+
+- **Keep strings and add a parallel `last_error` accessor on the engine.** Rejected: engine
+  state is shared across concurrent `_f` calls, so the accessor would describe whichever call
+  failed last, and the information would not travel with the exception into a Future or a
+  plugin hook.
+- **One exception class per kind** (`Langertha::Error::Quota`, …). Rejected: `kind` is a
+  hint that can be `unknown` and that user rules can change; a class is a fixed identity. One
+  class with a `kind` attribute keeps "unknown" honest and leaves subclassing to the siblings,
+  for their own needs.
+- **Classification in holmgang only.** Rejected: raider, knarr and skeid need the same
+  answers, and only core knows which wire family a body came from; each sibling would
+  reimplement the reader.
+
+## Consequences
+
+- `ref $@` is now `Langertha::Error` for provider failures. Code that tested `ref $@` to tell
+  a Langertha failure from a foreign exception object must check `isa('Langertha::Error')`.
+- `Plugin::OTel` keeps the `error.type` it had: a `Langertha::Error` is not reported under its
+  class name but as the provider code, the status or `_OTHER`, as before (ADR 0041).
+- `$Langertha::Role::HTTP::error_body_max_length` still cuts `message` and still works only on
+  the sync path; callers that want the body read `body`.
+- Rule changes are data changes: a new provider code or wording is a rule, not code. Because
+  compiled rules are cached per class, a rule source loaded at runtime (k446) has to be in
+  place before the first error of that class, or clear the cache.
+- Pinned in `t/92_error_object.t`, `t/44_error_object_choke_points.t`,
+  `t/44_error_provider_families.t` and `t/44_error_no_secrets.t`; the choke-point strings were
+  checked byte-identical before and after.
+
+## Future work
+
+- **k454 (phase 2, required before 0.600):** transport failures (connect, timeout, stall,
+  `connect_address`, the sync LWP synthetic 500) as `kind` `transport` without a response; the
+  mid-stream failure of `chat_stream_realtime_f`, which today reaches the caller wrapped in a
+  `Future::Exception` so `isa('Langertha::Error')` is false; the remaining provider-reported
+  croaks inside a 200 body (embedding / image "no vector / no image (error: …)", AKI "API
+  error").
+- **k446:** the rule lists move into the engine configuration (ADR 0029's manifest vocabulary,
+  extended by ordered rule lists; user rules before the built-in ones). That card owns the ADR
+  amending 0029.
