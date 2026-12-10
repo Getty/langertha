@@ -176,9 +176,9 @@ a different trigger format), it is strongly recommended to keep the default.
 =cut
 
 # Prepend the reasoning prompt as the first system message. Wrapping
-# _system_messages (not chat_messages) makes Langertha::Chat send it too,
+# system_messages (not chat_messages) makes Langertha::Chat send it too,
 # also when the wrapper brings its own system prompt (karr k277).
-around _system_messages => sub {
+around system_messages => sub {
   my ( $orig, $self, @override ) = @_;
   my @system = $self->$orig(@override);
   return @system unless $self->reasoning;
@@ -189,7 +189,7 @@ around _system_messages => sub {
   # model still gets reasoning. On a non-Hermes slug the prompt is meaningless,
   # so drop it with one warning.
   unless ( $self->_is_hermes_model ) {
-    $self->_langertha_carp( "".( ref $self ).": reasoning => 1 is ignored -- the Nous"
+    $self->langertha_carp( "".( ref $self ).": reasoning => 1 is ignored -- the Nous"
       . " reasoning prompt is a Hermes-model feature and '" . $self->chat_model
       . "' is not a Hermes model", 'nous_reasoning_non_hermes' );
     return @system;
@@ -198,7 +198,7 @@ around _system_messages => sub {
 };
 
 # The reasoning prompt follows chat_model too, so a per-request model that
-# crosses the Hermes line flips it (karr k352, Role::Chat::_warn_model_override).
+# crosses the Hermes line flips it (karr k352, Role::Chat::warn_model_override).
 around _model_scoped_wire_decisions => sub {
   my ( $orig, $self, @args ) = @_;
   my %decision = $self->$orig(@args);

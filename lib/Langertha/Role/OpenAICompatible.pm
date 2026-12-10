@@ -264,7 +264,7 @@ sub embedding_request {
   if ( defined $size && !exists $extra{dimensions} ) {
     my $field = $self->_embedding_dimensions_field;
     if ( !defined $field ) {
-      $self->_langertha_carp( "".( ref $self ).": not sending embedding_dimensions=$size -- no "
+      $self->langertha_carp( "".( ref $self ).": not sending embedding_dimensions=$size -- no "
         . "documented dimensions field for embedding model '"
         . ( $self->embedding_model // 'served by the server' ) . "'", 'embedding_dimensions' );
     }
@@ -424,7 +424,7 @@ sub _temperature_kwargs {
   my $once = exists $controls->{temperature} ? undef
     : 'temperature=' . $temp . ' model=' . ( $self->can('chat_model') ? $self->chat_model // '' : '' );
   unless ( $self->supports('temperature') ) {
-    $self->_langertha_carp( "".( ref $self ).": dropping temperature=$temp -- model '"
+    $self->langertha_carp( "".( ref $self ).": dropping temperature=$temp -- model '"
       . ( $self->can('chat_model') ? $self->chat_model // '' : '' )
       . "' does not take a temperature (rejected or fixed server-side); "
       . "unset temperature to silence this",
@@ -435,7 +435,7 @@ sub _temperature_kwargs {
   if ( $temp != 1
     && $self->can('_temperature_rejected_by_reasoning')
     && $self->_temperature_rejected_by_reasoning($controls) ) {
-    $self->_langertha_carp( "".( ref $self ).": dropping temperature=$temp -- this reasoning model "
+    $self->langertha_carp( "".( ref $self ).": dropping temperature=$temp -- this reasoning model "
       . "rejects a non-default temperature while reasoning is active (only the "
       . "wire default 1 is accepted); pass reasoning_effort => 'none' to keep it",
       defined $once ? "$once reasoning" : undef );
@@ -449,21 +449,21 @@ sub _temperature_kwargs {
 # for both request builders (the streaming one too, karr k235). The wire is
 # always OpenAI-shaped here (see chat_response), so pin to 'openai' rather than
 # $self->tool_wire_format (hermes engines / Perplexity). A kind the engine does
-# not support('tool_choice_*') is not sent (Role::Chat::_gate_tool_choice,
+# not support('tool_choice_*') is not sent (Role::Chat::gate_tool_choice,
 # karr k239): Ollama's /v1 has no tool_choice field and ignores one.
 sub _openai_tool_choice_kwarg {
   my ( $self, $extra ) = @_;
-  my $tc = $self->_gate_tool_choice($extra) or return;
+  my $tc = $self->gate_tool_choice($extra) or return;
   $extra->{tool_choice} = $tc->to('openai');
   return;
 }
 
 # parallel_tool_use -> OpenAI's parallel_tool_calls, gated on
 # supports('parallel_tool_use') (karr k241); see
-# Role::Chat::_parallel_tool_calls_kwarg.
+# Role::Chat::parallel_tool_calls_kwarg.
 sub _openai_parallel_tool_calls_kwarg {
   my ( $self, $extra, $controls ) = @_;
-  return $self->_parallel_tool_calls_kwarg( $extra, $controls );
+  return $self->parallel_tool_calls_kwarg( $extra, $controls );
 }
 
 # The generation block (reasoning + prompt cache) for both request builders,

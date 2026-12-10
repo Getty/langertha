@@ -3,7 +3,7 @@
 - Status: accepted
 - Date: 2026-09-25
 - Tags: api, async, transport, observability, usage, cross-dist
-- karr: #190, #192 (raider side: #195)
+- karr: #190, #192, k447 (raider side: #195)
 
 ## Context
 
@@ -290,3 +290,88 @@ A second resolution of the same broken plugin in one process reports Perl's `Att
 `_load_plugin_candidate` calls the private `Langertha::_is_missing_module_error`, the helper
 `resolve_engine_class` already uses, rather than carrying a copy. Pinned in
 `t/91_plugin_load_error.t`.
+
+## Update (k447 step 1, 2026-12-10 — `Role::Chat` helpers that other files call are public)
+
+The hooks above were sized to what a *sibling* calls. Inside core, `Role::Chat` had a second
+surface of the same kind: nine underscore methods that other files called, the envelope roles,
+the engines, `Role::Tools`, `Role::ReasoningEffort` and `Langertha::Chat` among them.
+`_langertha_carp` alone had nine caller files. A private that nine files call is not private;
+it is a contract nobody documented.
+
+**Decision.** The nine are public on `Role::Chat`, each with its own `=method` POD (the POD is
+the full contract; one line each here):
+
+For request builders and envelope roles:
+
+1. **`langertha_carp($message, $once_key?)`** — the one way a request builder says it left a
+   value off the wire (ADR 0025): carps at the first frame outside Langertha (and Moose,
+   Class::MOP, Eval::Closure, Future), once per engine instance when a key is given; never dies.
+2. **`gate_tool_choice(\%extra)`** — decides `tool_choice` against the `tool_choice_*`
+   capabilities in place and returns the `Langertha::ToolChoice` to serialize; the caller
+   serializes it (`ToolChoice->to`, ADR 0010), a dropped `none` also withholds `tools`.
+3. **`parallel_tool_calls_kwarg(\%extra, $controls)`** — sets `parallel_tool_calls` from the
+   control or the engine attribute when there are tools and the caller set none; on an engine
+   without `supports('parallel_tool_use')` it sets nothing and warns about a given value.
+4. **`url_model(\%extra)`** — for a wire that names the model in the URL (Gemini, AKI native):
+   the per-request `model` when it is a non-empty string, else `chat_model`; deletes `model`
+   from `%extra` either way.
+
+For wrappers of an engine (`Langertha::Chat` is the one in core):
+
+5. **`warn_model_override($method, \%opts, $streaming)`** — warns when a per-request model
+   would get different model-scoped wire decisions than `chat_model`; never changes `%opts`,
+   never dies. `chat_f` and the streaming entry points call it themselves.
+6. **`system_messages(@override)`** — the leading `{ role => 'system' }` messages: the given
+   prompt, else the engine's `system_prompt`, else none. An engine that adds a prefix wraps it
+   with `around` (NousResearch does, for its reasoning prompt), and the prefix reaches both
+   `chat_messages` and `Langertha::Chat`.
+7. **`normalize_content_blocks($msg)`** — one message in this engine's `content_format`
+   (`Langertha::Content` parts become wire blocks); the per-message step of `chat_messages`.
+   Croaks on a part the wire cannot carry.
+8. **`can_stream`** — `supports('streaming')` for the current `chat_model` and a
+   `chat_stream_request`: the one question every streaming entry point asks (ADR 0002).
+9. **`aggregate_response(\@chunks, \%timing)`** — a finished stream as one `Langertha::Response`
+   (text, thinking, tool calls, last model and finish reason, usage, timing, rate limit; no
+   `id`). The aggregated Response of the k407 Update above is built by it.
+
+**No aliases.** Unlike every earlier step of this ADR, the underscore names are gone, not kept
+as delegating aliases. The aliases above exist because a sibling called the private name; for
+these nine a grep over langertha-raider, -holmgang, -knarr and -skeid (`lib/`, `t/`, `bin/`)
+found no caller, so an alias would only be a second spelling with nobody to serve.
+`t/93_chat_public_helpers.t` pins all three halves: `Role::Chat` defines and documents each
+public name, defines no old one, and no chat engine answers to an old one. `Langertha::Chat`
+keeps two private methods of its own with old-looking names, `_warn_model_override` and
+`_stream_response`; they are the wrapper's own helpers around the engine's public methods, not
+the removed engine privates.
+
+**Deliberately still private:**
+
+- `_prefetch_inline_images_f` and `_stream_request_realtime_f`, although `Langertha::Chat`
+  calls both. They belong to the image-prefetch and async-streaming clusters, which a later
+  round turns into roles under an ADR of their own (the card's note). Publishing their names
+  now would fix an interface that round is meant to choose (my inference; the card states
+  only the round).
+- the override hooks `_model_scoped_wire_decisions` (DeepSeek, NousResearch `around` it) and
+  `_content_inline_images_only` (Cerebras, LMStudio, Moonshot, OllamaOpenAI): engines override
+  them, no other file calls them as a service, and they stay in the subclass-hook namespace.
+- test-only reach-ins such as `_extract_controls` (called from `t/`, not from another file in
+  `lib/`).
+
+**Why now** (maintainer decision, 2026-12-09, k447). `Role::Chat`, about 2100 lines in ten
+clusters, is taken apart in steps: the components that make up a chat move into their own
+units. Step 1 only makes official what was already a cross-file contract in practice, so the
+extraction steps that follow move documented methods with known callers instead of privates
+whose reach nobody has listed. It is behavior-neutral: request bodies and warnings are
+unchanged (k447 progress note, HEAD against the tree).
+
+**Open, not decided:** where these nine live after step 2. Candidates named on the card are a
+small warnings/controls role (for `langertha_carp`, `gate_tool_choice`,
+`parallel_tool_calls_kwarg`) and a dependency-light stream aggregation module (for
+`aggregate_response` and the `aggregate_*` readers) that also serves langertha-skeid (k440). The
+public names are the promise; their home may move. (My inference, not on the card: a move that
+keeps every name callable on a chat engine changes no contract recorded here.)
+
+**Older ADRs.** ADRs 0001, 0002, 0010, 0019, 0020, 0024, 0025, 0033 and 0035 name these methods
+with their leading underscore (`_gate_tool_choice`, `_langertha_carp`, `_can_stream`, …). They
+are left as written: those mentions refer to the same methods under their old names.

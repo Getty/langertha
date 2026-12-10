@@ -128,7 +128,7 @@ subtest 'Gemini stream: an empty usageMetadata reports zeros, as from_raw does' 
   for my $name ( sort keys %chunk ) {
     my $chunk = $engine->parse_stream_chunk( $chunk{$name} );
     ok( $chunk->has_usage, "$name: carries usage" );
-    my $resp = $engine->_stream_response( [$chunk], {} );
+    my $resp = $engine->aggregate_response( [$chunk], {} );
     is_deeply( flags( $resp->usage ), [ 1, 1, 1 ], "$name: every count reported" );
     is_deeply( [ map { $resp->usage->$_ } qw( input_tokens output_tokens total_tokens ) ], [ 0, 0, 0 ],
       "$name: all 0" );

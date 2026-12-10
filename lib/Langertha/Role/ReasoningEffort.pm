@@ -287,7 +287,7 @@ sub _warn_thinking_enabled_dropped {
         . "so reasoning wire '" . $fmt . "' has "
         . 'no off switch for it; configure a low thinking_budget instead' );
   my $once = 'thinking_enabled=' . ( $on ? 1 : 0 ) . ' wire=' . $fmt . ' model=' . $model;
-  return $self->_langertha_carp( $message, $once ) if $self->can('_langertha_carp');
+  return $self->langertha_carp( $message, $once ) if $self->can('langertha_carp');
   carp $message;
   return;
 }

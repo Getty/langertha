@@ -152,24 +152,24 @@ sub _warn_model_override {
   my ( $self, $method, $streaming, %request ) = @_;
   return unless $self->has_model;
   my $engine = $self->engine;
-  return unless $engine->can('_warn_model_override');
-  $engine->_warn_model_override( "Langertha::Chat->$method", { $self->_extra, %request }, $streaming );
+  return unless $engine->can('warn_model_override');
+  $engine->warn_model_override( "Langertha::Chat->$method", { $self->_extra, %request }, $streaming );
   return;
 }
 
 # Each message goes through the engine's own per-message step of chat_messages,
 # so Langertha::Content objects become the engine's content_format blocks
 # (karr k275). The leading system messages are the engine's own
-# _system_messages: the engine's system_prompt unless the wrapper has one, plus
+# system_messages: the engine's system_prompt unless the wrapper has one, plus
 # engine prefixes such as NousResearch's reasoning prompt either way (k277).
 sub _build_messages {
   my ( $self, @messages ) = @_;
   my $engine    = $self->engine;
-  my $normalize = $engine->can('_normalize_content_blocks');
+  my $normalize = $engine->can('normalize_content_blocks');
   my @override  = $self->has_system_prompt ? ( $self->system_prompt ) : ();
   return [
-    ( $engine->can('_system_messages')
-      ? $engine->_system_messages(@override)
+    ( $engine->can('system_messages')
+      ? $engine->system_messages(@override)
       : map { +{ role => 'system', content => $_ } } @override ),
     map {
       my $msg = ref $_ ? $_ : { role => 'user', content => $_ };
@@ -290,7 +290,7 @@ sub _llm_call {
 # its text alone.
 sub _stream_response {
   my ( $self, $engine, $chunks, $timing ) = @_;
-  my $response = eval { $engine->_stream_response( $chunks, $timing ) };
+  my $response = eval { $engine->aggregate_response( $chunks, $timing ) };
   return $response if $response;
   $log->debugf( "[Chat] stream not read into a Response, passing its text: %s",
     length $@ ? $@ : 'the engine built no Response' );
@@ -401,7 +401,7 @@ sub simple_chat_stream {
   my ( $self, $callback, @messages ) = @_;
   my $engine = $self->_assert_chat_engine;
   croak ref($engine) . " does not support streaming"
-    unless $engine->_can_stream;
+    unless $engine->can_stream;
   croak "simple_chat_stream requires a callback as first argument"
     unless ref $callback eq 'CODE';
   $self->_warn_model_override( 'simple_chat_stream', 1 );
@@ -447,7 +447,7 @@ async sub simple_chat_stream_realtime_f {
   my ( $self, $callback, @messages ) = @_;
   my $engine = $self->_assert_chat_engine;
   croak ref($engine) . " does not support streaming"
-    unless $engine->_can_stream;
+    unless $engine->can_stream;
   croak "simple_chat_stream_realtime_f takes a callback or undef as first argument"
     if defined $callback && ref $callback ne 'CODE';
   $self->_warn_model_override( 'simple_chat_stream_realtime_f', 1 );

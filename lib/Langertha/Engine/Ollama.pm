@@ -266,7 +266,7 @@ sub _ollama_reasoning_kwargs {
   if ( $reasoning->drops_thinking_enabled_on('ollama') ) {
     my $value = $reasoning->thinking_enabled ? 1 : 0;
     my $model = $self->chat_model // '';
-    $self->_langertha_carp( ( ref $self ) . ": dropping thinking_enabled => " . $value
+    $self->langertha_carp( ( ref $self ) . ": dropping thinking_enabled => " . $value
       . " -- model '" . $model . "' has no level-free think form for it; "
       . "set reasoning_effort instead",
       'thinking_enabled=' . $value . ' wire=ollama model=' . $model );
@@ -282,12 +282,12 @@ sub chat_request {
   my $controls = delete $extra{controls} // {};
   # No parallel knob on this wire (parallel_tool_use is cleared): a value the
   # caller set is only dropped, with the shared carp (karr k241).
-  $self->_parallel_tool_calls_kwarg( \%extra, $controls );
+  $self->parallel_tool_calls_kwarg( \%extra, $controls );
 
   # /api/chat has no tool_choice field: the tool_choice_* flags are cleared
   # below, so the shared rule drops it (none withholds the tools, a forced
   # choice carps; karr k239).
-  $self->_gate_tool_choice(\%extra);
+  $self->gate_tool_choice(\%extra);
 
   # Translate response_format -> Ollama's format parameter. Ollama
   # accepts either the literal string 'json' or a JSON-Schema HashRef.
@@ -527,10 +527,10 @@ sub chat_stream_request {
   my $controls = delete $extra{controls} // {};
   # No parallel knob on this wire (parallel_tool_use is cleared): a value the
   # caller set is only dropped, with the shared carp (karr k241).
-  $self->_parallel_tool_calls_kwarg( \%extra, $controls );
+  $self->parallel_tool_calls_kwarg( \%extra, $controls );
 
   # No tool_choice field, same rule as chat_request (karr k239).
-  $self->_gate_tool_choice(\%extra);
+  $self->gate_tool_choice(\%extra);
 
   # Translate response_format -> Ollama's format parameter, same wire as
   # chat_request. Ollama accepts either the literal string 'json' or a

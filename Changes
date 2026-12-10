@@ -2,6 +2,14 @@ Revision history for Langertha
 
 {{$NEXT}}
 
+    - Role::Chat: langertha_carp, gate_tool_choice,
+      parallel_tool_calls_kwarg, url_model, warn_model_override,
+      system_messages, normalize_content_blocks, can_stream and
+      aggregate_response are public and documented, for engine authors and
+      for code that wraps an engine. They are the former
+      underscore-prefixed helpers (_langertha_carp, ..., _stream_response
+      became aggregate_response); the underscore names are gone.
+
     - New Langertha::Manual: pages that explain how the parts fit
       together, with examples that run. Langertha::Manual::Engines (using
       an engine and building your own), ::Capabilities, ::Tools,

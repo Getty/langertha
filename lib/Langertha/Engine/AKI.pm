@@ -273,7 +273,7 @@ sub chat_request {
 
   # The model is the endpoint; a per-request model names it there, never in
   # the body (karr k357).
-  my $model = $self->_url_model( \%extra );
+  my $model = $self->url_model( \%extra );
   return $self->generate_http_request(
     POST => $self->url.'/api/call/'.$model,
     sub { $self->chat_response(shift) },

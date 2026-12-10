@@ -641,8 +641,8 @@ sub _tool_result_source_blocks_on_wire { 1 }
 sub _carp_degraded_source_blocks {
   my ( $self, $result ) = @_;
   my @types = $result->_native_source_block_types or return;
-  return unless $self->can('_langertha_carp');
-  $self->_langertha_carp( "".( ref $self ).": sending " . join( ' / ', @types )
+  return unless $self->can('langertha_carp');
+  $self->langertha_carp( "".( ref $self ).": sending " . join( ' / ', @types )
     . " blocks in a tool result as text -- this endpoint takes no document or"
     . " search_result block inside a tool_result", 'tool_result_source_blocks' );
   return;
@@ -944,7 +944,7 @@ sub tool_loop_calls {
   my $class = ref $self;
   croak "$class tool call arguments truncated (finish_reason $reason); raise response_size"
     if @dropped == @calls;
-  $self->_langertha_carp( "$class: dropped " . scalar(@dropped)
+  $self->langertha_carp( "$class: dropped " . scalar(@dropped)
     . " tool call(s) with truncated arguments (finish_reason $reason): "
     . join( ', ', map { $_->name } @dropped ) . "; raise response_size" );
   return ( [ grep { !$_->arguments_undecodable } @calls ],
@@ -1013,7 +1013,7 @@ sub _tool_loop_tools {
     for my $tool (@$tools) {
       my $name = $tool->{name};
       if ( my $first = $tool_server_map{$name} ) {
-        $self->_langertha_carp( "" . ( ref $self ) . ": tool '$name' is offered by "
+        $self->langertha_carp( "" . ( ref $self ) . ": tool '$name' is offered by "
           . $label->($first) . " and " . $label->($mcp) . "; using the first" );
         next;
       }

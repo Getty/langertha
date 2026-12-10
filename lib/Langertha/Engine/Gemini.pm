@@ -397,7 +397,7 @@ sub _cached_content_reference {
     }
     push @dropped, $field->[0] if $sent;
   }
-  $self->_langertha_carp( "".( ref $self ).": not sending " . join( ', ', @dropped )
+  $self->langertha_carp( "".( ref $self ).": not sending " . join( ', ', @dropped )
     . " -- cached_content " . $cc->name . " is bound, and a request naming a cache takes"
     . " systemInstruction, tools and toolConfig from the cache", 'cached_content_overrides' )
     if @dropped;
@@ -444,7 +444,7 @@ sub _temperature_kwargs {
   return ( temperature => $temp ) if $self->supports('temperature');
   my $once = exists $controls->{temperature} ? undef
     : 'temperature=' . $temp . ' model=' . ( $self->chat_model // '' );
-  $self->_langertha_carp( "".( ref $self ).": dropping temperature=$temp -- model '"
+  $self->langertha_carp( "".( ref $self ).": dropping temperature=$temp -- model '"
     . ( $self->chat_model // '' )
     . "' does not take a temperature (ignored server-side); "
     . "unset temperature to silence this",
@@ -461,7 +461,7 @@ sub chat_request {
   my $controls = delete $extra{controls} // {};
   # No parallel knob on this wire (parallel_tool_use is cleared): a value the
   # caller set is only dropped, with the shared carp (karr k241).
-  $self->_parallel_tool_calls_kwarg( \%extra, $controls );
+  $self->parallel_tool_calls_kwarg( \%extra, $controls );
 
   # Translate tool_choice (canonical / OpenAI / Anthropic shapes) into
   # Gemini's toolConfig.functionCallingConfig form.
@@ -500,7 +500,7 @@ sub chat_request {
 
   # Build the URL with model and API key. A per-request model names the model
   # in the path, never in the body (karr k357).
-  my $model_name = $self->_url_model( \%extra );
+  my $model_name = $self->url_model( \%extra );
   my $url = $self->gemini_model_url( $model_name, 'generateContent' );
 
   my %request_body = (
@@ -816,7 +816,7 @@ sub chat_stream_request {
   my $controls = delete $extra{controls} // {};
   # No parallel knob on this wire (parallel_tool_use is cleared): a value the
   # caller set is only dropped, with the shared carp (karr k241).
-  $self->_parallel_tool_calls_kwarg( \%extra, $controls );
+  $self->parallel_tool_calls_kwarg( \%extra, $controls );
 
   # Same tool_choice translation as chat_request.
   if ( exists $extra{tool_choice} && defined $extra{tool_choice} ) {
@@ -851,7 +851,7 @@ sub chat_stream_request {
   }
 
   # Build the URL for streaming endpoint (a per-request model as in chat_request)
-  my $model_name = $self->_url_model( \%extra );
+  my $model_name = $self->url_model( \%extra );
   my $url = $self->gemini_model_url( $model_name, 'streamGenerateContent', alt => 'sse' );
 
   my %request_body = (

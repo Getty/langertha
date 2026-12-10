@@ -136,7 +136,7 @@ sub _temperature_kwargs {
     my $once = exists $controls->{temperature} ? undef
       : 'temperature=' . $temp . ' model=' . ( $self->can('chat_model') ? $self->chat_model // '' : '' );
     unless ( $self->supports('temperature') ) {
-        $self->_langertha_carp( "".( ref $self ).": dropping temperature=$temp -- model '"
+        $self->langertha_carp( "".( ref $self ).": dropping temperature=$temp -- model '"
           . ( $self->chat_model // '' )
           . "' does not take a temperature (rejected or fixed server-side); "
           . "unset temperature to silence this",
@@ -147,7 +147,7 @@ sub _temperature_kwargs {
     if ( $temp != 1
       && $self->can('_temperature_rejected_by_reasoning')
       && $self->_temperature_rejected_by_reasoning($controls) ) {
-        $self->_langertha_carp( "".( ref $self ).": dropping temperature=$temp -- this reasoning "
+        $self->langertha_carp( "".( ref $self ).": dropping temperature=$temp -- this reasoning "
           . "model rejects a non-default temperature while reasoning is active "
           . "(only the wire default 1 is accepted); pass reasoning_effort => "
           . "'none' to keep it",
@@ -217,7 +217,7 @@ sub _responses_tools_kwarg {
 # Responses-shaped (mirrors OpenAICompatible pinning 'openai'). A choice whose
 # kind the engine does not support (tool_choice_auto / _any / _none / _named)
 # is not sent: Perplexity's Agent API has no tool_choice field at all (karr
-# k213). The decision is Role::Chat::_gate_tool_choice, this role's k233 rule
+# k213). The decision is Role::Chat::gate_tool_choice, this role's k233 rule
 # generalized to every envelope in k239: dropping 'auto' is silent, any other
 # drop carps; an unsendable 'none' also withholds every tool of the request --
 # function tools, native built-ins and server-tool defaults alike, since they
@@ -227,7 +227,7 @@ sub _responses_tools_kwarg {
 # dropped with a carp where it has none.
 sub _responses_tool_choice_kwarg {
     my ( $self, $extra ) = @_;
-    my $tc = $self->_gate_tool_choice($extra) or return;
+    my $tc = $self->gate_tool_choice($extra) or return;
     $extra->{tool_choice} = $tc->to('responses');
     return;
 }
@@ -236,10 +236,10 @@ sub _responses_tool_choice_kwarg {
 # (the streaming one too, karr k240): only when tools are present, and only
 # where the wire has the field (Perplexity's Agent API does not, k213); a value
 # the caller set that this drops carps (k241). See
-# Role::Chat::_parallel_tool_calls_kwarg.
+# Role::Chat::parallel_tool_calls_kwarg.
 sub _responses_parallel_tool_calls_kwarg {
     my ( $self, $extra, $controls ) = @_;
-    return $self->_parallel_tool_calls_kwarg( $extra, $controls );
+    return $self->parallel_tool_calls_kwarg( $extra, $controls );
 }
 
 # The engine's server_tools defaults, as ServerTool objects, minus every one

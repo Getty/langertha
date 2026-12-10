@@ -228,10 +228,10 @@ system prompt from L<Langertha::Role::SystemPrompt> is prepended automatically.
 sub chat_messages {
   my ( $self, @messages ) = @_;
   $self->_warn_control_message_args(@messages);
-  my @out = $self->_system_messages;
+  my @out = $self->system_messages;
   for my $m (@messages) {
     my $msg = ref $m ? $m : { role => 'user', content => $m };
-    push @out, $self->_normalize_content_blocks($msg);
+    push @out, $self->normalize_content_blocks($msg);
   }
   return \@out;
 }
@@ -240,14 +240,29 @@ sub chat_messages {
 # explicit $system_prompt replaces the engine's own system_prompt; engine
 # prefixes (NousResearch's reasoning prompt) wrap this method and still apply.
 # Shared by chat_messages and Langertha::Chat (karr k277).
-sub _system_messages {
+sub system_messages {
   my ( $self, @override ) = @_;
   my $prompt = @override ? $override[0]
     : $self->has_system_prompt ? $self->system_prompt : undef;
   return defined $prompt ? ( { role => 'system', content => $prompt } ) : ();
 }
 
-sub _normalize_content_blocks {
+=method system_messages
+
+    my @system = $engine->system_messages;            # the engine's system_prompt
+    my @system = $engine->system_messages($prompt);   # $prompt replaces it
+
+Returns the system messages this engine puts in front of a conversation, as
+C<< { role => 'system', content => ... } >> HashRefs: one for C<$prompt> when
+given, else one for the engine's C<system_prompt> when it has one, else none.
+L</chat_messages> and L<Langertha::Chat> both build their leading messages
+with it, so an engine that adds its own prefix wraps this method (C<around>)
+and the prefix reaches both. Official for engine authors and wrappers of an
+engine; callers who only chat use L</chat_messages>.
+
+=cut
+
+sub normalize_content_blocks {
   my ( $self, $msg ) = @_;
   my $content = $msg->{content};
   return $msg unless ref $content eq 'ARRAY';
@@ -325,6 +340,23 @@ sub _normalize_content_blocks {
   }
   return { %$msg, content => \@blocks };
 }
+
+=method normalize_content_blocks
+
+    my $wire_msg = $engine->normalize_content_blocks(
+        { role => 'user', content => [ 'Describe this:', $image ] } );
+
+Returns one message HashRef in this engine's C<content_format>: the
+L<Langertha::Content> objects in an ArrayRef C<content> become the wire's
+blocks (Gemini: C<parts>; Ollama native: a string plus a sibling C<images>
+array), plain string parts become text blocks. A message whose content is not
+an ArrayRef, or holds nothing to convert on a wire that keeps arrays as they
+are, comes back unchanged (the same HashRef). Croaks on a part the wire
+cannot carry. This is the per-message step of L</chat_messages>; official for
+wrappers of an engine, such as L<Langertha::Chat>, that build their own
+message list.
+
+=cut
 
 # One hash part of a Gemini message. A part without `type` is already native
 # (text, inline_data / inlineData, fileData / file_data, functionCall, ...) and
@@ -583,15 +615,27 @@ C<< <engine class> request failed: ... >> text).
 # (OpenAIResponses) refuses although it inherits a chat_stream_request from
 # its envelope role. can() stays for a composer of Role::Streaming that has no
 # request builder.
-sub _can_stream {
+sub can_stream {
   my ( $self ) = @_;
   return $self->supports('streaming') && $self->can('chat_stream_request');
 }
 
+=method can_stream
+
+    die "no streaming here" unless $engine->can_stream;
+
+True when this engine may stream a chat: it C<supports('streaming')> for the
+current C<chat_model> and has a C<chat_stream_request>. Every streaming entry
+point of the engine and of L<Langertha::Chat> asks this one question before it
+builds a request (ADR 0002), so a wrapper that streams through an engine asks
+it too.
+
+=cut
+
 sub chat_stream {
   my ( $self, @messages ) = @_;
   croak "".(ref $self)." does not support streaming"
-    unless $self->_can_stream;
+    unless $self->can_stream;
   return $self->chat_stream_request($self->chat_messages(@messages));
 }
 
@@ -784,7 +828,7 @@ has _warned_drops => (
 
 my $LANGERTHA_INTERNAL = qr/\A(?:Langertha|Moose|Class::MOP|Eval::Closure|Future)(?:::|\z)/;
 
-sub _langertha_carp {
+sub langertha_carp {
   my ( $self, $message, $once ) = @_;
   return if defined $once && $self->_warned_drops->{$once}++;
   my %internal;
@@ -795,6 +839,24 @@ sub _langertha_carp {
   carp $message;
   return;
 }
+
+=method langertha_carp
+
+    $engine->langertha_carp( ref($engine).": dropping foo -- ..." );
+    $engine->langertha_carp( $message, "foo=$value" );   # once per engine
+
+Warns C<$message> with L<Carp/carp>, reported at the first stack frame outside
+Langertha, Moose, Class::MOP, Eval::Closure and Future: the caller's own
+C<chat_f> / C<simple_chat> line, however deep in the engine the warning was
+raised. Under an event loop there may be no such frame; Carp then reports what
+it finds, it never dies. With a second argument the warning fires only the
+first time that key is seen on this engine instance (for a value that comes
+from an engine attribute and is the same on every request); without one it
+fires every time. Returns nothing. The one way request builders say they left
+a value off the wire (ADR 0025); official for engine authors and roles that
+build requests.
+
+=cut
 
 # karr #148 / #184: a couple of OpenAI-compatible serving stacks reject a
 # request that combines tools and a structured-output response_format with an
@@ -950,7 +1012,7 @@ sub _chat_rewrite_replaces_response_format {
     . "response_format; this engine carries a forced tool as a response_format "
     . "(no native named tool_choice), so the two conflict -- pick one"
     if exists $opts->{response_format};
-  $self->_langertha_carp( "".(ref $self).": the forced tool_choice '$name' is sent as a "
+  $self->langertha_carp( "".(ref $self).": the forced tool_choice '$name' is sent as a "
     . "response_format (no native named tool_choice); the engine's "
     . "response_format is replaced for this request",
     "response_format replaced by tool_choice $name" );
@@ -1068,7 +1130,7 @@ sub _model_scoped_wire_decisions {
 # per-request value, so it warns on every request (karr k247). Diagnostic
 # only: if the decisions cannot be computed, the request goes on unwarned and
 # its own path reports the error.
-sub _warn_model_override {
+sub warn_model_override {
   my ( $self, $method, $opts, $streaming ) = @_;
   my $override = $opts->{model};
   return unless defined $override && !ref $override && length $override;
@@ -1090,25 +1152,58 @@ sub _warn_model_override {
     } or return;
   }
   return unless @flipped;
-  $self->_langertha_carp( "".(ref $self).": $method got a per-request model '$override' "
+  $self->langertha_carp( "".(ref $self).": $method got a per-request model '$override' "
     . "that differs from chat_model '$configured'; model-scoped wire decisions follow "
     . "chat_model, and these differ for '$override': " . join( ', ', @flipped )
     . " -- use an engine whose chat_model is '$override'" );
   return;
 }
 
+=method warn_model_override
+
+    $engine->warn_model_override( 'chat_f', \%opts, $streaming );
+
+Warns (through L</langertha_carp>) when C<< $opts->{model} >> names another
+model than C<chat_model> and the model-scoped wire decisions the request
+uses (the capabilities it consults, C<tool_wire_format>, capability
+exclusions, the reasoning profile, the temperature gate, the response size
+and its key, native structured output) differ for it: those
+follow C<chat_model>, not the per-request model. C<$method> names the call in
+the warning, C<$opts> holds the request's options (C<tools>,
+C<response_format>, C<tool_choice>, ...), C<$streaming> is true for a
+streaming call. Silent when there is no override, it equals C<chat_model>,
+nothing differs, or the decisions cannot be computed. Never changes C<$opts>,
+never dies, returns nothing. L</chat_f> and the streaming entry points call it
+themselves; official for wrappers that pass a model of their own past them,
+such as L<Langertha::Chat>.
+
+=cut
+
 # The model a request goes to on a wire that names it in the URL (Gemini's
 # models/{model}:generateContent, AKI native's /api/call/{model}): the
 # per-request override when there is one (the same test as
-# _warn_model_override), else chat_model. The `model` key is taken out of
+# warn_model_override), else chat_model. The `model` key is taken out of
 # %extra either way: there it would only ride the body as an unknown field
 # while the URL still named chat_model (karr k357).
-sub _url_model {
+sub url_model {
   my ( $self, $extra ) = @_;
   my $override = delete $extra->{model};
   return $override if defined $override && !ref $override && length $override;
   return $self->chat_model;
 }
+
+=method url_model
+
+    my $model = $engine->url_model( \%extra );
+
+For a wire that names the model in the URL (Gemini's
+C<models/{model}:generateContent>, AKI native's C</api/call/{model}>): returns
+C<< $extra->{model} >> when it is a non-empty string, else C<chat_model>.
+Deletes the C<model> key from C<%$extra> either way, so it does not also ride
+the body. Official for engine authors whose request builder puts the model in
+the URL.
+
+=cut
 
 async sub chat_f {
   my ( $self, %opts ) = @_;
@@ -1117,7 +1212,7 @@ async sub chat_f {
   my @messages = ref $messages eq 'ARRAY' ? @$messages : ($messages);
 
   # Before any decision is taken for chat_model (karr k352).
-  $self->_warn_model_override( 'chat_f', \%opts, 0 );
+  $self->warn_model_override( 'chat_f', \%opts, 0 );
 
   # A Langertha::ServerTool needs a wire that takes server-side tools (k206).
   Langertha::ServerTool->check_engine( $self, $opts{tools} );
@@ -1436,10 +1531,10 @@ async sub chat_stream_realtime_f {
   my @messages = ref $messages eq 'ARRAY' ? @$messages : ($messages);
 
   croak "".(ref $self)." does not support streaming"
-    unless $self->_can_stream;
+    unless $self->can_stream;
 
   # Before any decision is taken for chat_model (karr k352).
-  $self->_warn_model_override( 'chat_stream_realtime_f', \%opts, 1 );
+  $self->warn_model_override( 'chat_stream_realtime_f', \%opts, 1 );
 
   # A Langertha::ServerTool needs a wire that takes server-side tools (k206).
   Langertha::ServerTool->check_engine( $self, $opts{tools} );
@@ -1649,7 +1744,7 @@ sub _rethrow_stream_error {
 # first and has already taken a forced named tool it could reroute. A value
 # ToolChoice cannot read (a provider-native choice) stays as given where the
 # wire has a tool_choice field at all, and is dropped with a carp where not.
-sub _gate_tool_choice {
+sub gate_tool_choice {
   my ( $self, $extra ) = @_;
   return unless exists $extra->{tool_choice};
   my $has_field = grep { $self->supports("tool_choice_$_") } qw( auto any none named );
@@ -1661,7 +1756,7 @@ sub _gate_tool_choice {
   unless ($tc) {
     return if $has_field;
     delete $extra->{tool_choice};
-    $self->_langertha_carp( "".( ref $self ).": dropping tool_choice -- this engine has no tool_choice "
+    $self->langertha_carp( "".( ref $self ).": dropping tool_choice -- this engine has no tool_choice "
       . "field and the value is not one Langertha can read; the model decides whether to call a tool" );
     return;
   }
@@ -1670,17 +1765,56 @@ sub _gate_tool_choice {
   delete $extra->{tool_choice};
   if ( $tc->type eq 'none' ) {
     my $tools = delete $extra->{tools};
-    $self->_langertha_carp( "".( ref $self ).": dropping tool_choice 'none' -- this engine does not "
+    $self->langertha_carp( "".( ref $self ).": dropping tool_choice 'none' -- this engine does not "
       . "support('tool_choice_none'); the request's tools are withheld instead" )
         if ref $tools eq 'ARRAY' && @$tools;
     return;
   }
-  $self->_langertha_carp( "".( ref $self ).": dropping tool_choice '"
+  $self->langertha_carp( "".( ref $self ).": dropping tool_choice '"
     . ( $tc->type eq 'tool' ? 'tool ' . ( $tc->name // '' ) : $tc->type )
     . "' -- this engine does not support('$cap'); the model decides whether to call a tool" )
       unless $tc->type eq 'auto';
   return;
 }
+
+=method gate_tool_choice
+
+    if ( my $tc = $engine->gate_tool_choice( \%extra ) ) {
+        $extra{tool_choice} = $tc->to( $engine->tool_wire_format );
+    }
+
+Decides the C<tool_choice> in C<%$extra> against this engine's
+C<tool_choice_*> capabilities (ADR 0002), in place. "Has the field" below
+means the engine supports at least one of C<tool_choice_auto>,
+C<tool_choice_any>, C<tool_choice_none> and C<tool_choice_named>.
+
+=over 4
+
+=item * No C<tool_choice> key: nothing happens, returns nothing.
+
+=item * C<tool_choice> is C<undef>: left in place when the engine has the
+field, otherwise deleted, silently. Returns nothing.
+
+=item * A value L<Langertha::ToolChoice> cannot read (a provider-native
+choice): left as given when the engine has the field, otherwise deleted with
+a warning. Returns nothing.
+
+=item * A readable value whose kind the engine supports (C<tool_choice_auto>,
+C<_any>, C<_none>, or C<_named> for a named tool): left in C<%$extra> as
+given, and the L<Langertha::ToolChoice> is returned. The caller serializes it,
+since only the request builder knows its envelope.
+
+=item * A readable value whose kind the engine does not support: deleted,
+returns nothing. C<auto> goes silently; C<none> also deletes C<tools>, so
+"call no tool" holds, and warns only when that list was non-empty; any other
+kind (C<any>, a named tool) warns.
+
+=back
+
+Every warning goes through L</langertha_carp>. Official for engine authors and
+envelope roles: every request builder whose wire may lack the field calls it.
+
+=cut
 
 # parallel_tool_use -> parallel_tool_calls, in place, for the Chat Completions
 # and Responses builders alike (streaming too, karr k240); Ollama native and
@@ -1690,7 +1824,7 @@ sub _gate_tool_choice {
 # Emitted only where the engine supports('parallel_tool_use') (karr k241, ADR
 # 0002); a value the caller set that the gate drops carps (ADR 0025
 # drop+carp), nothing set stays silent.
-sub _parallel_tool_calls_kwarg {
+sub parallel_tool_calls_kwarg {
   my ( $self, $extra, $controls ) = @_;
   return unless exists $extra->{tools} && !exists $extra->{parallel_tool_calls};
   my ( $ptu, $from_attr );
@@ -1703,7 +1837,7 @@ sub _parallel_tool_calls_kwarg {
   }
   return unless defined $ptu;
   unless ( $self->supports('parallel_tool_use') ) {
-    $self->_langertha_carp( "".( ref $self ).": dropping parallel_tool_use -- this engine does not "
+    $self->langertha_carp( "".( ref $self ).": dropping parallel_tool_use -- this engine does not "
       . "support('parallel_tool_use'); the provider decides how many tool calls a turn has",
       $from_attr ? "parallel_tool_use=$ptu" : undef );
     return;
@@ -1711,6 +1845,22 @@ sub _parallel_tool_calls_kwarg {
   $extra->{parallel_tool_calls} = $ptu ? JSON->true : JSON->false;
   return;
 }
+
+=method parallel_tool_calls_kwarg
+
+    $engine->parallel_tool_calls_kwarg( \%extra, $controls );
+
+Sets C<< $extra->{parallel_tool_calls} >> to a JSON boolean from the
+request's C<parallel_tool_use> control (C<< $controls->{parallel_tool_use} >>)
+or, without one, the engine's C<parallel_tool_use> attribute. Only when
+C<%$extra> has C<tools> and no C<parallel_tool_calls> of its own (the caller's
+explicit value wins). On an engine that does not C<supports('parallel_tool_use')>
+nothing is set, and a value that was given warns through L</langertha_carp>
+(an attribute value once per engine). Returns nothing. Official for engine
+authors and envelope roles whose wire has a C<parallel_tool_calls> field, or
+that need the drop warning.
+
+=cut
 
 # The one path that puts a caller's tools list on the wire, for chat_f and
 # chat_stream_realtime_f alike (karr k221, k227; ADR 0001). A tools list is
@@ -1752,12 +1902,12 @@ sub _hermes_prompt_tools {
   my $choice = defined $given ? Langertha::ToolChoice->from_hash($given) : undef;
   my $type   = $choice ? $choice->type : '';
   if ( $type eq 'none' ) {
-    $self->_langertha_carp( "".(ref $self).": tool_choice none on the hermes tool wire: "
+    $self->langertha_carp( "".(ref $self).": tool_choice none on the hermes tool wire: "
       . "the tools were withheld from the system prompt" )
       if ref $tools eq 'ARRAY' && @$tools;
     return ( $conversation, 0 );
   }
-  $self->_langertha_carp( "".(ref $self).": tool_choice is ignored on the hermes tool wire "
+  $self->langertha_carp( "".(ref $self).": tool_choice is ignored on the hermes tool wire "
     . "(tools ride the system prompt, which cannot force a tool)" )
     if defined $given && $type ne 'auto';
   return ( $conversation, 0 ) unless ref $tools eq 'ARRAY' && @$tools;
@@ -1875,7 +2025,7 @@ its usage on a content-less chunk after the final one.
 # model and finish reason they named, the stream's usage and timing, and the
 # engine's rate limit. No id: a chunk does not carry the provider's
 # response id.
-sub _stream_response {
+sub aggregate_response {
   my ( $self, $chunks, $timing ) = @_;
   my ( $model, $finish_reason );
   for my $chunk (@$chunks) {
@@ -1901,6 +2051,21 @@ sub _stream_response {
       ? ( rate_limit => $self->rate_limit ) : (),
   );
 }
+
+=method aggregate_response
+
+    my $response = $engine->aggregate_response( \@chunks, \%timing );
+
+Returns a finished stream as one L<Langertha::Response>: the joined text,
+thinking and tool calls of the L<Langertha::Stream::Chunk>s, the last C<model>
+and C<finish_reason> they named, the stream's C<usage> (see
+L</aggregate_usage>), the C<%timing> keys that are defined and the engine's
+current C<rate_limit>. It carries no C<id>: a chunk does not carry the
+provider's response id. Dies when a chunk holds a value the Response
+refuses. Official for wrappers that stream through an engine and hand the
+result on as a Response, such as L<Langertha::Chat>'s plugin hooks.
+
+=cut
 
 =method simple_chat_stream_realtime_f
 

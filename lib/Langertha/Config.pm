@@ -335,7 +335,7 @@ L</clear_cache> does not remove the classes.
 
 # Langertha frames (and Moose's wrappers around them) are skipped, so a croak
 # from an around, a BUILD hook or a builder names the caller's ->engine /
-# ->new / accessor line, as Role::Chat::_langertha_carp does for warnings.
+# ->new / accessor line, as Role::Chat::langertha_carp does for warnings.
 my $INTERNAL = qr/\A(?:Langertha|Moose|Class::MOP|Eval::Closure)(?:::|\z)/;
 
 sub croak_at_caller {

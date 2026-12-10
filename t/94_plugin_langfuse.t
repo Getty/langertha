@@ -445,7 +445,7 @@ subtest 'Chat with Langfuse + tools creates spans for tool calls' => sub {
     sub _hermes_lift            { Langertha::Role::Tools::_hermes_lift(@_) }
     sub tool_loop_calls         { Langertha::Role::Tools::tool_loop_calls(@_) }
     sub _tool_loop_tools        { Langertha::Role::Tools::_tool_loop_tools(@_) }
-    sub _langertha_carp { Carp::carp($_[1]) }
+    sub langertha_carp { Carp::carp($_[1]) }
 
     sub think_tag_filter { 0 }
 

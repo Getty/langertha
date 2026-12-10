@@ -12,7 +12,7 @@ use Langertha::Engine::Ollama;
 # karr k331: native /api/chat Message.content is a Go string (api/types.go),
 # so an OpenAI-style array of text parts sent verbatim is a 400 ("cannot
 # unmarshal array into ... string"). Gateways forward exactly that shape. The
-# ollama branch of _normalize_content_blocks joins text with "\n" and lifts
+# ollama branch of normalize_content_blocks joins text with "\n" and lifts
 # images into the sibling images[] array; it must run for every array
 # content, not only one that happens to hold a Langertha::Content object.
 

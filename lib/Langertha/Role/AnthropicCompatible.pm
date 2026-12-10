@@ -404,7 +404,7 @@ sub _temperature_kwargs {
   my $once = exists $controls->{temperature} ? undef
     : 'temperature=' . $temp . ' model=' . ( $self->can('chat_model') ? $self->chat_model // '' : '' );
   unless ( $self->supports('temperature') ) {
-    $self->_langertha_carp( "".( ref $self ).": dropping temperature=$temp -- model '"
+    $self->langertha_carp( "".( ref $self ).": dropping temperature=$temp -- model '"
       . ( $self->chat_model // '' )
       . "' does not take a temperature (rejected or fixed server-side); "
       . "unset temperature to silence this",
@@ -498,11 +498,11 @@ sub _normalize_tool_params {
   my ( $self, $extra, $controls ) = @_;
 
   # The claimed capability decides emission, as on the other envelopes
-  # (Role::Chat::_gate_tool_choice, ADR 0002 k239 Update): a forced choice the
+  # (Role::Chat::gate_tool_choice, ADR 0002 k239 Update): a forced choice the
   # model rejects (its model_capability_corrections clear tool_choice_named /
   # tool_choice_any, k393) drops with a
   # carp; an unreadable value still passes through untouched.
-  if ( my $tc = $self->_gate_tool_choice($extra) ) {
+  if ( my $tc = $self->gate_tool_choice($extra) ) {
     $extra->{tool_choice} = $tc->to( $self->tool_wire_format );
   }
 

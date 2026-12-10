@@ -380,7 +380,7 @@ sub _trailing_turns {
     $last_assistant = $i if ref $msg eq 'HASH' && ( $msg->{role} // '' ) eq 'assistant';
   }
   return $messages unless defined $last_assistant;
-  $self->_langertha_carp( "".( ref $self ).": LM Studio native has no multi-turn "
+  $self->langertha_carp( "".( ref $self ).": LM Studio native has no multi-turn "
     . "history; sending only the trailing user turn(s); use ->openai/->anthropic "
     . "or previous_response_id" );
   return [ @{$messages}[ $last_assistant + 1 .. $#{$messages} ] ];
@@ -415,7 +415,7 @@ sub _lmstudio_tool_kwargs {
       . "(the ->openai / ->anthropic methods) for tool calling"
         if defined $tools && ( ref $tools ne 'ARRAY' || @$tools );
   }
-  $self->_gate_tool_choice($extra);
+  $self->gate_tool_choice($extra);
   return;
 }
 
