@@ -415,8 +415,8 @@ saying what HTTP said.
 
 The rules that produce C<kind> and C<is_retryable> are data in
 L<Langertha::Error/default_rules>. To classify differently, for your gateway or
-for a provider the rules do not know, subclass L<Langertha::Error>, and tell
-your engine to throw the subclass.
+for a provider the rules do not know, subclass L<Langertha::Error>, and give
+the engine that class as C<error_class>.
 
 The rules are not configurable in an engine file (ADR 0043): such a section is
 refused. This is code.
@@ -449,9 +449,10 @@ a pattern that does not compile; the message names the rule:
     rules: kind rule 1: a kind rule cannot match on kind
     rules: kind rule 1 carries both kind and retryable
 
-The rules are compiled once per class, when the first error of that class is
-classified, so a bad rule shows when someone first reads C<kind>, not when the
-error is thrown. Check them in a test of your own:
+The rules are compiled once per class. An engine constructed with
+C<error_class> compiles them right there, so a bad rule stops the constructor
+and names the rule. Used without an engine, the class compiles them when its
+first error is classified. Either way you can check them in a test of your own:
 
     My::Error->compile_rules( My::Error->default_rules );   # dies, naming the rule
 
@@ -482,31 +483,40 @@ and return what C<compile_rules> makes of a structure.
 
 =head2 Telling an engine to use it
 
-B<There is no public, documented way to do this.> Every engine builds its errors
-through one private method, C<_error_class>, defined in L<Langertha::Role::HTTP>
-(it returns C<Langertha::Error>), and a subclass of an engine can override it.
-It works at the time of writing, and it is not covered by a test, not
-documented in L<Langertha::Role::HTTP> and starts with an underscore: it may
-change without notice. Do not depend on it in a program that you do not read
-again after an upgrade.
+Give the engine the class name as C<error_class>
+(L<Langertha::Role::HTTP/error_class>):
 
-    package My::OpenAI;
-    use Moose;
-    extends 'Langertha::Engine::OpenAI';
+    use My::Error;
 
-    sub _error_class { 'My::Error' }
+    my $engine = Langertha::Engine::OpenAI->new(
+      api_key     => $key,
+      error_class => 'My::Error',
+    );
 
-    __PACKAGE__->meta->make_immutable;
+The class must be loaded and must be a subclass of L<Langertha::Error>;
+otherwise the constructor refuses:
 
-Run on three failures, an OpenAI engine and C<My::OpenAI> (the error is built
-from an OpenAI-shaped C<402>, a C<503> whose message names a maintenance
-window, and a plain C<503>):
+    Langertha::Engine::OpenAI: error_class 'Not::Loaded' is not loaded; load it (use Not::Loaded;) before constructing the engine
 
-    Langertha::Engine::OpenAI
+The engine does not load the class for you, and neither an engine file nor an
+environment variable can name it: which code runs is decided in code.
+
+Every failure the engine reports is then thrown as that class, on all paths
+described in L</WHAT THROWS IT, AND WHAT DOES NOT>, and so are the failures of the
+engines derived from it (C<whisper>, C<openai>, C<anthropic>, clones, an engine
+of your own name built with C<< Langertha->engine >>). One exception to what the rules decide: a
+request that got no answer is always kind C<transport>, whatever the rules say;
+the object is still of your class.
+
+Run on three failures, once with the default class and once with C<My::Error>
+(the error is built from an OpenAI-shaped C<402>, a C<503> whose message names
+a maintenance window, and a plain C<503>):
+
+    error_class => Langertha::Error
       402 Payment required         -> Langertha::Error kind=unknown retryable=0
       503 ... maintenance window   -> Langertha::Error kind=unknown retryable=1
       503 Overloaded               -> Langertha::Error kind=unknown retryable=1
-    My::OpenAI
+    error_class => My::Error
       402 Payment required         -> My::Error kind=quota retryable=0
       503 ... maintenance window   -> My::Error kind=unknown retryable=0
       503 Overloaded               -> My::Error kind=unknown retryable=1

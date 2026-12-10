@@ -15,6 +15,7 @@ use Encode ();
 use File::Spec;
 
 use Future::Exception;
+use Langertha::Config ();
 use Langertha::Error;
 use Langertha::Request::HTTP;
 use HTTP::Request::Common ();
@@ -184,6 +185,94 @@ sub _connect_pin_error {
   return "connect_address $address cannot be applied through the user_agent passed in ("
     . ( Scalar::Util::blessed($ua) // ref($ua) || 'not an object' ) . '); pass a Langertha::HTTP::UserAgent built with'
     . " connect_host => '$host', connect_address => '$address', or let the engine build its user_agent";
+}
+
+has error_class => (
+  is      => 'ro',
+  isa     => 'Str',
+  default => 'Langertha::Error',
+  trigger => sub { $_[0]->_check_error_class },
+);
+
+=attr error_class
+
+    package My::Error;
+    use Moose;
+    extends 'Langertha::Error';
+    sub default_rules { ... }   # or classification_rules, read_provider_error
+    __PACKAGE__->meta->make_immutable;
+
+    package main;
+    my $engine = Langertha::Engine::OpenAI->new(
+      api_key     => $key,
+      error_class => 'My::Error',
+    );
+
+The class every failure of this engine is thrown as: a non-2xx answer, an
+error inside a C<200> body or an open stream, a C<200> that is no usable
+answer, a request that got no answer (kind C<transport>), the model probe, on
+both transports and through L<Langertha::Chat> and L<Langertha::Embedder>.
+Default L<Langertha::Error>. A subclass changes how failures are classified
+(L<Langertha::Error/CUSTOMISING THE CLASSIFICATION>); the error text stays the
+same.
+
+A constructor argument only, never read from the engine configuration file or
+the environment. The value must be a class name, the class must already be
+loaded (C<use My::Error;> first) and be a subclass of L<Langertha::Error>;
+the engine does not load a class by name, and croaks at construction
+otherwise, at the line that called C<new>.
+
+Its classification rules are compiled at construction too, by calling
+C<classification_rules> on the B<class> (C<< My::Error->classification_rules >>,
+once per class, the result kept for every later error): a rule that does not
+compile fails the engine, not the first failed call. So a subclass's
+C<classification_rules> (and C<default_rules>) must not read the data of an
+error instance; there is none at that point.
+
+Engines derived from this one carry it: clones,
+L<Langertha::Engine::OpenAI/whisper>, C<< Ollama->openai >>,
+C<< LMStudio->openai >> / C<< ->anthropic >>, C<< AKI->openai >> /
+C<< ->anthropic >>.
+
+An engine subclass that overrides the private C<_error_class> method (the way
+before this attribute existed) still wins over C<error_class>; that is kept
+for compatibility, new code passes C<error_class>.
+
+=cut
+
+# Whether $package has a symbol table with anything in it (a sub, @ISA, a
+# variable), looked up without creating it: the name is never loaded.
+sub _package_defined {
+  my ( $package ) = @_;
+  my $stash = \%main::;
+  for my $part ( split /::/, $package ) {
+    return 0 unless exists $stash->{"${part}::"};
+    $stash = *{ $stash->{"${part}::"} }{HASH};
+    return 0 unless $stash;
+  }
+  return scalar grep { !/::\z/ } keys %$stash;
+}
+
+# Runs once, when error_class is passed (the default needs no check). The
+# croaks name the line that built the engine (croak_at_caller), not Moose's
+# generated constructor.
+sub _check_error_class {
+  my ($self) = @_;
+  my $class = $self->error_class;
+  my $engine = ref $self;
+  my $refuse = sub { Langertha::Config->croak_at_caller("$engine: error_class '$class' $_[0]") };
+  $refuse->('is not a class name (Name or Name::Space)')
+    unless $class =~ /\A[A-Za-z_]\w*(?:::\w+)*\z/;
+  $refuse->("is not loaded; load it (use $class;) before constructing the engine")
+    unless _package_defined($class);
+  $refuse->('is not a subclass of Langertha::Error') unless $class->isa('Langertha::Error');
+  my $error;
+  {
+    local $@;
+    eval { $class->_compiled_rules; 1 } or $error = $@ || 'unknown error';
+  }
+  $refuse->("cannot be used: its classification rules do not compile: $error") if defined $error;
+  return;
 }
 
 has response_max_bytes => (
@@ -481,8 +570,10 @@ sub _request_failed_message {
     .( length $body ? " - ".$body : "" );
 }
 
-# The class every provider failure of this engine is thrown as (karr k389).
-sub _error_class { 'Langertha::Error' }
+# The class every provider failure of this engine is thrown as (karr k389):
+# the public error_class (karr k466). Every builder calls this, so a subclass
+# that overrode it before error_class existed keeps working.
+sub _error_class { $_[0]->error_class }
 
 # What every Langertha::Error of this engine carries besides the failure
 # itself: the engine class, its model, and the rate limit recorded from the

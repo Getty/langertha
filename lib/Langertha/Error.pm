@@ -122,6 +122,56 @@ refusal, a name that does not resolve, a body that cannot be read, a redirect
 L<Langertha::HTTP::Redirect> refused (which keeps its C<3xx> status), anything
 not recognised.
 
+=head1 CUSTOMISING THE CLASSIFICATION
+
+The classification is code, not configuration (the engine configuration file
+has no section for it). Subclass Langertha::Error, override
+L</default_rules> (to add to the built-in rules or replace them),
+L</classification_rules> (to build the compiled rules some other way) or
+L</read_provider_error> (to read a provider's error body differently), and
+construct the engine with L<Langertha::Role::HTTP/error_class>:
+
+    package My::Error;
+    use Moose;
+    extends 'Langertha::Error';
+
+    # Your rules go first: the first match wins.
+    around default_rules => sub {
+      my ( $orig, $class, @args ) = @_;
+      my $rules = $class->$orig(@args);
+      unshift @{ $rules->{kind} },
+        { match => { status => 402 }, kind => 'quota' };
+      unshift @{ $rules->{retryable} },
+        { match => { status => 503, message => '\bmaintenance\b' }, retryable => 0 };
+      return $rules;
+    };
+
+    __PACKAGE__->meta->make_immutable;
+
+    package main;
+    use Langertha::Engine::Virtual;
+    use Langertha::Virtual::Rules qw( error );
+
+    my $engine = Langertha::Engine::Virtual->new(
+      error_class => 'My::Error',
+      rules       => [ pay => error( 402, 'Payment required' ) ],
+    );
+
+    eval { $engine->simple_chat('pay') };
+    print ref($@), ' kind=', $@->kind, ' retryable=', $@->is_retryable, "\n";
+    # My::Error kind=quota retryable=0
+
+The engine throws C<My::Error> on every failure it reports (see
+L<Langertha::Role::HTTP/error_class>), and so do the engines derived from it.
+What changes is L</kind> and L</is_retryable>: the text is the base class's
+text for the same failure, unless the subclass overrides L</as_string> too,
+and C<< $@->isa('Langertha::Error') >> still holds. A failure without an HTTP
+answer stays kind C<transport>, with L</is_retryable> decided from its cause:
+the rules are not asked for it (L</KINDS>). The engine compiles the rules of
+its C<error_class> when it is constructed, by calling L</classification_rules>
+on the class, so a rule that does not compile fails there, with the rule's
+own error, and the rules cannot depend on the data of one error.
+
 =cut
 
 has message => (
@@ -674,8 +724,9 @@ the raw body, which may echo the user's input. Machine-readable codes come
 first, prose second (gated on the statuses the providers answer with), the
 HTTP status last. Plain strings and numbers only, no code references. To
 classify by other rules, subclass Langertha::Error and override
-L</classification_rules> or L</default_rules> (the engine configuration file
-has no section for them).
+L</classification_rules> or L</default_rules>, and give the engine that class
+as L<Langertha::Role::HTTP/error_class> (the engine configuration file has no
+section for them; see L</CUSTOMISING THE CLASSIFICATION>).
 
 =cut
 

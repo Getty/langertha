@@ -183,6 +183,7 @@ sub openai {
     api_key => $api_key,
     # The pin carries over while the url stays on its host (karr k375).
     $self->_connect_address_for( exists $args{url} ? $args{url} : $url.'/v1' ),
+    error_class => $self->error_class,
     $self->has_system_prompt ? ( system_prompt => $self->system_prompt ) : (),
     $self->has_temperature ? ( temperature => $self->temperature ) : (),
     %args,
@@ -213,6 +214,7 @@ sub anthropic {
     model => $self->model,
     api_key => $api_key,
     $self->_connect_address_for( exists $args{url} ? $args{url} : $self->url ),
+    error_class => $self->error_class,
     $self->has_system_prompt ? ( system_prompt => $self->system_prompt ) : (),
     $self->has_temperature ? ( temperature => $self->temperature ) : (),
     %args,

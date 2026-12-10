@@ -93,6 +93,7 @@ sub openai {
     defined $self->api_key ? ( api_key => $self->api_key ) : (),
     # The pin carries over while the url stays on its host (karr k375).
     $self->_connect_address_for( exists $args{url} ? $args{url} : $self->url.'/v1' ),
+    error_class => $self->error_class,
     $self->embedding_model ? ( embedding_model => $self->embedding_model ) : (),
     $self->chat_model ? ( chat_model => $self->chat_model ) : (),
     $self->has_system_prompt ? ( system_prompt => $self->system_prompt ) : (),

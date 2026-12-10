@@ -210,6 +210,7 @@ sub _build_whisper {
     user_agent_agent    => $self->user_agent_agent,
     $self->has_user_agent_timeout ? ( user_agent_timeout => $self->user_agent_timeout ) : (),
     defined $self->connect_address ? ( connect_address => $self->connect_address ) : (),
+    error_class         => $self->error_class,
   );
 }
 

@@ -100,8 +100,9 @@ L<Langertha::Role::Configured/Response sizes> for how a size is chosen, and
 L</response_size_for>.
 
 Two sections of earlier drafts are refused with a message saying where the
-setting went: C<errors> (error classification is code: set
-C<classification_rules> in an own subclass of L<Langertha::Error>) and
+setting went: C<errors> (error classification is code: override
+C<classification_rules> in an own subclass of L<Langertha::Error> and pass
+it to the engine as L<Langertha::Role::HTTP/error_class>) and
 C<response_sizes> (now C<defaults.response_size>), with or without C<+> or
 C<->.
 
@@ -231,7 +232,8 @@ my @SECTIONS = qw(
 # that says where the setting went.
 my %RETIRED_SECTION = (
   errors => 'error classification is not configurable in an engine file; it is code: '
-    . 'set classification_rules in an own subclass of Langertha::Error',
+    . 'override classification_rules in an own subclass of Langertha::Error and construct the engine'
+    . " with error_class => 'My::Error'",
   response_sizes => 'the response_sizes rule list is gone; write the sizes as defaults.response_size, '
     . "a number or a map of model id, /pattern/ or default to the size, e.g.\n"
     . "  defaults:\n    response_size:\n      kimi-k3: 9000\n      /^kimi-/: 4096\n      default: 2048",

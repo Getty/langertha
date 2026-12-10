@@ -27,8 +27,19 @@ Revision history for Langertha
       server failures, that is status 500, 502, 503 or 504, or a failure
       reported inside a 200 body or an open stream. A 429 or 400 that
       mentions "out of memory" is no longer counted as not retryable.
-      Classification is customised by subclassing Langertha::Error and
-      overriding classification_rules.
+      Classification is customised by subclassing Langertha::Error,
+      overriding classification_rules and passing the class as the
+      engine's error_class.
+
+    - Engines take error_class => 'My::Error', a loaded subclass of
+      Langertha::Error. It is checked when the engine is constructed and
+      its rules are compiled there, so a broken rule stops the
+      constructor. Every failure of the engine, and of the engines
+      derived from it (whisper, ->openai, ->anthropic, clones), is thrown
+      as that class. It is a constructor argument only: no engine file
+      and no environment variable can name it, and the class is never
+      loaded for you. A request that got no answer stays kind
+      "transport" whatever the subclass's rules say.
 
     - The _f methods fail with the Langertha::Error alone, so ->get and
       await throw the object itself. The category Net::Async::HTTP

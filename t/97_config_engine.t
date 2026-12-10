@@ -124,10 +124,11 @@ rejects( v1( { capabilities => [ { match => 'm', vision => 1 } ] } ), qr/capabil
 rejects( v1( { reasoning_profiles => [ { match => 'm', effort => 'high' } ] } ),
   qr/reasoning_profiles\[0\]: unknown key 'effort'/, 'unknown key in a profile' );
 # Error classification is code (maintainer answer Q48): the section is refused
-# in every form, pointing to the place that configures it.
+# in every form, pointing to the place that configures it: a subclass of
+# Langertha::Error, given to the engine as error_class (karr k466).
 for my $key (qw( errors +errors -errors )) {
   rejects( v1( { $key => $key eq '-errors' ? ['x'] : { kind => [] } } ),
-    qr/'\Q$key\E': error classification is not configurable in an engine file; .*classification_rules.*Langertha::Error/s,
+    qr/'\Q$key\E': error classification is not configurable in an engine file; .*classification_rules.*Langertha::Error.*error_class => 'My::Error'/s,
     "the $key section" );
 }
 rejects( v1( { learned => { m => { tools_native => 1 } } } ), qr/learned\.m: unknown key 'tools_native'/,

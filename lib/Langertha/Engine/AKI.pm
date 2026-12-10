@@ -382,6 +382,7 @@ sub openai {
   }
   return Langertha::Engine::AKIOpenAI->new(
     api_key => $self->api_key,
+    error_class => $self->error_class,
     $self->has_system_prompt ? ( system_prompt => $self->system_prompt ) : (),
     $self->has_temperature ? ( temperature => $self->temperature ) : (),
     %args,
@@ -413,6 +414,7 @@ sub anthropic {
   }
   return Langertha::Engine::AKIAnthropic->new(
     api_key => $self->api_key,
+    error_class => $self->error_class,
     $self->has_system_prompt ? ( system_prompt => $self->system_prompt ) : (),
     $self->has_temperature ? ( temperature => $self->temperature ) : (),
     %args,
