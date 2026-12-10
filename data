@@ -1,0 +1,14 @@
+---
+class: standard
+created: 2026-12-10T09:25:16Z
+id: 475
+priority: low
+status: backlog
+tags:
+- adr
+- docs
+title: 'ADR 0015 Decision 3 and ADR 0009 point 4 are out of date after k462: add pointers'
+updated: 2026-12-10T09:25:16Z
+---
+
+From the adr-auditor (2026-12-10). ADR 0015 Decision 3 says "Both dialect roles call" generation_kwargs_for and cites old line numbers: since k462 all three envelope roles do. ADR 0009 point 4 says every reasoning field 400s on a non-reasoning model, implying the flag stays on: Engine::OpenAI now clears it per model (ADR 0019 k462 Update). Add italic pointers. Also decide: an OpenAIResponses with an explicit cache_wire_format => anthropic plus prompt_cache => 1 now sends cache_control on /v1/responses (before: no cache field) - leave as the caller's choice or carp.
