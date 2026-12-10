@@ -1,0 +1,27 @@
+---
+claimed_at: 2026-12-10T09:28:30Z
+claimed_by: claude
+class: standard
+completed: 2026-12-10T09:28:30Z
+created: 2026-12-10T05:24:02Z
+id: 462
+priority: medium
+started: 2026-12-10T08:54:04Z
+status: done
+tags:
+- wire
+- capabilities
+- reasoning
+- '0.600'
+title: 'Wire drift found while writing the Manual: OpenAIResponses claims prompt_cache_key
+  but never sends it; gpt-4.1 has the full reasoning-level vocabulary'
+updated: 2026-12-10T09:28:30Z
+---
+
+Found by the pod-writer for Langertha::Manual::Reasoning (k459, 2026-12-10), from built request bodies, not live-verified. (1) OpenAIResponses: supports(prompt_cache_key) is true, but the request body never carries the key - either send it on the responses wire (check the provider docs) or clear the flag. (2) Reasoning::Profile gives gpt-4.1 the full level vocabulary, so reasoning_effort on a non-reasoning model is sent and the provider answers its own 400 - decide whether the profile should mark it as not reasoning (drop + carp, as elsewhere). (3) ADR 0025 wording vs code: the temperature is also dropped when no effort is set on a model that reasons by default (all but the gpt-5.1 / 5.2 / 5.4 line) - the ADR and CLAUDE.md say "gated on resolved reasoning effort"; reconcile the text or the code. Validate against provider reality first (langertha-llm-advisor).
+
+2026-12-10 08:57 wire-worker: scope = points 1 (Responses prompt_cache_key) and 2 (OpenAI non-reasoning effort) per dispatch; point 3 (ADR 0025 wording) not in this dispatch. Red first: new t/47_openai_nonreasoning_effort.t, 89 of 192 fail before the fix (supports('reasoning_effort') true + effort on both wires for gpt-4.1/4o-mini/chatgpt-4o-latest/gpt-3.5-turbo/gpt-5(.1)-chat-latest; prompt_cache_key absent on both Responses builders). HEAD request bodies captured for the comparison.
+
+2026-12-10 09:06 Done (points 1+2; point 3 ADR 0025 wording was not in this dispatch). (1) ResponsesCompatible chat_request/chat_stream_request call generation_kwargs_for instead of reasoning_kwargs_for: OpenAIResponses now sends top-level prompt_cache_key (attr + per-request); HEAD-vs-tree body sweep (OpenAIResponses/OpenAI x 10 models x 6 attr x 7 request combos x both builders, Perplexity x same): only prompt_cache_key added / effort dropped where intended, Perplexity byte-identical, no cache_control. (2) Engine::OpenAI model_capability_corrections row qr/\A(?:gpt-4|gpt-3\.5|chatgpt-|gpt-5(?:\.\d)?-chat)/ => {reasoning_effort=>0}, silent drop via the reasoning_kwargs_for gate; inherited by OpenAIResponses and config-only engines on OpenAI; Profile rows unchanged. Every hit id is is_reasoning_model=0 in the Profile; no reasoning id hit; gpt-5.10-chat / ft:* / openai/gpt-4.1 not hit. Side effect: thinking_budget on these models was a croak, now silently dropped (same as MiniMax). Tests: new t/47_openai_nonreasoning_effort.t (red 89/192 before fix); t/46 + t/78 OpenAI cases moved to an unlisted id (claim = helper plumbing); t/47 golden regenerated (only 22 gpt-4o-mini rows lose reasoning_effort / the budget croak). maint/test PASS 287 files, 14 live t/8x skipped; perlcritic clean. Manual lines to revisit: Reasoning.pod 239-243, 350-352, 364-369; Capabilities.pod 58-62, 185-188.
+
+2026-12-10 09:28 Committed d4d2318. Points 1 (prompt_cache_key on /v1/responses) and 2 (no reasoning_effort on non-reasoning OpenAI models) fixed. Point 3 was a wording issue only: the CLAUDE.md 0025 line, corrected in this commit; code and ADR 0025 were right. Follow-ups: k470, k471, k472, k473, k474, k475. Provider facts documentation-derived; a live check of prompt_cache_key on /v1/responses and of the 400 on gpt-4.1 needs approval.
