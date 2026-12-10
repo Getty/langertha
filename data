@@ -1,0 +1,14 @@
+---
+class: standard
+created: 2026-12-10T01:52:19Z
+id: 458
+priority: low
+status: backlog
+tags:
+- llm
+title: 'Usage: read DeepSeek prompt_cache_hit_tokens; verify the /anthropic shims''
+  prompt_cache claim'
+updated: 2026-12-10T01:52:19Z
+---
+
+Advisor finding of 2026-12-10 while checking prompt caching for langertha-raider k206. DeepSeek reports prompt_cache_hit_tokens / prompt_cache_miss_tokens; Usage reads neither. The /anthropic shims (AKI, LMStudio, MiniMax, Moonshot) inherit supports(prompt_cache) because only prompt_cache_key is cleared in AnthropicBase; whether each accepts a top-level cache_control is not verified.
