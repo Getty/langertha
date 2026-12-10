@@ -242,6 +242,7 @@ sub _request_model {
   return undef unless blessed($request) && $request->can('content');
   my $content = $request->content;
   return undef unless defined $content && length $content && $content =~ /\A\s*\{/;
+  local $@;
   my $data = eval { JSON::MaybeXS->new( utf8 => 1 )->decode($content) };
   return ref $data eq 'HASH' && defined $data->{model} && !ref $data->{model} ? "$data->{model}" : undef;
 }
@@ -380,6 +381,8 @@ has _provider => (
 
 sub _build__provider {
   my ( $self ) = @_;
+  # read_provider_error is a hook a subclass may override (see _build_kind).
+  local $@;
   my $data = $self->has_provider_data ? $self->provider_data : $self->_decoded_body;
   return $self->read_provider_error($data);
 }
@@ -388,6 +391,7 @@ sub _decoded_body {
   my ( $self ) = @_;
   my $body = $self->body;
   return undef unless defined $body && $body =~ /\A\s*[\[{]/;
+  local $@;
   my $data = eval { JSON::MaybeXS->new->decode($body) };
   return $data;
 }
@@ -510,8 +514,15 @@ has kind => (
   lazy_build => 1,
 );
 
+# The readers of the lazy attributes work on $_[0], which is $@ itself when a
+# caller writes $@->kind; an eval under the builder would empty it. The
+# builders run code a subclass may override (classification_rules,
+# default_rules, read_provider_error), so they localize $@ themselves. An
+# exception a hook throws still reaches the caller: die sets $@ after the
+# scope is left (perl 5.14 and later).
 sub _build_kind {
   my ( $self ) = @_;
+  local $@;
   my $rule = $self->_first_rule('kind');
   return $rule ? $rule->{kind} : 'unknown';
 }
@@ -532,6 +543,7 @@ has is_retryable => (
 
 sub _build_is_retryable {
   my ( $self ) = @_;
+  local $@;
   my $rule = $self->_first_rule('retryable');
   return $rule && $rule->{retryable} ? 1 : 0;
 }
@@ -623,7 +635,12 @@ sub default_rules {
           quota context_exceeded no_vision auth not_found content_filter
         )] }, retryable => 0 },
       # A broken GPU stays broken (langertha-holmgang).
-      { match => { message => [
+      # A server failure, so only on the statuses a server fails with: on any
+      # other the same words mean something else (maintainer, 2026-12-10).
+      # 200 is a failure inside a 200 body or an open stream without a
+      # three-digit provider code (see _facts): the request was accepted, the
+      # server failed.
+      { match => { status => [ 200, 500, 502, 503, 504 ], message => [
           '\bcuda\b', '\bout\s+of\s+memory\b', '\bdevice\s+lost\b', '\bhipError', '\brocm\s+error\b',
         ] }, retryable => 0 },
       { match => { code => [qw(
@@ -645,7 +662,9 @@ two ordered lists, C<kind> and C<retryable>, the first matching rule of each
 decides. A rule is C<< { match => {...}, kind => $kind } >> or
 C<< { match => {...}, retryable => 0|1 } >>; all keys of C<match> must match.
 Match keys: C<code>, C<type>, C<should_retry> (exact strings) and C<status>
-(a number), each a value or an ArrayRef of alternatives; C<code_prefix> (the
+(a number: L</classification_status>, and C<200> for a failure inside an open
+stream that names no three-digit status), each a value or an ArrayRef of
+alternatives; C<code_prefix> (the
 code starts with it); in the C<retryable> list also C<kind> (the decided
 L</kind>, so a request that cannot work as it is -- a used-up quota, a prompt
 over the context window -- is not retryable whatever its status); C<message>
@@ -653,8 +672,10 @@ is a pattern string or an ArrayRef of them, matched case-insensitively
 against the provider's own message (L</provider_message>) and never against
 the raw body, which may echo the user's input. Machine-readable codes come
 first, prose second (gated on the statuses the providers answer with), the
-HTTP status last. Plain strings and numbers only, no code references, so the
-same structure can come from a configuration file.
+HTTP status last. Plain strings and numbers only, no code references. To
+classify by other rules, subclass Langertha::Error and override
+L</classification_rules> or L</default_rules> (the engine configuration file
+has no section for them).
 
 =cut
 
@@ -693,6 +714,7 @@ sub compile_rules {
         if ( $key eq 'message' ) {
           $match{$key} = [ map {
             my $pattern = $_;
+            local $@;
             my $regex = eval { qr/$pattern/i };
             Carp::croak( "rules: $name: bad message pattern '$pattern': $@" ) unless $regex;
             $regex;
@@ -766,9 +788,21 @@ The status the rules see: L</status>, except for an error inside a C<200>
 body or an open stream (status C<200> or C<undef>), where the three-digit
 number the provider put into its error object counts (OpenRouter's
 C<error.code>, Gemini's numeric C<error.code>, llama.cpp / vLLM). L</status>
-itself keeps reporting what HTTP said.
+itself keeps reporting what HTTP said. Without such a number it is C<200>
+inside a body and C<undef> inside a stream; the C<status> match of the rules
+sees both as C<200>.
 
 =cut
+
+# What the status match of the rules sees: classification_status, and 200
+# for a failure inside an open stream without a three-digit provider code
+# (the stream was opened by a 200; classification_status keeps undef there).
+sub _rule_status {
+  my ( $self ) = @_;
+  my $status = $self->classification_status;
+  return $status if defined $status;
+  return ( $self->what // '' ) eq 'stream' ? 200 : undef;
+}
 
 sub clear_rule_cache {
   %compiled_rules_of = ();
@@ -787,7 +821,7 @@ sub _facts {
     code         => $self->code,
     code_prefix  => $self->code,
     type         => $self->type,
-    status       => $self->classification_status,
+    status       => $self->_rule_status,
     should_retry => $self->should_retry,
     message      => $self->provider_message,
     $list eq 'retryable' ? ( kind => $self->kind ) : (),

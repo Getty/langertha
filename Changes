@@ -18,7 +18,16 @@ Revision history for Langertha
       class. It carries the status, the provider's code and type,
       request_id, rate_limit, model and the response with its full body
       (the request inside is reduced to method and URL, without
-      credentials); "kind" and "is_retryable" are hints.
+      credentials); "kind" and "is_retryable" are hints, and its methods
+      can be called on $@ directly.
+
+    - Langertha::Error classification: the built-in rule for GPU failures
+      (CUDA, out of memory, device lost: not retryable) applies only to
+      server failures, that is status 500, 502, 503 or 504, or a failure
+      reported inside a 200 body or an open stream. A 429 or 400 that
+      mentions "out of memory" is no longer counted as not retryable.
+      Classification is customised by subclassing Langertha::Error and
+      overriding classification_rules.
 
     - The _f methods fail with the Langertha::Error alone, so ->get and
       await throw the object itself. The category Net::Async::HTTP

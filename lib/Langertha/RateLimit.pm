@@ -351,6 +351,9 @@ sub _parse_retry_after {
   return undef unless defined $value;
   ( my $trimmed = $value ) =~ s/\A\s+|\s+\z//g;
   return $trimmed + 0 if $trimmed =~ /\A[0-9]+(?:\.[0-9]+)?\z/;
+  # HTTP::Date runs evals; a caller may be reading this through $@
+  # ($@->rate_limit->retry_after on a Langertha::Error), so keep $@ as it is.
+  local $@;
   my $epoch = HTTP::Date::str2time($trimmed);
   return undef unless defined $epoch;
   $received //= Langertha::Moment->now_utc;
