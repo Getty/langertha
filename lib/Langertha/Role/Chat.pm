@@ -12,6 +12,7 @@ use Time::HiRes qw( gettimeofday tv_interval );
 use Langertha::ToolChoice;
 use Langertha::Tool;
 use Langertha::ServerTool;
+use Langertha::Stream::Aggregate;
 use Langertha::Role::Capabilities;
 
 requires qw(
@@ -1665,13 +1666,7 @@ sub _hermes_prompt_schema {
 
 sub aggregate_tool_calls {
   my ( $self, $chunks ) = @_;
-  return [] unless ref($chunks) eq 'ARRAY';
-  my @tcs;
-  for my $c (@$chunks) {
-    next unless eval { $c->has_tool_calls };
-    push @tcs, @{ $c->tool_calls };
-  }
-  return \@tcs;
+  return Langertha::Stream::Aggregate->tool_calls($chunks);
 }
 
 =method aggregate_tool_calls
@@ -1692,20 +1687,13 @@ block) in per-stream state and puts every finished call on exactly one chunk,
 so this helper only collects and never sees a call twice. See
 L<Langertha::Stream::Chunk/tool_calls> for the chunk each dialect uses.
 
+The same as L<Langertha::Stream::Aggregate/tool_calls>, which needs no engine.
+
 =cut
 
 sub aggregate_thinking {
   my ( $self, $chunks ) = @_;
-  return undef unless ref($chunks) eq 'ARRAY';
-  my $thinking = '';
-  my $seen = 0;
-  for my $c (@$chunks) {
-    my $t = eval { $c->has_thinking ? $c->thinking : undef };
-    next unless defined $t;
-    $thinking .= $t;
-    $seen = 1;
-  }
-  return $seen ? $thinking : undef;
+  return Langertha::Stream::Aggregate->thinking($chunks);
 }
 
 =method aggregate_thinking
@@ -1724,20 +1712,15 @@ parser fills C<Stream::Chunk-E<gt>thinking> from its own delta spelling (see
 L<Langertha::Stream::Chunk/thinking>); this helper just reassembles the
 fragments.
 
+The same as L<Langertha::Stream::Aggregate/thinking>, which needs no engine.
+
 =cut
 
-# Every dialect reports cumulative usage, but not always on the final chunk:
-# the OpenAI include_usage frame arrives after it (karr k298). The last chunk
-# that carries usage has the stream's totals.
+# The stream reducers are Langertha::Stream::Aggregate's, which needs no engine
+# (k447); these are the engine methods every caller has used.
 sub aggregate_usage {
   my ( $self, $chunks ) = @_;
-  return undef unless ref($chunks) eq 'ARRAY';
-  my $usage;
-  for my $c (@$chunks) {
-    my $u = eval { $c->has_usage ? $c->usage : undef };
-    $usage = $u if ref $u eq 'HASH';
-  }
-  return $usage;
+  return Langertha::Stream::Aggregate->usage($chunks);
 }
 
 =method aggregate_usage
@@ -1751,6 +1734,8 @@ did. Streamed usage is cumulative, so that is the whole stream's usage. Use it
 rather than reading the C<is_final> chunk: an OpenAI-compatible stream
 requested with C<stream_options =E<gt> { include_usage =E<gt> 1 }> reports
 its usage on a content-less chunk after the final one.
+
+The same as L<Langertha::Stream::Aggregate/usage>, which needs no engine.
 
 =cut
 

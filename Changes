@@ -16,6 +16,14 @@ Revision history for Langertha
       both, so engines keep the same methods; an engine author who wants
       langertha_carp without Role::Chat composes Role::Warnings.
 
+    - New Langertha::Stream::Aggregate: tool_calls / thinking / usage of a
+      stream's chunks, and openai_tool_call_deltas, the assembly of
+      Chat-Completions tool-call fragments into Langertha::ToolCall
+      objects. It needs no engine (no HTTP client, no OpenAPI spec), for
+      code that reads a provider stream itself. The engine methods
+      (aggregate_tool_calls, aggregate_thinking, aggregate_usage,
+      parse_stream_chunk) delegate to it; their results are unchanged.
+
     - New Langertha::Manual: pages that explain how the parts fit
       together, with examples that run. Langertha::Manual::Engines (using
       an engine and building your own), ::Capabilities, ::Tools,

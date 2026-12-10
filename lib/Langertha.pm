@@ -718,6 +718,10 @@ sub-seconds and numifies to the Unix epoch
 =item * L<Langertha::Stream::Chunk> - A single chunk from a streaming
 response (with optional C<tool_calls> for engines that emit them mid-stream)
 
+=item * L<Langertha::Stream::Aggregate> - Reduces a stream's chunks to its
+tool calls, thinking and usage, and assembles streamed Chat-Completions tool
+calls, without an engine
+
 =item * L<Langertha::Request::HTTP> - Internal HTTP request object
 
 =back

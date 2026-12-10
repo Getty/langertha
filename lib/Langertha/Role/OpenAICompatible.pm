@@ -9,6 +9,7 @@ use MIME::Base64 qw( decode_base64 );
 use Langertha::ToolChoice;
 use Langertha::Response;
 use Langertha::ToolCall;
+use Langertha::Stream::Aggregate;
 
 =head1 SYNOPSIS
 
@@ -951,49 +952,15 @@ sub parse_stream_chunk {
     ref $choice->{delta} eq 'HASH' ? $choice->{delta}{content} : undef );
   my $finish_reason = $choice->{finish_reason};
 
-  # A streamed tool call arrives as delta.tool_calls fragments keyed by
-  # `index`: the first carries id, type and function.name, the rest append to
-  # function.arguments, and fragments of parallel calls interleave. Assemble
-  # them per index in this stream's state and deliver the finished calls on the
-  # chunk that carries finish_reason -- read by the same
-  # ToolCall->extract('openai', ...) chat_response uses, so a streamed and a
-  # non-streamed reply of one response yield the same calls. The calls leave the
-  # state as they are delivered, so none arrives twice. A fragment without
-  # `index` (servers that stream whole calls) is keyed by its id, and only by
-  # its position when it has neither; an empty-string finish_reason is no
-  # finish and flushes nothing. A stream that ends without a finish_reason is
-  # reported by _finish_stream_state. -- karr k221
+  # delta.tool_calls fragments are assembled per index in this stream's state
+  # and the finished calls delivered, as Langertha::ToolCall objects read by
+  # ToolCall->extract('openai', ...), on the chunk that carries finish_reason
+  # (Langertha::Stream::Aggregate->openai_tool_call_deltas, karr k221, k447). A
+  # stream that ends without a finish_reason is reported by _finish_stream_state.
   $state //= $self->_stream_parse_state;
-  my $pending = $state->{openai_tool_calls} //= {};
-  my $order   = $state->{openai_tool_order} //= [];
   my $delta_calls = ref $choice->{delta} eq 'HASH' ? $choice->{delta}{tool_calls} : undef;
-  if ( ref $delta_calls eq 'ARRAY' ) {
-    for my $pos ( 0 .. $#$delta_calls ) {
-      my $fragment = $delta_calls->[$pos];
-      next unless ref $fragment eq 'HASH';
-      my $key = defined $fragment->{index}     ? "index:$fragment->{index}"
-              : length( $fragment->{id} // '' ) ? "id:$fragment->{id}"
-              :                                   "pos:$pos";
-      my $call = $pending->{$key} //= do {
-        push @$order, $key;
-        { type => 'function', function => { arguments => '' } };
-      };
-      $call->{id} = $fragment->{id} if !length( $call->{id} // '' ) && length( $fragment->{id} // '' );
-      my $fn = ref $fragment->{function} eq 'HASH' ? $fragment->{function} : {};
-      $call->{function}{name} = $fn->{name}
-        if !length( $call->{function}{name} // '' ) && length( $fn->{name} // '' );
-      if ( ref $fn->{arguments} ) { $call->{function}{arguments} = $fn->{arguments} }
-      elsif ( defined $fn->{arguments} ) { $call->{function}{arguments} .= $fn->{arguments} }
-    }
-  }
-  my @tool_calls;
-  if ( length( $finish_reason // '' ) && @$order ) {
-    my @calls = map { $pending->{$_} } @$order;
-    %$pending = ();
-    @$order   = ();
-    @tool_calls = Langertha::ToolCall->extract( 'openai',
-      { choices => [ { message => { tool_calls => \@calls } } ] } );
-  }
+  my @tool_calls = Langertha::Stream::Aggregate->openai_tool_call_deltas(
+    $state, $delta_calls, $finish_reason );
 
   # Streamed chain-of-thought reaches the delta under the same two spellings the
   # non-streaming chat_response reads: the DeepSeek/SGLang/Moonshot/xAI
