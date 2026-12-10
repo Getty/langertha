@@ -1,0 +1,16 @@
+---
+class: standard
+created: 2026-12-10T01:52:09Z
+id: 457
+priority: medium
+status: backlog
+tags:
+- family
+- llm
+- escalated-from:langertha-raider#203
+title: Public way to classify an async_request_f transport failure as a Langertha::Error
+  (ADR 0028)
+updated: 2026-12-10T01:52:09Z
+---
+
+Needed by langertha-raider k203 (retry with backoff in the raid loop, as core ADR 0042 §6 assigns it to callers). HTTP-status errors reach raider as Langertha::Error through parse_response, with is_retryable and retry_after. Transport failures on Net::Async::HTTP (timeout, connection refused, dropped body) fail the future with a plain string; the classifier that turns them into kind transport is the private _rethrow_transport in Role::HTTP. A sibling cannot tell which transport failures are worth retrying without calling a private. Wanted: a public classifier (for example a method returning a Langertha::Error of kind transport), or an option on async_request_f that wraps the failure.
