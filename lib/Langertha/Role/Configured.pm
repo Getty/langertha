@@ -51,9 +51,53 @@ What takes effect in this release: C<defaults.model> (and
 C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_MODEL>), C<defaults.embedding_model>,
 C<defaults.transcription_model>, C<defaults.image_model>,
 C<defaults.response_size>, C<static_models> (on engines with
-L<Langertha::Role::StaticModels>), C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_URL> and
+L<Langertha::Role::StaticModels>), C<capabilities>, C<response_sizes>,
+C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_URL> and
 C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_API_KEY>. Every other section of the file
 is validated and has no effect yet.
+
+=head2 Capability and response-size rules
+
+The C<capabilities> rules follow the engine's own per-model table
+(L<Langertha::Role::Capabilities/model_capability_corrections>) and the
+C<response_sizes> rules its per-model sizes
+(L<Langertha::Role::ResponseSize/model_response_size_defaults>); the later
+matching rule wins, so a rule of the hand file beats one of the generated
+file, which beats the engine's own.
+
+To add or correct the rule for one model, use C<+capabilities> /
+C<+response_sizes>. A B<bare> C<capabilities:> replaces B<every> built-in
+per-model capability rule of that engine, not only the ones for the models
+it names - including the rules that switch features per model generation
+(Gemini's C<thinking_budget>, C<reasoning_effort> and C<cached_content> per
+generation, Anthropic's forced-tool and C<temperature> rules, every
+C<image_input> allowlist). Every model then gets the flags of the composed
+roles plus what the file's own rules say. A bare C<response_sizes:> likewise
+drops every built-in per-model size. No warning is given for the bare form.
+
+C<-capabilities> / C<-response_sizes> drop the rules named by their C<match>
+string: an engine's exact-id rule by the id, a C<qr//> rule as C</pattern/>
+followed by its flags (C</pattern/i>), see
+L<Langertha::Config::Engine/match_string>. An entry that names no rule of
+the layers below removes nothing and warns once, listing the names it could
+have used.
+
+Rules for a table the engine does not have (C<response_sizes> on an engine
+without L<Langertha::Role::ResponseSize>, such as Whisper) are ignored with
+one warning when the engine is built.
+
+A capability rule can clear any flag and claim any flag the model may have,
+but not one the engine's wire cannot carry: a flag no composed role provides
+(and no rule of the engine's own table grants), one the engine clears for its
+whole endpoint, or a tool-result media flag the current tool wire has no
+native form for. Such a claim is ignored with one warning naming the file and
+the rule. A fact learned from the provider's model metadata
+(L<Langertha::Role::Capabilities/probe_model_capabilities_f>) still wins over
+a rule for the model it describes.
+
+A C<response_sizes> rule that matches the model wins over the file's
+C<defaults.response_size>, which in turn wins over the engine's own per-model
+sizes; an explicit C<response_size> wins over both.
 
 =head2 API keys
 
@@ -131,7 +175,18 @@ sub BUILD {}
 # Loaded at construction: a broken file fails at new, not mid-request.
 after BUILD => sub {
   my ( $self ) = @_;
-  $self->engine_config;
+  my $config = $self->engine_config;
+  # Rules for a table this engine does not have would be ignored: say so,
+  # once per configuration, here at construction (cheaper than on every
+  # lookup, and the engine's role set is known now).
+  for my $check ( [ capabilities => 'Langertha::Role::Capabilities' ], [ response_sizes => 'Langertha::Role::ResponseSize' ] ) {
+    my ( $section, $role ) = @$check;
+    next if $self->does($role);
+    for my $source ( $config->rule_sources($section) ) {
+      $config->carp_once( join( "\0", $source, $section ),
+        "Langertha::Config: $source: " . ref($self) . " has no $section table; its $section rules are ignored" );
+    }
+  }
   return;
 };
 
@@ -181,6 +236,24 @@ C<transcription_model>, C<image_model>, C<response_size>): for C<model>
 C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_MODEL> first, then the files. C<undef> when
 nothing is configured, and the engine's own default applies. A constructor
 argument is never looked up here: it always wins.
+
+=cut
+
+sub configured_rules {
+  my ( $self, $name, $builtin ) = @_;
+  return $self->engine_config->fold_rules( $name, $builtin );
+}
+
+=method configured_rules
+
+    my $rules = $engine->configured_rules( capabilities => \@builtin );
+
+The engine's own rules (C<\@builtin>, see
+L<Langertha::Config::Engine/fold_rules>) with the C<capabilities> or
+C<response_sizes> rules of its configuration files folded in, later wins:
+built-in, generated file, hand file. The one place the consuming seams
+(L<Langertha::Role::Capabilities/engine_capabilities>,
+L<Langertha::Role::ResponseSize/get_response_size>) read the files' rules.
 
 =cut
 

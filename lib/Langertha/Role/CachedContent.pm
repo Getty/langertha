@@ -86,7 +86,8 @@ the endpoint or the auth scheme moves the whole cachedContents lifecycle with
 it. The role does B<not>
 introspect model names or filter by generation. Engines narrow
 C<Langertha::Engine::Gemini>'s advertising of the capability per model
-family (see L<Langertha::Engine::Gemini>'s C<around engine_capabilities>).
+family (see the C<cached_content> rows of L<Langertha::Engine::Gemini>'s
+C<model_capability_corrections>).
 
 =cut
 

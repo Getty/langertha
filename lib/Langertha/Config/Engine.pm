@@ -2,8 +2,9 @@ package Langertha::Config::Engine;
 # ABSTRACT: The validated, immutable configuration of one engine class
 our $VERSION = '0.507';
 use Moose;
-use Carp qw( croak );
+use Carp qw( carp croak );
 use Moose::Util::TypeConstraints qw( find_type_constraint );
+use B ();
 use JSON::MaybeXS ();
 use Langertha::Error;
 use Langertha::Reasoning::Profile;
@@ -72,10 +73,10 @@ fragment.
       my-model:
         context_window: 131072
         price: { input_per_million: 1, output_per_million: 2 }
-    +capabilities:                    # inert in this release
+    +capabilities:
       - match: /^my-model/i
         image_input: true
-    +response_sizes:                  # inert in this release
+    +response_sizes:
       - { match: my-model, size: 8192 }
     +reasoning_profiles:              # inert in this release
       - { match: my-model, like: gpt-5.6-terra }
@@ -85,9 +86,9 @@ fragment.
     learned:                          # inert in this release
       my-model: { image_input: true }
 
-Only C<defaults> and C<static_models> have an effect in this release (see
-L<Langertha::Role::Configured>). C<extends>, C<provider_name>,
-C<verification>, C<engine>, C<models>, C<capabilities>, C<response_sizes>,
+Only C<defaults>, C<static_models>, C<capabilities> and C<response_sizes>
+have an effect in this release (see L<Langertha::Role::Configured>).
+C<extends>, C<provider_name>, C<verification>, C<engine>, C<models>,
 C<reasoning_profiles>, C<errors> and C<learned> are parsed, validated and
 stored, and do B<nothing> yet.
 
@@ -103,14 +104,20 @@ C<errors>, C<learned>) takes three forms of its key:
 
 =item * C<-key> removes entries from the value of the layer below: a list of
 names. An entry's name is its C<id> (C<static_models>, C<models>,
-C<learned>), its C<match> string as written (the rule lists) or the key
-(C<defaults>, C<engine>). C<-errors> is not available: error rules have no
-name.
+C<learned>), its C<match> string as written (the rule lists; a built-in
+C<qr//> rule as C</pattern/flags>, see L</match_string>) or the key
+(C<defaults>, C<engine>). A C<-capabilities> or C<-response_sizes> name that
+matches no rule below warns once. C<-errors> is not available: error rules
+have no name.
 
 =item * a bare C<key> replaces the whole value of the layer below. For the
 rule lists and C<static_models> that includes the built-in data of the
-engine. C<defaults> and C<engine> hold single values: a key they leave out
-falls through to the engine's own value.
+engine: a bare C<capabilities:> replaces every built-in per-model capability
+rule of the engine, also the ones that switch features per model generation
+(Gemini's generations, Anthropic's forced-tool rules), so every model is left
+with the flags of the composed roles and the file's rules. To add or correct
+one model's rule, write C<+capabilities>. C<defaults> and C<engine> hold
+single values: a key they leave out falls through to the engine's own value.
 
 =back
 
@@ -134,6 +141,9 @@ matched against.
 
 use constant SCHEMA_VERSION => 1;
 use constant MATCH_MAX      => 256;
+# The upper bound of a size or window: the int32 maximum, which provider
+# token-count fields and Moose's Int on 32-bit perls share.
+use constant INT_MAX        => 2_147_483_647;
 
 # The closed key set, in the order errors and dumps name them.
 my @SECTIONS = qw(
@@ -333,10 +343,16 @@ sub _text {
   return "$value";
 }
 
+# A size or window: an integer as YAML wrote it (not 1e3, not 1.0, not a
+# value past what a native integer holds exactly, which YAML::PP turns into a
+# float), from 1 to INT_MAX. The integer flag is read before any numeric use
+# of the value can add it.
+
 sub _positive_int {
   my ( $class, $what, $value ) = @_;
-  $class->_error("$what: must be a positive whole number")
-    unless $class->_is_whole_number($value) && $value > 0;
+  my $integer = defined $value && !ref $value && ( B::svref_2object( \$value )->FLAGS & B::SVp_IOK() );
+  $class->_error( "$what: must be a positive whole number from 1 to " . INT_MAX )
+    unless $integer && $class->_is_whole_number($value) && $value > 0 && $value <= INT_MAX;
   return 0 + $value;
 }
 
@@ -768,6 +784,149 @@ sub merge_map {
 Folds a map section (C<models>, C<learned>) over C<\%builtin> like
 L</merge_list>: a bare key starts over, C<-key> deletes ids, C<+key> sets
 them (an entry replaces the one below as a whole). Returns a fresh HashRef.
+
+=cut
+
+# Compiled rule layers per section (k446 phase 4): the configuration is
+# immutable, so each section's rules are compiled once, on first use, and held
+# by this object. Langertha::Config->clear_cache drops the object from the
+# registry and with it this cache; an engine built before keeps both.
+has _rule_cache => ( is => 'ro', isa => 'HashRef', init_arg => undef, default => sub { {} } );
+has _carped     => ( is => 'ro', isa => 'HashRef', init_arg => undef, default => sub { {} } );
+
+sub _compiled_rule_layers {
+  my ( $self, $name ) = @_;
+  croak "Langertha::Config::Engine: $name is not a rule section"
+    unless ( $LIST_SECTION{$name} // '' ) eq 'match';
+  return $self->_rule_cache->{$name} //= do {
+    my @compiled;
+    my @layers = @{ $self->_layers };
+    for my $i ( 0 .. $#layers ) {
+      my $section = $layers[$i]{sections}{$name} or next;
+      # sources parallels the layers when Langertha::Config built this
+      # object; a hand-built one may have none.
+      my $source = $self->sources->[$i] // 'configuration';
+      push @compiled, {
+        source  => $source,
+        replace => $section->{replace},
+        remove  => { map { $_ => 1 } @{ $section->{remove} || [] } },
+        add     => [ map {
+          my $rule = $_;
+          my %values = map {
+            $_ => JSON::MaybeXS::is_bool( $rule->{$_} ) ? ( $rule->{$_} ? 1 : 0 ) : $rule->{$_}
+          } grep { $_ ne 'match' } keys %$rule;
+          {
+            match   => $rule->{match},
+            matcher => $self->compile_match( $rule->{match} ),
+            values  => \%values,
+            source  => $source,
+          };
+        } @{ $section->{add} || [] } ],
+      };
+    }
+    \@compiled;
+  };
+}
+
+sub rule_sources {
+  my ( $self, $name ) = @_;
+  return map { $_->{source} } @{ $self->_compiled_rule_layers($name) };
+}
+
+=method rule_sources
+
+    my @files = $config->rule_sources('response_sizes');
+
+The files (lowest layer first) that name the rule section C<$name> in any
+form; empty when none does.
+
+=cut
+
+sub fold_rules {
+  my ( $self, $name, $builtin ) = @_;
+  my $layers = $self->_compiled_rule_layers($name);
+  return $builtin unless @$layers;
+  my @rules = @$builtin;
+  for my $layer (@$layers) {
+    @rules = () if $layer->{replace};
+    my $gone = $layer->{remove};
+    @rules = $self->_remove_rules( $name, $layer->{source}, $gone, \@rules ) if %$gone;
+    push @rules, @{ $layer->{add} };
+  }
+  return \@rules;
+}
+
+=method fold_rules
+
+    my $rules = $config->fold_rules( capabilities => [
+      { matcher => qr/\Akimi-k2\./, values => { tool_choice_any => 0 } },   # built-in
+    ] );
+
+Folds a rule section over the engine's own rules (C<\@builtin>, each a
+HashRef with C<matcher> - an exact id or a C<qr//> - and C<values>) in the
+later-wins order: built-in, generated file, hand file. Per layer a bare key
+starts over, C<-key> drops the rules whose C<match> string it names, C<+key>
+appends. A built-in rule's C<match> string is its id, or C</pattern/> (with
+its flags) for a C<qr//> - see L</match_string>. A rule from a file carries
+C<match>, C<matcher> (compiled once per configuration), C<values> (JSON
+booleans as C<1> / C<0>) and C<source>, the file it came from; a built-in rule
+is returned as given. Returns C<\@builtin> itself when no file names the
+section, else a fresh ArrayRef.
+
+=cut
+
+# Drops the rules a -key entry names; an entry that names no rule of the
+# layers below warns once, listing the names it could have used (the user
+# has to type a built-in rule's spelling exactly).
+sub _remove_rules {
+  my ( $self, $name, $source, $gone, $rules ) = @_;
+  my @names = map { $_->{match} // $self->match_string( $_->{matcher} ) } @$rules;
+  my %found;
+  my @kept;
+  for my $i ( 0 .. $#$rules ) {
+    if ( $gone->{ $names[$i] } ) { $found{ $names[$i] } = 1; next }
+    push @kept, $rules->[$i];
+  }
+  for my $entry ( sort grep { !$found{$_} } keys %$gone ) {
+    $self->carp_once( join( "\0", $source, "-$name", $entry ),
+      "Langertha::Config: $source: -$name entry '$entry' names no rule of "
+      . $self->engine_class . ' and removes nothing; the rules below it are named: '
+      . ( @names ? join( ', ', map { "'$_'" } @names ) : '(none)' ) );
+  }
+  return @kept;
+}
+
+sub match_string {
+  my ( $self, $matcher ) = @_;
+  return $matcher unless ref $matcher eq 'Regexp';
+  my ( $pattern, $flags ) = re::regexp_pattern($matcher);
+  return '/' . $pattern . '/' . $flags;
+}
+
+=method match_string
+
+    Langertha::Config::Engine->match_string( qr/\Akimi-k3(?!\d)/ );   # '/\Akimi-k3(?!\d)/'
+
+The C<match> string that names a built-in rule in C<-capabilities> or
+C<-response_sizes>: an exact id as it is, a C<qr//> as C</pattern/> followed
+by its flags.
+
+=cut
+
+sub carp_once {
+  my ( $self, $key, $message ) = @_;
+  return if $self->_carped->{$key}++;
+  carp $message;
+  return;
+}
+
+=method carp_once
+
+    $config->carp_once( $key, $message );
+
+Warns C<$message> the first time C<$key> is seen by this configuration, and
+never again (until L<Langertha::Config/clear_cache> gives new engines a fresh
+configuration).
 
 =cut
 

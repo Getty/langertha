@@ -528,8 +528,9 @@ sub _auth_type_for {
 
 sub _capabilities_for {
   my ( $engine, $model_id ) = @_;
-  # engine_capabilities is model-scoped (ADR 0019 layer 3 and model-aware
-  # `around engine_capabilities`, e.g. Gemini): evaluate it on an in-memory
+  # engine_capabilities is model-scoped (ADR 0019 layer 3, e.g. Gemini's
+  # generation rows; a wire-format-aware `around`, e.g. HermesTools on
+  # NousResearch): evaluate it on an in-memory
   # clone whose chat_model is this model. The caller's engine is not read
   # for its chat_model and not touched.
   my $probe = _capability_clone( $engine, chat_model => $model_id );

@@ -110,30 +110,19 @@ sub _exclude_json_schema_with_tools_or_streaming {
 # qwen/qwen3.8-27b (console.groq.com/docs/vision, llm-advisor, docs only,
 # 2026-09-25); the catch-all first row clears the flag for every other id.
 #
-# Groq has no default model: building chat_model croaks, and the layer-3 walk
-# reads chat_model. With no model configured the table is therefore empty (so
-# supports() keeps answering instead of croaking, as it did before k266) and
-# the around below makes no image_input claim in its place.
-sub _has_configured_model {
-  my ( $self ) = @_;
-  return $self->has_chat_model || $self->has_model;
-}
-
+# Groq has no default model: with no model configured chat_model croaks, and
+# the layer-3 walk reads that as the model '' (Role::Capabilities
+# _capability_model), which only the catch-all row matches, so no
+# image_input claim is made and supports() keeps answering. Until karr k446 a
+# guard returned an empty table plus an around cleared the flag when no model
+# was set; the walk gives the same answer and also sees a model that comes
+# from the configuration (defaults.model, LANGERTHA_ENGINE_GROQ_MODEL).
 sub model_capability_corrections {
-  my ( $self ) = @_;
-  return () unless $self->_has_configured_model;
   return (
     qr/\A/             => { image_input => 0 },
     'qwen/qwen3.8-27b' => { image_input => 1 },
   );
 }
-
-around engine_capabilities => sub {
-  my ( $orig, $self, @rest ) = @_;
-  my $caps = $self->$orig(@rest);
-  delete $caps->{image_input} unless $self->_has_configured_model;
-  return $caps;
-};
 
 # Groq reports a stream's usage under x_groq.usage on its last chunk instead
 # of a top-level usage (Groq API reference / SDK chunk type; not live-verified).

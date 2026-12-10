@@ -35,10 +35,29 @@ Revision history for Langertha
       are rejected. A bare key replaces, "+key" adds, "-key" removes.
 
     - In effect so far: "defaults" (model, embedding_model,
-      transcription_model, image_model, response_size) and
-      "static_models". The other sections (capabilities, response_sizes,
-      reasoning_profiles, errors, models, learned, engine) are validated
-      but do nothing yet.
+      transcription_model, image_model, response_size), "static_models",
+      "capabilities" and "response_sizes". The other sections
+      (reasoning_profiles, errors, models, learned, engine) are
+      validated but do nothing yet.
+
+    - "capabilities" rules in an engine file correct what a model can
+      do, "response_sizes" rules set a per-model answer size. They are
+      checked after the built-in tables, so they win. A bare
+      "capabilities:" replaces every built-in per-model rule of that
+      engine; to change one model use "+capabilities". A rule that
+      claims something the engine's wire cannot carry is ignored with a
+      warning; so is a "-" entry that removes nothing.
+
+    - Answer size order: constructor, a file's per-model rule, the
+      file's "defaults.response_size", the built-in per-model size, the
+      engine default. Sizes are whole numbers from 1 to 2147483647.
+
+    - Groq: image_input now follows a default model set through the
+      configuration or LANGERTHA_ENGINE_GROQ_MODEL (it was always off
+      without a constructor model).
+
+    - Gemini's per-generation capability flags are per-model table rows
+      now; same answers.
 
     - New variables LANGERTHA_ENGINE_<NAME>_MODEL, _URL, _API_KEY and
       _CONFIG (NAME is the last part of the class name).

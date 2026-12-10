@@ -3,7 +3,7 @@ package Langertha::Role::Capabilities;
 our $VERSION = '0.507';
 use Moose::Role;
 use Carp qw( croak );
-use Scalar::Util qw( blessed );
+use Scalar::Util qw( blessed refaddr );
 use Future::AsyncAwait;
 use Langertha::ModelProbe;
 use Langertha::ToolResult;
@@ -89,7 +89,7 @@ my %ROLE_TO_CAPS = (
 
 # Every flag name a configuration file may name (Langertha::Config::Engine
 # validates its capability rules against it, k446): the flags of the role map
-# plus thinking_budget, which only Gemini's layer 2 sets. A plain function,
+# plus thinking_budget, which only Gemini's per-model rows grant. A plain function,
 # private: the map itself stays lexical to this file (ADR 0002).
 sub _capability_names {
   my %names = ( thinking_budget => 1 );
@@ -98,8 +98,17 @@ sub _capability_names {
   return @names;
 }
 
+# The layer-2 probe (k446): while _capability_layer2_passes runs for an
+# engine, the default method answers every known flag at once, so the
+# engine's `around engine_capabilities` chain shows which flags it lets pass.
+# A dynamic flag, not an argument: a wrapper that calls $orig without @_
+# still reaches the probe answer, so the probe cannot recurse. Keyed by the
+# engine's refaddr; only set inside that one call.
+our %LAYER2_PROBE;
+
 sub engine_capabilities {
-  my ($self) = @_;
+  my ( $self ) = @_;
+  return { map { $_ => 1 } _capability_names() } if $LAYER2_PROBE{ refaddr $self };
   my %caps;
   for my $role ( keys %ROLE_TO_CAPS ) {
     next unless $self->does($role);
@@ -116,7 +125,7 @@ sub engine_capabilities {
   # The wire set (layer 1) before any model-scoped refinement: a learned fact
   # can re-assert only a flag the composed roles grant (ADR 0032).
   my %wire = %caps;
-  $self->_apply_model_capability_corrections(\%caps);
+  $self->_apply_model_capability_corrections( \%caps, \%wire );
   # Learned layer (ADR 0032): facts the engine read from the provider's own
   # model metadata (probe_model_capabilities_f), for this chat_model. They
   # run after the static per-model table, so for a model the probe reported,
@@ -167,10 +176,27 @@ sub _capability_tool_wire_format {
 # ordered list of ( $matcher => \%overrides ) pairs — see the =method below.
 sub model_capability_corrections { return () }
 
+# The engine's own table as rules (Langertha::Config::Engine/fold_rules shape).
+sub _builtin_capability_rules {
+  my ( $self ) = @_;
+  my @pairs = $self->model_capability_corrections;
+  my @rules;
+  while ( @pairs >= 2 ) {
+    my ( $matcher, $overrides ) = splice @pairs, 0, 2;
+    push @rules, { matcher => $matcher, values => $overrides };
+  }
+  return \@rules;
+}
+
 sub _apply_model_capability_corrections {
-  my ( $self, $caps ) = @_;
-  my @corrections = $self->model_capability_corrections;
-  return unless @corrections;
+  my ( $self, $caps, $wire ) = @_;
+  my $builtin = $self->_builtin_capability_rules;
+  # The capabilities rules of the engine's configuration files join the
+  # table here, after the built-in rows (later wins: built-in, generated,
+  # hand; ADR 0043, k446). The one seam, not the engines' table subs, which
+  # engines override.
+  my $rules = $self->can('configured_rules') ? $self->configured_rules( capabilities => $builtin ) : $builtin;
+  return unless @$rules;
   # chat_model is the model that actually carries tools / tool_choice /
   # response_format on the wire (Role::Chat); guard for the rare consumer
   # of engine_capabilities that has no model surface at all.
@@ -179,19 +205,70 @@ sub _apply_model_capability_corrections {
   # holds even for model => ''; every family row needs a real id to match.
   return unless $self->can('chat_model');
   my $model = $self->_capability_model // '';
-  while ( @corrections >= 2 ) {
-    my ( $matcher, $overrides ) = splice @corrections, 0, 2;
+  my $gate;
+  for my $rule (@$rules) {
+    my $matcher = $rule->{matcher};
     my $hit = ref $matcher eq 'Regexp' ? ( $model =~ $matcher )
             :                            ( $model eq $matcher );
     next unless $hit;
     # Later matching entries win on a shared flag. A true value asserts the
     # capability, a false value clears it.
-    for my $cap ( keys %$overrides ) {
-      if ( $overrides->{$cap} ) { $caps->{$cap} = 1 }
-      else                      { delete $caps->{$cap} }
+    my $values = $rule->{values};
+    for my $cap ( sort keys %$values ) {
+      unless ( $values->{$cap} ) { delete $caps->{$cap}; next }
+      # A rule from a file corrects model knowledge (layer 3); it cannot open
+      # what the wire cannot carry (k446). Clearing is always allowed.
+      if ( defined $rule->{source} ) {
+        $gate //= $self->_capability_wire_gate( $wire, $builtin );
+        if ( my $why = $gate->($cap) ) {
+          $self->engine_config->carp_once( join( "\0", $rule->{source}, $rule->{match}, $cap ),
+            "Langertha::Config: $rule->{source}: capabilities rule '$rule->{match}' claims $cap, but "
+            . ref($self) . " cannot carry it ($why); the claim is ignored" );
+          next;
+        }
+      }
+      $caps->{$cap} = 1;
     }
   }
   return;
+}
+
+# What a rule from a configuration file may claim: a flag of the composed
+# roles (layer 1) or one the engine's own table grants for some model, that
+# the engine-wide corrections (layer 2, the `around engine_capabilities`
+# chain) let pass, and for tool-result media one the current tool wire has a
+# native form for (ADR 0039). Returns a coderef: capability => reason, or
+# undef when the claim may stand.
+sub _capability_wire_gate {
+  my ( $self, $wire, $builtin ) = @_;
+  my %claimable = %$wire;
+  for my $rule (@$builtin) {
+    $claimable{$_} = 1 for grep { $rule->{values}{$_} } keys %{ $rule->{values} };
+  }
+  my $passes;
+  my %media = reverse %TOOL_RESULT_MEDIA_CAP;
+  my $fmt;
+  return sub {
+    my ( $cap ) = @_;
+    return 'no composed role provides it' unless $claimable{$cap};
+    $passes //= $self->_capability_layer2_passes;
+    return 'the engine clears it for its whole endpoint' unless $passes->{$cap};
+    if ( my $kind = $media{$cap} ) {
+      $fmt //= $self->_capability_tool_wire_format // '';
+      return "the '$fmt' tool wire has no native $kind form"
+        unless Langertha::ToolResult->carries_native( $fmt, $kind );
+    }
+    return undef;
+  };
+}
+
+# The flags the engine's layer-2 chain lets pass: the whole chain runs once
+# over every known flag (see %LAYER2_PROBE). Reached only for a flag a file
+# rule claims, so an engine without such a rule never pays for it.
+sub _capability_layer2_passes {
+  my ( $self ) = @_;
+  local $LAYER2_PROBE{ refaddr $self } = 1;
+  return $self->engine_capabilities;
 }
 
 # The model the capability picture is evaluated for. An engine without a
@@ -512,7 +589,12 @@ whole-endpoint wire reality via C<around> (remove flags the wire cannot
 deliver at all, or add an ad-hoc flag — the outer gate); (3) it applies the
 engine's C<model_capability_corrections> for the currently selected
 C<chat_model>, refining the base where the wire reality is per-model rather
-than per-engine (ADR 0002 amendment, ADR 0019).
+than per-engine (ADR 0002 amendment, ADR 0019). The C<capabilities> rules of
+the engine's configuration files (L<Langertha::Role::Configured>) join layer 3
+after the engine's own rows and win over them; a rule's claim of a flag the
+wire cannot carry (not granted by layer 1 or the engine's own table, cleared
+by layer 2, or a tool-result media flag without a native form on the current
+tool wire) is ignored with one warning.
 
 After layer 3 comes the B<learned layer> (ADR 0032): facts that
 L</probe_model_capabilities_f> read from the provider's own model metadata for
@@ -610,7 +692,8 @@ rather than per engine — for example a model that forbids a forced named
 tool while its siblings allow it. Engine-B<wide> corrections (the whole
 endpoint never accepts a field) belong in C<around engine_capabilities>
 instead. The default returns an empty list, so engines that need no
-per-model refinement pay nothing.
+per-model refinement pay nothing. The C<capabilities> rules of the engine's
+configuration files are applied after this list (L<Langertha::Role::Configured>).
 
 =cut
 

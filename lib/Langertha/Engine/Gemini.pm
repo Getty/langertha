@@ -37,16 +37,19 @@ sub _build_reasoning_wire_format { 'gemini' }
 # subset by Langertha::Reasoning; Gemini 4: low|medium|high). Exactly one
 # native control is honored per model. Reflect that in the capability flags so callers can ask
 # supports('thinking_budget') vs supports('reasoning_effort') and get the
-# truth for the configured model. thinking_budget itself is granted per model
-# in model_capability_corrections (layer 3, karr k422), so the 2.5 TTS / image
-# ids can clear it there; layer 2 only removes it from the other generations.
+# truth for the configured model. Both are per-model wire reality, so they
+# live in model_capability_corrections (layer 3, ADR 0019): the 2.5 row grants
+# thinking_budget and clears reasoning_effort (karr k422), and the 2.5 TTS /
+# image ids clear thinking_budget again.
 #
-# The same around also gates cached_content: explicit cachedContent
-# resources are an "on" feature for Gemini 2.5 and Gemini 3. Older
-# generations (1.x, 2.0) don't accept the cachedContents REST endpoints,
-# so we drop the flag there. Gemini 4 lands in the else branch too (no
-# thinking_budget, no explicit cache); its own row in
-# model_capability_corrections records why (karr k381).
+# cached_content is per model as well: explicit cachedContent resources are
+# an "on" feature for Gemini 2.5 and Gemini 3. Older generations (1.x, 2.0)
+# don't accept the cachedContents REST endpoints, and Gemini 4 has no
+# explicit cache (karr k381): the catch-all row clears the flag, the 2.5 and
+# gemini-3 rows grant it. Until karr k446 these generation branches ran in
+# the around below, after layer 3; as rows they keep their result for every
+# model id (k446 sweep) and a configuration file's capability rule can
+# correct them.
 #
 # parallel_tool_use is cleared on every model (karr k241): the v1beta
 # ToolConfig is retrievalConfig | functionCallingConfig (mode +
@@ -57,21 +60,6 @@ around engine_capabilities => sub {
   my ( $orig, $self, @rest ) = @_;
   my $caps = $self->$orig(@rest);
   delete $caps->{parallel_tool_use};
-  my $model = $self->can('chat_model') ? ( $self->chat_model // '' ) : '';
-  if ( $model =~ /\Agemini-2\.5/ ) {
-    delete $caps->{reasoning_effort};
-    $caps->{cached_content} = 1;
-  }
-  elsif ( $model =~ /\Agemini-3/ ) {
-    # Gemini 3 keeps the default reasoning_effort cap; thinking_budget is
-    # not advertised.
-    delete $caps->{thinking_budget};
-    $caps->{cached_content} = 1;
-  }
-  else {
-    delete $caps->{thinking_budget};
-    delete $caps->{cached_content};
-  }
   return $caps;
 };
 
@@ -108,12 +96,12 @@ around engine_capabilities => sub {
 # cached_content is cleared; temperature is ignored ("If provided, sampling
 # parameters are ignored", "Remove temperature, top_p, top_k and
 # candidate_count"), so the flag is cleared and _temperature_kwargs keeps it off
-# the wire. thinking_budget is never claimed there (layer 2 above). (?!\d):
+# the wire. thinking_budget is never claimed there (only the 2.5 row grants it). (?!\d):
 # gemini-40 is an unknown id (ADR 0023 k196).
 my $GEMINI4 = qr/\Agemini-4(?!\d)/;
 
 # thinking_budget (karr k422): the Gemini 2.5 generation takes an integer
-# thinkingBudget (layer 2 clears it everywhere else), except its TTS and image
+# thinkingBudget (no other row grants it), except its TTS and image
 # models, which take no thinkingConfig at all. TTS: per the Firebase AI Logic
 # thinking docs the 2.5 TTS models do not support thinking and a request with
 # thinkingConfig fails (k384 analysis, 2026-11-26; docs-derived, not
@@ -127,9 +115,10 @@ my $GEMINI25_NO_THINKING = qr/\Agemini-2\.5-.*-(?:tts|image)(?![a-z0-9])/;
 
 sub model_capability_corrections {
   return (
-    qr/\A/                                                => { tool_result_images => 0, tool_result_pdf => 0 },
-    qr/\Agemini-2\.5/                                     => { thinking_budget => 1 },
+    qr/\A/                                                => { tool_result_images => 0, tool_result_pdf => 0, cached_content => 0 },
+    qr/\Agemini-2\.5/                                     => { thinking_budget => 1, reasoning_effort => 0, cached_content => 1 },
     $GEMINI25_NO_THINKING                                 => { thinking_budget => 0 },
+    qr/\Agemini-3/                                        => { cached_content => 1 },
     qr/\Agemini-(?:[3-9]|[1-9]\d+)(?!\d)/                 => { tool_result_images => 1, tool_result_pdf => 1 },
     $GEMINI4                                              => { cached_content => 0, temperature => 0 },
     qr/(?:-tts|-live|native-audio|transcribe|embedding)/ => { image_input => 0 },
