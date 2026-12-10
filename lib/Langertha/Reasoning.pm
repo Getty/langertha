@@ -4,6 +4,7 @@ our $VERSION = '0.507';
 use Moose;
 use Carp qw( croak );
 use JSON::MaybeXS;
+use Scalar::Util qw( refaddr );
 use Langertha::Reasoning::Profile;
 
 =head1 SYNOPSIS
@@ -191,6 +192,23 @@ C<MiniMax-M3> / C<kimi-k2.6> id does not parse the toggle.
 
 =cut
 
+has profile => (
+  is        => 'ro',
+  isa       => 'Langertha::Reasoning::Profile',
+  predicate => 'has_profile',
+);
+
+=attr profile
+
+Optional L<Langertha::Reasoning::Profile> for L</model>, given by the engine
+that builds this object (L<Langertha::Role::Configured/reasoning_profile_for>,
+which consults the engine's configuration files before the built-in
+registry). Unset, the profile is L<Langertha::Reasoning::Profile/for_model>
+of L</model>. The thinking-toggle rule of L</thinking_toggle> applies to a
+given profile as well.
+
+=cut
+
 # The resolved reasoning profile (Langertha::Reasoning::Profile) for the
 # configured model — the single source for what the model's wire accepts. All
 # per-model gating (openai ladder, gemini clamp, fable-class, budget-vs-effort
@@ -214,8 +232,8 @@ has _profile => (
 # would have to be re-resolved here, skipping has_thinking_on rows (karr k223).
 sub _build_profile {
   my ( $self ) = @_;
-  my $profile = Langertha::Reasoning::Profile->for_model(
-    $self->has_model ? $self->model : '' );
+  my $profile = $self->has_profile ? $self->profile
+    : Langertha::Reasoning::Profile->for_model( $self->has_model ? $self->model : '' );
   return Langertha::Reasoning::Profile->for_model('')
     if $profile->has_thinking_on && !$self->thinking_toggle;
   return $profile;
@@ -236,7 +254,9 @@ sub normalize_off_switch {
   my ( $self, $args ) = @_;
   return $args unless defined $args->{thinking_enabled} && !$args->{thinking_enabled}
     && !defined $args->{effort};
-  my $profile = Langertha::Reasoning::Profile->for_model( $args->{model} // '' );
+  # The engine's profile when it gave one (k446: a configuration file's
+  # rule), else the registry's.
+  my $profile = $args->{profile} // Langertha::Reasoning::Profile->for_model( $args->{model} // '' );
   return { %$args, effort => 'none' } unless $profile->control eq 'budget';
   # A budget-control generation (Gemini 2.5) takes no effort at all, so the
   # off switch becomes the profile's off budget there (karr k384): 0 on Flash
@@ -262,7 +282,9 @@ C<effort>) turned into C<effort =E<gt> 'none'>, the off switch every wire knows.
 A budget-control generation (Gemini 2.5, see L</thinking_budget>) takes no
 effort: there, without a C<thinking_budget> in the arguments, the switch gets
 the profile's off budget (L<Langertha::Reasoning::Profile/off_value>, C<0> on
-Gemini 2.5 Flash and Flash-Lite). Gemini 2.5 Pro and the other 2.5 ids (no
+Gemini 2.5 Flash and Flash-Lite). The profile is C<< $args->{profile} >>
+when given (see L</profile>), else the registry's for C<< $args->{model} >>.
+Gemini 2.5 Pro and the other 2.5 ids (no
 C<off_value>) cannot switch thinking off; the switch stays as given and is
 dropped (L</drops_thinking_enabled_on>). The
 constructor calls it;
@@ -350,16 +372,36 @@ sub BUILD {
 
   my $is_budget_control = $self->_profile->control eq 'budget';
 
+  # A profile from a configuration file (k446) is named by its source: the
+  # built-in wording below is about the built-in Gemini 2.5 rows, and tests
+  # match it, so it stays as it is for every built-in profile.
   if ( $has_budget && !$is_budget_control ) {
+    croak "Langertha::Reasoning: 'thinking_budget' is not valid on model '" . $model
+      . "': its reasoning profile (" . $self->_profile->source . ") takes an effort, "
+      . "not a thinking budget"
+      if $self->_profile_is_configured;
     croak "Langertha::Reasoning: 'thinking_budget' is only valid on Gemini 2.5 "
       . "models (model id starting with 'gemini-2.5'); got model='" . $model . "'";
   }
 
   if ( $has_effort && $is_budget_control ) {
+    croak "Langertha::Reasoning: 'effort' is not valid on model '" . $model
+      . "': its reasoning profile (" . $self->_profile->source . ") takes a thinking "
+      . "budget -- use 'thinking_budget' (integer tokens) instead"
+      if $self->_profile_is_configured;
     croak "Langertha::Reasoning: 'effort' is not valid on Gemini 2.5 models — "
       . "use 'thinking_budget' (integer tokens) instead; got model='"
       . $model . "'";
   }
+}
+
+# True when the resolved profile is none of the built-in ones (the registry
+# rows and the provider default): it came from an engine's configuration.
+sub _profile_is_configured {
+  my ( $self ) = @_;
+  my $profile = refaddr( $self->_profile );
+  return 0 if $profile == refaddr( Langertha::Reasoning::Profile->for_model('') );
+  return ( grep { refaddr($_) == $profile } Langertha::Reasoning::Profile->registry ) ? 0 : 1;
 }
 
 sub to_gemini_level {
@@ -509,7 +551,13 @@ sub to_gemini {
     return ( thinkingConfig => { thinkingBudget => $self->thinking_budget } );
   }
   return () unless $self->has_effort;
-  return ( thinkingConfig => { thinkingLevel => $self->to_gemini_level } );
+  # A Gemini 3/4 profile with no Gemini level in its levels has nothing to
+  # send: no field, as on a model without the control, never a null level.
+  # Every built-in row has one, and Langertha::Config::Engine refuses a
+  # configured profile without one (k446).
+  my $level = $self->to_gemini_level;
+  return () unless defined $level;
+  return ( thinkingConfig => { thinkingLevel => $level } );
 }
 
 sub to_ollama {

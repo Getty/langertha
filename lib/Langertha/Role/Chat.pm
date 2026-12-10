@@ -1022,8 +1022,13 @@ sub _model_scoped_wire_decisions {
     if $tools || $features->{response_format};
   if ( $features->{reasoning} ) {
     require Langertha::Reasoning::Profile;
-    $decision{'reasoning profile'} =
-      refaddr( Langertha::Reasoning::Profile->for_model( $self->_capability_model ) );
+    # The engine's profile (its configuration's reasoning_profiles rules,
+    # then the registry, k446), compared by identity: the objects are
+    # refaddr-stable per configuration.
+    my $model = $self->_capability_model;
+    $decision{'reasoning profile'} = refaddr( $self->can('reasoning_profile_for')
+      ? $self->reasoning_profile_for($model)
+      : Langertha::Reasoning::Profile->for_model($model) );
   }
   $decision{'temperature gate'} = $self->_temperature_rejected_by_reasoning($opts) ? 1 : 0
     if $features->{temperature} && $self->can('_temperature_rejected_by_reasoning');

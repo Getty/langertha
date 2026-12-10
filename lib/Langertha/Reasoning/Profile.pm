@@ -900,6 +900,24 @@ sub for_model {
   return _match( $id, @REGISTRY );
 }
 
+=method registry
+
+    my @rows = Langertha::Reasoning::Profile->registry;
+
+The built-in rows L</for_model> tests, in its order (first match wins), as
+the same objects it returns. The provider default (what an unlisted id
+resolves to) is not a row: it is C<< for_model('') >>. Engine configuration
+files fold their C<reasoning_profiles> rules over this list
+(L<Langertha::Config::Engine/reasoning_profile_for>).
+
+=cut
+
+sub registry {
+  my ( $class ) = @_;
+  _ensure_registry();
+  return @REGISTRY;
+}
+
 # First profile in @profiles (most-specific-first) whose model_match matches
 # $id, else the provider default.
 sub _match {

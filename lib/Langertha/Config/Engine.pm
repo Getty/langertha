@@ -5,6 +5,7 @@ use Moose;
 use Carp qw( carp croak );
 use Moose::Util::TypeConstraints qw( find_type_constraint );
 use B ();
+use Scalar::Util qw( refaddr );
 use JSON::MaybeXS ();
 use Langertha::Error;
 use Langertha::Reasoning::Profile;
@@ -78,7 +79,7 @@ fragment.
         image_input: true
     +response_sizes:
       - { match: my-model, size: 8192 }
-    +reasoning_profiles:              # inert in this release
+    +reasoning_profiles:
       - { match: my-model, like: gpt-5.6-terra }
     +errors:                          # inert in this release
       kind:
@@ -86,11 +87,11 @@ fragment.
     learned:                          # inert in this release
       my-model: { image_input: true }
 
-Only C<defaults>, C<static_models>, C<capabilities> and C<response_sizes>
-have an effect in this release (see L<Langertha::Role::Configured>).
-C<extends>, C<provider_name>, C<verification>, C<engine>, C<models>,
-C<reasoning_profiles>, C<errors> and C<learned> are parsed, validated and
-stored, and do B<nothing> yet.
+Only C<defaults>, C<static_models>, C<capabilities>, C<response_sizes> and
+C<reasoning_profiles> have an effect in this release (see
+L<Langertha::Role::Configured>). C<extends>, C<provider_name>,
+C<verification>, C<engine>, C<models>, C<errors> and C<learned> are parsed,
+validated and stored, and do B<nothing> yet.
 
 =head2 Merge operators
 
@@ -105,9 +106,10 @@ C<errors>, C<learned>) takes three forms of its key:
 =item * C<-key> removes entries from the value of the layer below: a list of
 names. An entry's name is its C<id> (C<static_models>, C<models>,
 C<learned>), its C<match> string as written (the rule lists; a built-in
-C<qr//> rule as C</pattern/flags>, see L</match_string>) or the key
-(C<defaults>, C<engine>). A C<-capabilities> or C<-response_sizes> name that
-matches no rule below warns once. C<-errors> is not available: error rules
+C<qr//> rule or reasoning profile row as C</pattern/flags>, see
+L</match_string>) or the key (C<defaults>, C<engine>). A C<-capabilities>,
+C<-response_sizes> or C<-reasoning_profiles> name that matches no rule below
+warns once. C<-errors> is not available: error rules
 have no name.
 
 =item * a bare C<key> replaces the whole value of the layer below. For the
@@ -124,6 +126,53 @@ single values: a key they leave out falls through to the engine's own value.
 C<+key> and C<-key> may stand together (removal first, then addition); a bare
 C<key> together with C<+key> or C<-key> croaks. A list item written as
 C<- models:> where the key C<-models:> was meant gets a message saying so.
+
+=head2 reasoning_profiles
+
+    +reasoning_profiles:
+      - { match: my-model, like: gpt-5.6-terra }   # behaves like gpt-5.6-terra
+      - match: /^my-r/
+        like: gpt-5.6-terra
+        levels_by_wire: { openai: [low, high], responses: [low, high] }
+      - match: my-local
+        control: effort
+        wire_format: openai
+        levels: [none, low, medium]
+        is_reasoning_model: true
+
+A rule gives the matching model ids a L<Langertha::Reasoning::Profile> on
+this engine class only (see L</reasoning_profile_for>). C<like> names a
+model id the built-in registry knows; the rule starts from that model's
+profile. The other keys are the profile's fields and set it over the
+C<like> base: C<control>, C<wire_format>, C<levels>, C<levels_by_wire>,
+C<ollama_levels>, C<can_disable>, C<default_reasoning_off>,
+C<is_reasoning_model>, C<disable_form>, C<thinking_on>, C<is_gemini3>,
+C<budget_min>, C<budget_max>, C<off_value>, C<dynamic_value>, C<source>.
+Without C<like>, C<control> and C<wire_format> are required. A field the
+C<like> base has set can be changed, not removed. The resolved profile must
+be one the serializers can send (L</profile_problems>): an effort profile
+needs a level other than C<none> (with C<is_gemini3> a Gemini level) and no
+budget fields, a budget profile C<wire_format: gemini> and no levels,
+C<budget_min> not above C<budget_max>, C<off_value> C<0>.
+
+Every field is data. The behavior of a profile - the Gemini level map, the
+GPT-OSS level map, the thinking toggle, the per-wire ladder checks - is code
+that reads the fields; it cannot be written, it follows from the fields (or
+is inherited whole with C<like>). C<model_match> is the rule's C<match>. A
+C<like> id no built-in row matches, a value outside its vocabulary, or a
+method name given as a field croaks when the file is loaded, naming the
+file and the rule.
+
+The table is read first match wins; the rules of the files come before the
+built-in rows (hand file, generated file, built-in). Write
+C<+reasoning_profiles> to add one model: a bare C<reasoning_profiles:>
+removes every built-in profile row of the engine, so a known reasoning
+model the file does not name loses its classification and ladder (on the
+OpenAI engines its C<temperature> goes on the wire again), without a
+warning. A model's reasoning
+profile does not change its capabilities: where the engine's own table clears
+C<reasoning_effort> (or C<thinking_budget>) for a model, add a
+C<capabilities> rule as well, as the built-in rows do.
 
 =head2 match
 
@@ -537,12 +586,141 @@ sub _section_reasoning_profiles {
   my ( $class, $what, $value ) = @_;
   return $class->_rules( $what, $value, sub {
     my ( $class, $path, $rule, $out ) = @_;
+    for my $key ( sort keys %$rule ) {
+      next if $key eq 'match' || $PROFILE_TYPE{$key};
+      $class->_error("$path: 'model_match' is set by match; leave it out") if $key eq 'model_match';
+      # The profile's behavior (the Gemini level map, the toggle, the
+      # per-wire checks) is code that reads the fields; it cannot be given,
+      # only inherited with like:.
+      $class->_error( "$path: '" . $class->_display($key) . "' is code in Langertha::Reasoning::Profile, "
+        . 'not a field; it follows from the fields (inherit a whole profile with like:)' )
+        if $key =~ /\A[a-z]\w*\z/ && Langertha::Reasoning::Profile->can($key);
+    }
     $class->_check_keys( $path, $rule, 'match', sort keys %PROFILE_TYPE );
     for my $key ( grep { $_ ne 'match' } sort keys %$rule ) {
       $out->{$key} = $class->_profile_value( "$path.$key", $PROFILE_TYPE{$key}, $rule->{$key} );
     }
+    if ( defined $out->{like} ) {
+      my $like = Langertha::Reasoning::Profile->for_model( $out->{like} );
+      $class->_error( "$path.like: '" . $class->_display( $out->{like} ) . q{' names no built-in reasoning }
+        . 'profile (it resolves to the provider default); name a model id a built-in row matches' )
+        if $like == Langertha::Reasoning::Profile->for_model('');
+    }
+    else {
+      $class->_error("$path: needs like: or both control and wire_format")
+        unless defined $out->{control} && defined $out->{wire_format};
+    }
+    # Everything else the constructor would refuse, and every combination a
+    # serializer cannot send, croaks now, at load time, naming the rule --
+    # not at the first request. The checks run on the resolved profile
+    # (like: base plus the rule's fields).
+    my $profile = eval { $class->build_profile( $out, 'validation' ) };
+    unless ($profile) {
+      ( my $reason = "$@" ) =~ s/\s+at \S+ line \d+.*\z//s;
+      $class->_error("$path: not a valid reasoning profile: $reason");
+    }
+    my @problems = $class->profile_problems($profile);
+    $class->_error( "$path: not a valid reasoning profile: " . join( '; ', @problems ) ) if @problems;
   } );
 }
+
+# What the serializers of Langertha::Reasoning need from a profile; each
+# check names the failure it prevents. Every built-in row passes them
+# (t/15_config_reasoning_profiles.t).
+my @BUDGET_FIELDS = qw( budget_min budget_max off_value dynamic_value );
+my %GEMINI_LEVEL  = map { $_ => 1 } qw( minimal low medium high );
+
+sub profile_problems {
+  my ( $class, $profile ) = @_;
+  my @problems;
+  my $control = $profile->control;
+  my $turns_on = sub { scalar grep { $_ ne 'none' } @{ $_[0] } };
+  if ( $control eq 'effort' ) {
+    # to_anthropic sends only an effort in levels: with none (or nothing)
+    # there, no effort can turn reasoning on.
+    push @problems, 'control effort needs a level other than none in levels'
+      unless $turns_on->( $profile->levels );
+    # to_openai / to_responses send only an effort of the wire's set.
+    for my $wire ( sort keys %{ $profile->levels_by_wire } ) {
+      push @problems, "levels_by_wire.$wire needs a level other than none"
+        unless $turns_on->( $profile->levels_by_wire->{$wire} );
+    }
+    # A budget is never read on an effort profile (BUILD refuses a budget).
+    for my $field (@BUDGET_FIELDS) {
+      my $has = "has_$field";
+      push @problems, "control effort takes no $field" if $profile->$has;
+    }
+  }
+  # to_gemini clamps the effort onto the levels of a Gemini 3/4 family; with
+  # no Gemini level there it has nothing to send.
+  push @problems, 'is_gemini3 needs a Gemini thinkingLevel (minimal, low, medium, high) in levels'
+    if $control eq 'effort' && $profile->is_gemini3 && !grep { $GEMINI_LEVEL{$_} } @{ $profile->levels };
+  if ( $control eq 'budget' ) {
+    # Only to_gemini carries thinkingBudget; every effort croaks on a budget
+    # profile, so its levels would never be read.
+    push @problems, 'control budget needs wire_format gemini (only the gemini wire carries thinkingBudget)'
+      unless $profile->wire_format eq 'gemini';
+    push @problems, 'control budget takes no levels' if @{ $profile->levels };
+    push @problems, 'control budget takes no levels_by_wire' if %{ $profile->levels_by_wire };
+  }
+  push @problems, 'budget_min ' . $profile->budget_min . ' is above budget_max ' . $profile->budget_max
+    if $profile->has_budget_min && $profile->has_budget_max && $profile->budget_min > $profile->budget_max;
+  # The off switch becomes thinkingBudget off_value, and a budget other than
+  # 0 contradicts thinking_enabled => 0 (Langertha::Reasoning).
+  push @problems, 'off_value must be 0 (thinking off is thinkingBudget 0)'
+    if $profile->has_off_value && $profile->off_value != 0;
+  return @problems;
+}
+
+=method profile_problems
+
+    my @problems = Langertha::Config::Engine->profile_problems($profile);
+
+What a L<Langertha::Reasoning::Profile> carries that the reasoning
+serializers (L<Langertha::Reasoning>) cannot send; empty when nothing. An
+effort profile needs a level other than C<none> in C<levels> and in each
+C<levels_by_wire> list, no budget fields, and with C<is_gemini3> a Gemini
+level (C<minimal>, C<low>, C<medium>, C<high>); a budget profile needs
+C<wire_format: gemini> and no C<levels> / C<levels_by_wire>;
+C<budget_min> is not above C<budget_max>; C<off_value> is C<0>. A
+C<reasoning_profiles> rule whose resolved profile has a problem croaks when
+the file is loaded. Every built-in row passes.
+
+=cut
+
+sub build_profile {
+  my ( $class, $rule, $source ) = @_;
+  my %fields = map {
+    my $value = $rule->{$_};
+    $_ => JSON::MaybeXS::is_bool($value) ? ( $value ? 1 : 0 )
+        : ref $value eq 'ARRAY'          ? [@$value]
+        : ref $value eq 'HASH'           ? { map { $_ => [ @{ $value->{$_} } ] } keys %$value }
+        :                                  $value
+  } grep { $_ ne 'match' && $_ ne 'like' } keys %$rule;
+  my $match = $class->compile_match( $rule->{match} );
+  my $like  = defined $rule->{like} ? Langertha::Reasoning::Profile->for_model( $rule->{like} ) : undef;
+  $fields{source} //= $source . ": reasoning_profiles '" . $rule->{match} . q{'}
+    . ( $like ? ' like ' . $rule->{like} . ( length $like->source ? ' (' . $like->source . ')' : '' ) : '' );
+  return $like
+    ? $like->meta->clone_object( $like, %fields, model_match => $match )
+    : Langertha::Reasoning::Profile->new( %fields, model_match => $match );
+}
+
+=method build_profile
+
+    my $profile = Langertha::Config::Engine->build_profile(
+      { match => 'my-model', like => 'gpt-5.6-terra', levels => [qw( low high )] },
+      '/path/openai.yaml',
+    );
+
+Builds the L<Langertha::Reasoning::Profile> of one C<reasoning_profiles>
+rule: the profile the built-in registry resolves for C<like> (when given),
+with the rule's fields set over it, or a profile from the fields alone
+(which then need C<control> and C<wire_format>). C<model_match> is the
+compiled C<match>; C<source> defaults to the file and the rule. A field the
+C<like> base has set can be changed, not removed.
+
+=cut
 
 sub _profile_value {
   my ( $class, $what, $type, $value ) = @_;
@@ -820,6 +998,10 @@ sub _compiled_rule_layers {
             matcher => $self->compile_match( $rule->{match} ),
             values  => \%values,
             source  => $source,
+            # A profile rule's object is built here, once per configuration
+            # and rule: the same id resolves to the same object on every
+            # call (refaddr-stable, ADR 0043 decision 10).
+            ( $name eq 'reasoning_profiles' ? ( profile => $self->build_profile( $rule, $source ) ) : () ),
           };
         } @{ $section->{add} || [] } ],
       };
@@ -843,17 +1025,30 @@ form; empty when none does.
 =cut
 
 sub fold_rules {
-  my ( $self, $name, $builtin ) = @_;
+  my ( $self, $name, $builtin, %opt ) = @_;
+  my $order = $opt{order} // 'later_wins';
+  croak "Langertha::Config::Engine: order must be later_wins or first_wins"
+    unless $order eq 'later_wins' || $order eq 'first_wins';
   my $layers = $self->_compiled_rule_layers($name);
   return $builtin unless @$layers;
-  my @rules = @$builtin;
+  # [ rule, layer ] pairs; the built-in rules are layer -1.
+  my @rules = map { [ $_, -1 ] } @$builtin;
+  my $index = 0;
   for my $layer (@$layers) {
     @rules = () if $layer->{replace};
     my $gone = $layer->{remove};
-    @rules = $self->_remove_rules( $name, $layer->{source}, $gone, \@rules ) if %$gone;
-    push @rules, @{ $layer->{add} };
+    if (%$gone) {
+      my %kept = map { refaddr($_) => 1 }
+        $self->_remove_rules( $name, $layer->{source}, $gone, [ map { $_->[0] } @rules ] );
+      @rules = grep { $kept{ refaddr( $_->[0] ) } } @rules;
+    }
+    push @rules, map { [ $_, $index ] } @{ $layer->{add} };
+    $index++;
   }
-  return \@rules;
+  # A first-wins table reads the highest layer first, each in its own order.
+  @rules = map { $rules[$_] } sort { $rules[$b][1] <=> $rules[$a][1] || $a <=> $b } 0 .. $#rules
+    if $order eq 'first_wins';
+  return [ map { $_->[0] } @rules ];
 }
 
 =method fold_rules
@@ -862,9 +1057,13 @@ sub fold_rules {
       { matcher => qr/\Akimi-k2\./, values => { tool_choice_any => 0 } },   # built-in
     ] );
 
+    my $profiles = $config->fold_rules( reasoning_profiles => \@builtin, order => 'first_wins' );
+
 Folds a rule section over the engine's own rules (C<\@builtin>, each a
 HashRef with C<matcher> - an exact id or a C<qr//> - and C<values>) in the
-later-wins order: built-in, generated file, hand file. Per layer a bare key
+later-wins order: built-in, generated file, hand file; with
+C<< order =E<gt> 'first_wins' >> the result is read the other way round:
+hand file, generated file, built-in, each in its own order. Per layer a bare key
 starts over, C<-key> drops the rules whose C<match> string it names, C<+key>
 appends. A built-in rule's C<match> string is its id, or C</pattern/> (with
 its flags) for a C<qr//> - see L</match_string>. A rule from a file carries
@@ -910,6 +1109,48 @@ sub match_string {
 The C<match> string that names a built-in rule in C<-capabilities> or
 C<-response_sizes>: an exact id as it is, a C<qr//> as C</pattern/> followed
 by its flags.
+
+=cut
+
+# The folded profile table (k446 phase 5): built once per configuration, on
+# first use. undef when no file names reasoning_profiles, so the resolver
+# hands the lookup to the registry unchanged.
+has _profile_rules => ( is => 'ro', init_arg => undef, lazy => 1, builder => '_build_profile_rules' );
+
+sub _build_profile_rules {
+  my ( $self ) = @_;
+  return undef unless @{ $self->_compiled_rule_layers('reasoning_profiles') };
+  my @builtin = map { { matcher => $_->model_match, profile => $_ } } Langertha::Reasoning::Profile->registry;
+  return $self->fold_rules( reasoning_profiles => \@builtin, order => 'first_wins' );
+}
+
+sub reasoning_profile_for {
+  my ( $self, $model ) = @_;
+  $model //= '';
+  my $rules = $self->_profile_rules;
+  return Langertha::Reasoning::Profile->for_model($model) unless $rules;
+  for my $rule (@$rules) {
+    my $matcher = $rule->{matcher};
+    return $rule->{profile}
+      if ref $matcher eq 'Regexp' ? $model =~ $matcher : $model eq $matcher;
+  }
+  return Langertha::Reasoning::Profile->for_model('');
+}
+
+=method reasoning_profile_for
+
+    my $profile = $config->reasoning_profile_for('my-model');
+
+The L<Langertha::Reasoning::Profile> of C<$model> for this engine class.
+Without a C<reasoning_profiles> section in any file it is
+L<Langertha::Reasoning::Profile/for_model>, the same object. With one, the
+first matching rule wins, read in this order: the hand file's rules, the
+generated file's, then the built-in rows the files left
+(L<Langertha::Reasoning::Profile/registry>); an id nothing matches gets the
+provider default, C<< for_model('') >>. A bare C<reasoning_profiles:>
+replaces every built-in row, so then only the file's rules and the provider
+default remain. Each rule's profile is built once per configuration
+(L</build_profile>), so the same id always resolves to the same object.
 
 =cut
 

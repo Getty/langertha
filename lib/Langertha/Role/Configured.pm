@@ -52,7 +52,7 @@ C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_MODEL>), C<defaults.embedding_model>,
 C<defaults.transcription_model>, C<defaults.image_model>,
 C<defaults.response_size>, C<static_models> (on engines with
 L<Langertha::Role::StaticModels>), C<capabilities>, C<response_sizes>,
-C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_URL> and
+C<reasoning_profiles>, C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_URL> and
 C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_API_KEY>. Every other section of the file
 is validated and has no effect yet.
 
@@ -98,6 +98,36 @@ a rule for the model it describes.
 A C<response_sizes> rule that matches the model wins over the file's
 C<defaults.response_size>, which in turn wins over the engine's own per-model
 sizes; an explicit C<response_size> wins over both.
+
+=head2 Reasoning profiles
+
+The C<reasoning_profiles> rules (see
+L<Langertha::Config::Engine/reasoning_profiles>) give a model id a reasoning
+profile on this engine class only - another engine class, and a direct
+L<Langertha::Reasoning::Profile/for_model> call, are not affected. The first
+matching rule wins: the hand file's rules, then the generated file's, then
+the built-in rows; an id no rule matches gets the built-in profile.
+
+To add or correct the profile of one model, use C<+reasoning_profiles>. A
+B<bare> C<reasoning_profiles:> replaces B<every> built-in profile row of
+that engine, not only the ones for the models it names: an id the file does
+not name gets the provider default (the profile of an unlisted id). A known
+reasoning model then loses its classification and its effort ladder - on the
+OpenAI engines a C<temperature> goes on the wire again where it was dropped,
+and efforts the model rejects are no longer dropped. No warning is given for
+the bare form. C<-reasoning_profiles> drops built-in rows by their
+C</pattern/> (L<Langertha::Config::Engine/match_string>).
+
+The profile decides what the reasoning control puts on the wire (which
+levels pass, the thinking toggle, the Gemini level, Ollama's C<think>), and,
+on the OpenAI engines, whether a C<temperature> is dropped while reasoning
+is active. It does not add a capability: where the engine clears
+C<reasoning_effort> for a model, a C<capabilities> rule is needed too. The
+thinking toggle of a profile (C<thinking_on>) takes effect only on the
+engines whose endpoint speaks it (MiniMax, Moonshot and their Anthropic
+faces). An engine that sends no reasoning control (no
+L<Langertha::Role::ReasoningEffort>, and not the native Ollama engine) ignores
+the rules with one warning when it is built.
 
 =head2 API keys
 
@@ -179,9 +209,15 @@ after BUILD => sub {
   # Rules for a table this engine does not have would be ignored: say so,
   # once per configuration, here at construction (cheaper than on every
   # lookup, and the engine's role set is known now).
-  for my $check ( [ capabilities => 'Langertha::Role::Capabilities' ], [ response_sizes => 'Langertha::Role::ResponseSize' ] ) {
-    my ( $section, $role ) = @$check;
-    next if $self->does($role);
+  # A reasoning profile is read by the engines that send a reasoning control:
+  # Role::ReasoningEffort's serializer, or the native Ollama engine's own.
+  my %has_table = (
+    capabilities       => $self->does('Langertha::Role::Capabilities'),
+    response_sizes     => $self->does('Langertha::Role::ResponseSize'),
+    reasoning_profiles => $self->can('reasoning_kwargs_for') || $self->can('_ollama_reasoning_kwargs'),
+  );
+  for my $section (qw( capabilities response_sizes reasoning_profiles )) {
+    next if $has_table{$section};
     for my $source ( $config->rule_sources($section) ) {
       $config->carp_once( join( "\0", $source, $section ),
         "Langertha::Config: $source: " . ref($self) . " has no $section table; its $section rules are ignored" );
@@ -254,6 +290,26 @@ C<response_sizes> rules of its configuration files folded in, later wins:
 built-in, generated file, hand file. The one place the consuming seams
 (L<Langertha::Role::Capabilities/engine_capabilities>,
 L<Langertha::Role::ResponseSize/get_response_size>) read the files' rules.
+
+=cut
+
+sub reasoning_profile_for {
+  my ( $self, $model ) = @_;
+  return $self->engine_config->reasoning_profile_for($model);
+}
+
+=method reasoning_profile_for
+
+    my $profile = $engine->reasoning_profile_for( $engine->chat_model );
+
+The L<Langertha::Reasoning::Profile> this engine uses for C<$model>: the
+C<reasoning_profiles> rules of its configuration files first, then the
+built-in registry (L<Langertha::Config::Engine/reasoning_profile_for>).
+Without such rules it is L<Langertha::Reasoning::Profile/for_model>, the
+same object. The one place an engine resolves a reasoning profile: the
+reasoning serializers (L<Langertha::Role::ReasoningEffort>, the native
+Ollama engine), the temperature gate of the OpenAI engines and the
+per-request model check of L<Langertha::Role::Chat> ask here.
 
 =cut
 

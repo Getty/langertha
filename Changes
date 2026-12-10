@@ -42,9 +42,9 @@ Revision history for Langertha
 
     - In effect so far: "defaults" (model, embedding_model,
       transcription_model, image_model, response_size), "static_models",
-      "capabilities" and "response_sizes". The other sections
-      (reasoning_profiles, errors, models, learned, engine) are
-      validated but do nothing yet.
+      "capabilities", "response_sizes" and "reasoning_profiles". The other
+      sections (errors, models, learned, engine) are validated but do
+      nothing yet.
 
     - "capabilities" rules in an engine file correct what a model can
       do, "response_sizes" rules set a per-model answer size. They are
@@ -53,6 +53,21 @@ Revision history for Langertha
       engine; to change one model use "+capabilities". A rule that
       claims something the engine's wire cannot carry is ignored with a
       warning; so is a "-" entry that removes nothing.
+
+    - "reasoning_profiles" rules in an engine file give a model a
+      reasoning profile on that engine: "like:" a known model id and/or
+      the profile fields. They are checked before the built-in profiles,
+      the first match wins, and they decide the reasoning fields on the
+      wire and the OpenAI temperature rule. A bare "reasoning_profiles:"
+      removes every built-in profile of that engine; use
+      "+reasoning_profiles" to add one model. A profile whose fields
+      contradict each other is refused when the file loads. A profile
+      does not change capabilities.
+
+    - New $engine->reasoning_profile_for($model);
+      Langertha::Reasoning takes an optional "profile";
+      Langertha::Reasoning::Profile->registry returns the built-in rows.
+      Profile->for_model is unchanged and does not see engine files.
 
     - Answer size order: constructor, a file's per-model rule, the
       file's "defaults.response_size", the built-in per-model size, the

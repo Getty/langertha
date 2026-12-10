@@ -160,7 +160,9 @@ sub _max_tokens_key {
 sub _temperature_rejected_by_reasoning {
   my ( $self, $controls ) = @_;
   my $model = $self->can('chat_model') ? ( $self->chat_model // '' ) : '';
-  my $profile = Langertha::Reasoning::Profile->for_model($model);
+  # The engine's profile: a configuration file's reasoning_profiles rule
+  # can make a model a reasoning model here (k446).
+  my $profile = $self->_reasoning_profile_of($model);
   # Which OpenAI models HAVE reasoning (and thus can reject temperature) is
   # Profile wire-truth (karr k186, ADR 0023): the o-series, gpt-5 / gpt-5.N
   # except every -chat id, and gpt-6. Non-reasoning models and unknown ids are

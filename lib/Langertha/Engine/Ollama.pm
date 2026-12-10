@@ -258,6 +258,9 @@ sub _ollama_reasoning_kwargs {
     ( defined $effort  ? ( effort => $effort ) : () ),
     ( defined $enabled ? ( thinking_enabled => $enabled ) : () ),
     ( defined $self->chat_model ? ( model => $self->chat_model ) : () ),
+    # The engine's profile: its configuration's reasoning_profiles rules,
+    # then the registry (k446).
+    profile => $self->reasoning_profile_for( $self->chat_model ),
   );
   if ( $reasoning->drops_thinking_enabled_on('ollama') ) {
     my $value = $reasoning->thinking_enabled ? 1 : 0;

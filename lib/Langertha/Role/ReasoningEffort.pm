@@ -187,9 +187,13 @@ sub reasoning_kwargs_for {
   my %merged = $self->_reasoning_controls_for(%args);
   return () unless %merged;
   my $fmt = $self->reasoning_wire_format;
+  my $model = $self->can('chat_model') ? $self->chat_model : undef;
   my $reasoning = Langertha::Reasoning->new(
     %merged,
-    ( $self->can('chat_model') ? ( model => $self->chat_model ) : () ),
+    ( $self->can('chat_model') ? ( model => $model ) : () ),
+    # The engine's profile for the model: its configuration's
+    # reasoning_profiles rules, then the registry (k446).
+    profile => $self->_reasoning_profile_of($model),
     # The thinking on/off toggle (MiniMax, both Kimi faces) is an
     # endpoint's spelling, not a model's: an engine opts in with
     # _reasoning_thinking_toggle, every other engine serializes a toggle
@@ -252,7 +256,8 @@ sub _reasoning_controls_for {
   );
   my $model = $self->can('chat_model') ? $self->chat_model : undef;
   my $normalized = Langertha::Reasoning->normalize_off_switch(
-    { %merged, ( defined $model ? ( model => $model ) : () ) } );
+    { %merged, ( defined $model ? ( model => $model ) : () ),
+      profile => $self->_reasoning_profile_of($model) } );
   for my $key (qw( effort thinking_budget )) {
     $merged{$key} = $normalized->{$key} if defined $normalized->{$key};
   }
@@ -277,7 +282,7 @@ sub _warn_thinking_enabled_dropped {
       : " -- model '" . $model . "' takes a thinking budget, not an effort level, "
         # Flash / Flash-Lite can switch off (off_value), only this wire has no
         # form for it; the clause is true only for a model without one (k384).
-        . ( Langertha::Reasoning::Profile->for_model($model)->has_off_value
+        . ( $self->_reasoning_profile_of($model)->has_off_value
           ? '' : 'and cannot switch thinking off, ' )
         . "so reasoning wire '" . $fmt . "' has "
         . 'no off switch for it; configure a low thinking_budget instead' );
@@ -285,6 +290,15 @@ sub _warn_thinking_enabled_dropped {
   return $self->_langertha_carp( $message, $once ) if $self->can('_langertha_carp');
   carp $message;
   return;
+}
+
+# The profile of $model on this engine: Role::Configured's seam (the
+# configuration's reasoning_profiles rules, then the registry), or the
+# registry itself for a consumer without it (k446).
+sub _reasoning_profile_of {
+  my ( $self, $model ) = @_;
+  return $self->can('reasoning_profile_for') ? $self->reasoning_profile_for($model)
+    : Langertha::Reasoning::Profile->for_model( $model // '' );
 }
 
 =method reasoning_kwargs_for
