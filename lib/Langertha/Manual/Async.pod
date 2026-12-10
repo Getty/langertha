@@ -209,7 +209,9 @@ the reasons for the fallback.
 =head1 FAILURES
 
 A call that fails, fails its future with one thing, a L<Langertha::Error>.
-C<< ->get >>, C<await> and C<< ->failure >> all give you that same object. It
+C<< ->get >>, C<await> and C<< ->failure >> all give you that same object.
+What it carries, what the hints mean and how to change them are in
+L<Langertha::Manual::Errors>; this section is about the future. It
 stringifies to the message text as before, so printing it and matching it with
 C<=~> keeps working. It also carries what the text had to leave out:
 
@@ -430,7 +432,7 @@ They are in L<Langertha::Role::HTTP> and L<Langertha::Role::AsyncHTTP>.
 
 =item * L<Langertha::Role::HTTP> - C<user_agent_timeout>, C<response_max_bytes>
 
-=item * L<Langertha::Error> - the error object
+=item * L<Langertha::Manual::Errors> and L<Langertha::Error> - the error object
 
 =item * L<Langertha::Role::Chat> - C<chat_f> and the streaming methods
 

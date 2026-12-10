@@ -5,8 +5,9 @@ Revision history for Langertha
     - New Langertha::Manual: pages that explain how the parts fit
       together, with examples that run. Langertha::Manual::Engines (using
       an engine and building your own), ::Capabilities, ::Tools,
-      ::Streaming, ::Reasoning (with prompt caching) and ::Async.
-      Documentation only.
+      ::Streaming, ::Reasoning (with prompt caching) and ::Async, plus
+      ::Configuration (engine files and LANGERTHA_ENGINE_<NAME>_*
+      variables) and ::Errors (Langertha::Error). Documentation only.
 
     - New Langertha::Error: a failed provider call throws it. That covers
       a non-2xx answer, an error inside a 200 body or an open stream, a

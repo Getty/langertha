@@ -1,0 +1,607 @@
+# PODNAME: Langertha::Manual::Errors
+# ABSTRACT: What a failed provider call throws, how to catch it and what to do next
+
+=pod
+
+=head1 SYNOPSIS
+
+    use Langertha::Engine::OpenAI;
+
+    my $openai = Langertha::Engine::OpenAI->new( api_key => $ENV{OPENAI_API_KEY} );
+
+    my $response = eval { $openai->simple_chat('Hello!') };
+    if ( ref $@ && $@->isa('Langertha::Error') ) {
+      printf "%s %s, %s\n", $@->status // '-', $@->kind,
+        $@->is_retryable ? 'try again' : 'give up';
+      print "ask the provider about: ", $@->request_id, "\n" if $@->request_id;
+    }
+    elsif ($@) {
+      die $@;           # a mistake in the call, not a provider failure
+    }
+
+=head1 DESCRIPTION
+
+When a provider call fails, Langertha throws a L<Langertha::Error>. It is the
+text of the failure that you always had, as an object that also holds what the
+text had to leave out: the HTTP status, the provider's own error code, the
+request id, the rate limit, and two hints, C<kind> and C<is_retryable>.
+
+This page is about using it: what throws it, how to catch it, what is in it,
+and how far to trust the two hints. The reference of every attribute is in
+L<Langertha::Error>. The design is ADR 0042. How a failure reaches you through
+a Future is in L<Langertha::Manual::Async/FAILURES>; this page does not repeat
+it.
+
+=head1 WHAT THROWS IT, AND WHAT DOES NOT
+
+A L<Langertha::Error> is thrown for
+
+=over 4
+
+=item * a non-2xx answer: chat, streaming, the tool loop, embeddings,
+transcription, image generation, the model probe;
+
+=item * an error the provider reports inside a C<200> body or inside an open
+stream (an C<error> object, an SSE C<error> event, an Ollama C<error> line);
+
+=item * a C<200> that is no usable answer: not JSON, no choices, no vector,
+no image;
+
+=item * no answer at all: the connection was refused or dropped, DNS, TLS, a
+timeout. This is kind C<transport>, without a status.
+
+=back
+
+Four examples of the second and third group and of the last one, from a run
+(the bodies are what an OpenAI-shaped server could send):
+
+    Langertha::Engine::OpenAI response carried an error: The server had an error (server_error)
+    Langertha::Engine::OpenAI response is not valid JSON: <html>Bad gateway</html>
+    Langertha::Engine::OpenAI response contained no choices
+    Langertha::Engine::OpenAI request failed: 500 Can't connect to 127.0.0.1:1 (Connection refused) ...
+
+For the first three, C<status> is C<200> and C<what> is C<response>. For a
+refused connection, C<kind> is C<transport>, C<is_retryable> is C<1> and
+C<status> is C<undef> (on both transport backends, see
+L<Langertha::Manual::Async/kind and is_retryable>).
+
+These stay plain strings (ordinary C<die> and C<croak> text), because they are
+a mistake in the call and not a provider failure:
+
+=over 4
+
+=item * a missing key or argument: C<Langertha::Engine::OpenAI requires
+LANGERTHA_OPENAI_API_KEY or api_key set>;
+
+=item * a combination Langertha refuses before it sends (see
+L<Langertha::Manual::Capabilities/Croak before the request>);
+
+=item * the refusal to stream on an engine that cannot:
+C<Langertha::Engine::OpenAIResponses does not support streaming>, from every
+streaming method (L<Langertha::Manual::Streaming/ENGINES THAT DO NOT STREAM>);
+
+=item * an exception of your own, for example in a C<chunk_callback>;
+
+=item * the C</metrics> scrape of the self-hosted engines, Langfuse delivery,
+and the fetch of an image URL in L<Langertha::Content::Image>.
+
+=back
+
+So test for the class, not for "something was thrown":
+
+    if ( ref $@ && $@->isa('Langertha::Error') ) { ... }
+
+C<ref $@> alone is not enough, because other exceptions are objects too.
+
+=head1 CATCHING IT
+
+The examples of this section use a Virtual engine that answers C<Limit> with a
+C<429> (L<Langertha::Engine::Virtual>; no network, no key):
+
+    use Langertha::Engine::Virtual;
+    use Langertha::Virtual::Rules qw( answer error );
+
+    my $engine = Langertha::Engine::Virtual->new(
+      rules    => [ 'Limit' => error( 429, 'Rate limit reached' ) ],
+      fallback => answer('ok'),
+    );
+
+The error stringifies to the old text, including the C<at FILE line N.> that
+C<croak> added. Code that prints it, matches it with C<=~>, compares it with
+C<eq> or re-throws it keeps working:
+
+    my $response = eval { $engine->simple_chat('Limit') };
+    print ref $@, "\n";                 # Langertha::Error
+    print "$@";                         # Langertha::Engine::Virtual request failed:
+                                        #   429 Too Many Requests - Rate limit reached at ... line N.
+    print "limited\n" if $@ =~ /429/;   # limited
+
+Call its methods on C<$@> directly:
+
+    print $@->status, ' ', $@->kind, ' ', $@->is_retryable, "\n";   # 429 rate_limit 1
+    print $@->kind, "\n";                                           # rate_limit, again
+
+They leave C<$@> as it was, so the second line works. (Earlier versions advised
+to copy C<$@> into a variable first, because the methods ran C<eval> and
+emptied it. That is no longer necessary; copying is still fine.)
+
+With L<Try::Tiny> the error is in C<$_>:
+
+    use Try::Tiny;
+
+    my $text = try { $engine->simple_chat('Limit') } catch {
+      my $error = $_;
+      ref $error && $error->isa('Langertha::Error')
+        ? 'caught ' . $error->kind
+        : "other: $error";
+    };
+    # caught rate_limit
+
+Any other C<try> and C<catch> works the same way, because an error is an
+ordinary exception. (L<Syntax::Keyword::Try> was not available where this page
+was written, so it was not run.)
+
+With futures, the Future fails with the error object and nothing else:
+
+    my $f = $engine->simple_chat_f('Limit');
+    my ($error) = $f->failure;               # the Langertha::Error
+    eval { $f->get };                        # dies with the same object
+
+    # recover with ->else
+    my $handled = $engine->simple_chat_f('Limit')->else( sub {
+      my ($error) = @_;
+      return Future->done( 'fallback answer after ' . $error->status );
+    } );
+
+    # or with await in an eval
+    use Future::AsyncAwait;
+    async sub ask {
+      my ($prompt) = @_;
+      my $response = eval { await $engine->simple_chat_f($prompt) };
+      if ( my $error = $@ ) {
+        return 'failed: ' . $error->kind . ' ' . ( $error->is_retryable ? 'retryable' : 'final' );
+      }
+      return "$response";
+    }
+
+(Run on a Virtual engine that answers C<Limit> with a C<429>: C<failure>
+returns the object, C<else> returned C<fallback answer after 429>, C<ask>
+returned C<failed: rate_limit retryable>.)
+
+=head1 WHAT IT CARRIES
+
+All of these are read-only methods of L<Langertha::Error>.
+
+=over 4
+
+=item * C<status> - the HTTP status; C<200> for an error inside a successful
+body; C<undef> when there was no HTTP answer (a refused connection, an error
+inside an open stream).
+
+=item * C<code>, C<type>, C<param>, C<provider_message>, C<metadata> - the
+provider's own fields, read per wire family (see L</WHAT PROVIDERS SEND>).
+C<undef> when the answer names none. C<provider_message> is not shortened.
+
+=item * C<request_id> - the provider's id for the request, for a support ticket.
+
+=item * C<should_retry> - the provider's own advice, C<'true'> or C<'false'>
+(Anthropic's C<x-should-retry> header), else C<undef>.
+
+=item * C<rate_limit> and C<retry_after> - see L</RATE LIMITS>.
+
+=item * C<model> - the model the request asked for; C<engine_class> - the class
+of the engine that made the call, as a name (so a kept error does not keep the
+engine alive).
+
+=item * C<what> - the failed step: C<request>, C<streaming request>, C<tool chat
+request> (a non-2xx answer), C<response> (an error inside a C<200> body) or
+C<stream> (inside an open stream).
+
+=item * C<category> - the transport's own name for a failure: C<timeout>,
+C<stall_timeout>, C<connect>, C<connect_address>, C<http>; C<undef> when there
+was none (a plain HTTP answer, or a refused connection).
+
+=item * C<response> - the L<HTTP::Response> as a copy: status, all headers and
+the whole body (C<body> is the body alone). C<undef> for a transport failure
+and for an error found inside a stream.
+
+=item * C<message>, C<location>, C<as_string> - the text without the
+C<at FILE line N.>, that part alone, and the two together.
+
+=back
+
+B<What is deliberately not in it.> The request travels with the error only as
+a method and a URL. Its headers (so no C<Authorization> and no C<x-api-key>),
+its content (so no prompt) and the credential parameters of the URL (Gemini's
+C<?key=>, C<api_key>, C<access_token>, C<token>) are dropped, and so is the
+user info of the URL. This holds for the redirect chain too. Checked with a
+dump of an error whose request carried a key and a prompt: neither is in the
+dump, nor in the text.
+
+The body is in it, in full. It is what the provider sent, and a provider may
+echo part of your input in an error message. See L</LOGGING AND JSON>.
+
+=head1 KIND AND IS_RETRYABLE
+
+B<Both are hints.> They are worked out from data rules (see
+L</CHANGING THE CLASSIFICATION>) that come from the providers' documentation and are not
+verified live against every provider. C<unknown> and C<0> mean that the rules
+were not sure. Look at the error itself, status, code and body, before you
+act on a hint. B<Langertha never retries by itself.>
+
+=head2 kind
+
+One of these, from the first matching rule. The rules look at the provider's
+codes and types first, then at the wording of its message on the statuses it
+uses for that, and last at the HTTP status:
+
+=over 4
+
+=item * C<quota> - the code says the quota, credit or spend limit is used up
+(C<insufficient_quota>, C<credit_balance_exhausted>,
+C<billing_hard_limit_reached>, C<enforced_spend_limit_reached>). A C<429> with
+such a code is a quota, not a rate limit: waiting does not help.
+
+=item * C<context_exceeded> - the prompt is longer than the model's window:
+C<context_length_exceeded> (Mistral: C<3059>), C<exceed_context_size_error>,
+or the usual wordings of OpenAI, vLLM, llama.cpp, SGLang, Gemini and others
+on a C<400>, C<413> or C<422>.
+
+=item * C<rate_limit> - C<rate_limit_exceeded>, Gemini's C<RESOURCE_EXHAUSTED>,
+Anthropic's C<rate_limit_error>, or a C<429>.
+
+=item * C<overloaded> - Anthropic's C<overloaded_error>, Gemini's
+C<UNAVAILABLE>, or a C<529>.
+
+=item * C<auth> - an authentication or permission error, an invalid key, or a
+C<401>.
+
+=item * C<not_found> - a model that does not exist, or a C<404>.
+
+=item * C<no_vision> - an image sent to a model without vision (vLLM's "not a
+multimodal model", llama.cpp's "image input is not supported"). A bad image
+(OpenAI's C<invalid_image>) is B<not> this: it is C<unknown>.
+
+=item * C<content_filter> - C<content_filter> or C<content_policy_violation>.
+
+=item * C<transport> - no usable HTTP answer. This one is never derived from
+the rules; the engine sets it when it builds the error.
+
+=item * C<unknown> - nothing matched. A C<503> without a provider code is
+C<unknown> (and retryable); so is an unknown C<400>.
+
+=back
+
+=head2 is_retryable
+
+C<1> or C<0>: may the same request succeed later? It is decided apart from
+C<kind>, by the first matching rule of its own list:
+
+=over 4
+
+=item 1. the provider's advice, C<x-should-retry>, wins;
+
+=item 2. a kind that cannot work as it is: C<quota>, C<context_exceeded>,
+C<no_vision>, C<auth>, C<not_found>, C<content_filter> are C<0>;
+
+=item 3. the GPU rule (see L</A built-in rule: the GPU failure>): C<0>;
+
+=item 4. codes and types of a passing failure (C<rate_limit_exceeded>,
+C<server_error>, C<UNAVAILABLE>, C<overloaded_error>, C<api_error>, ...): C<1>;
+
+=item 5. the HTTP status: C<408>, C<429>, C<498>, C<500>, C<502>, C<503>,
+C<504>, C<529>: C<1>;
+
+=item 6. nothing matched: C<0>.
+
+=back
+
+For a C<transport> error, the engine decides: a refused, reset or dropped
+connection, a timeout and a temporary DNS failure are retryable; a TLS
+failure, a C<connect_address> refusal (ADR 0037), a name that does not resolve
+and a redirect that was refused are not.
+
+=head1 RATE LIMITS
+
+C<< $error->rate_limit >> is the L<Langertha::RateLimit> the engine recorded
+from the failed response before the error was built, or C<undef> when the
+response carried no rate-limit headers. C<< $error->retry_after >> is the number
+of seconds the provider asked you to wait, from it, or C<undef>:
+
+    my $wait = $error->retry_after // 2 ** $try;
+
+C<retry-after-ms> wins over C<Retry-After>; C<Retry-After> is a number of
+seconds or an HTTP date, which is measured from the moment the response was
+received. Checked on an OpenAI-shaped C<429>:
+
+    Retry-After: 3                          retry_after = 3
+    retry-after-ms: 1500, Retry-After: 3    retry_after = 1.5
+    Retry-After: <date 30 seconds ahead>    retry_after = 29.85...
+    x-ratelimit-remaining-requests: 0 ...   retry_after = undef, rate_limit set
+    no headers                              retry_after = undef, rate_limit undef
+
+When a C<Retry-After> was sent, the text of the error says so
+(C<... 429 Too Many Requests (retry after 3s) - ...>).
+
+=head1 A RETRY LOOP
+
+Retry what C<is_retryable> says, wait what C<retry_after> says, give up after a
+number of tries, and let everything that is not a provider failure through:
+
+    use Langertha::Error;
+
+    sub chat_with_retry {
+      my ( $engine, $prompt, %opt ) = @_;
+      my $max = $opt{max_tries} // 4;
+      for my $try ( 1 .. $max ) {
+        my $response = eval { $engine->simple_chat($prompt) };
+        return $response unless my $error = $@;
+        die $error unless ref $error && $error->isa('Langertha::Error')
+                       && $error->is_retryable && $try < $max;
+        my $wait = $error->retry_after // 2 ** $try;
+        warn sprintf "try %d failed (%s, %s), waiting %ds\n",
+          $try, $error->kind, $error->status // '-', $wait;
+        sleep $wait;
+      }
+    }
+
+Run on a Virtual engine that answers C<503>, then C<429>, then succeeds
+(with C<sleep> left out), it printed
+
+    try 1 failed (unknown, 503), waiting 2s
+    try 2 failed (rate_limit, 429), waiting 4s
+    Hello!
+
+and made three calls. On an engine that answers C<400> every time it rethrew
+the C<400> after one call. On one that answers C<503> every time it died with
+the C<503> error after C<max_tries> calls. The loop for futures is in
+L<Langertha::Manual::Async/A retry loop>.
+
+=head1 WHAT PROVIDERS SEND
+
+The wire families do not collide, so one reader
+(L<Langertha::Error/read_provider_error>) takes all of them. These are what the
+fields hold after parsing. The bodies are written after the providers'
+documentation, as in the test suite, and are not live captures. Each was run
+through C<parse_response> of an engine, with nothing sent:
+
+    OpenAI, rate limit   status=429 code=rate_limit_exceeded type=requests
+                         kind=rate_limit retryable=1 retry_after=3 request_id=req_oai_2
+    OpenAI, quota        status=429 code=insufficient_quota type=insufficient_quota
+                         kind=quota retryable=0
+    OpenAI, context      status=400 code=context_length_exceeded type=invalid_request_error
+                         kind=context_exceeded retryable=0
+    Anthropic, overload  status=529 code=undef type=overloaded_error
+                         kind=overloaded retryable=1 request_id=req_011
+    Anthropic, advice    status=429 type=rate_limit_error x-should-retry: false retry-after: 20
+                         kind=rate_limit retryable=0 retry_after=20 request_id=req_012
+    Gemini               status=429 code=RESOURCE_EXHAUSTED type=undef
+                         kind=rate_limit retryable=1
+    Ollama native        status=404 code=undef type=undef (body: {"error":"model 'llama3' not found"})
+                         kind=not_found retryable=0 provider_message=model 'llama3' not found
+
+How each family puts its error:
+
+=over 4
+
+=item * B<OpenAI and the engines that copy it> (Groq, vLLM, llama.cpp, ...):
+C<< {"error":{"message","type","param","code"}} >>. The request id is the
+C<x-request-id> header.
+
+=item * B<Anthropic>: C<< {"type":"error","error":{"type","message"},"request_id"} >>,
+the finer code in C<error.details.error_code> (that is C<code>), the id in the
+C<request-id> header or the body, and C<x-should-retry>.
+
+=item * B<Gemini>: C<< {"error":{"code":429,"message","status":"RESOURCE_EXHAUSTED"}} >>,
+sometimes in a one-element array. The C<status> word is C<code>; the number
+is the HTTP status.
+
+=item * B<OpenRouter>: C<< {"error":{"code":<status>,"message","metadata":{...}}} >>,
+which is C<metadata>.
+
+=item * B<Mistral>: the error at the top level, with a four-digit C<code>.
+
+=item * B<Ollama native>: C<< {"error":"..."} >>, a bare string, which is
+C<provider_message>.
+
+=back
+
+For an error inside a C<200> body or a stream, a three-digit number that the
+provider put into its error object (OpenRouter, Gemini, llama.cpp, vLLM) is
+the status the rules see (C<classification_status>), while C<status> keeps
+saying what HTTP said.
+
+=head1 CHANGING THE CLASSIFICATION
+
+The rules that produce C<kind> and C<is_retryable> are data in
+L<Langertha::Error/default_rules>. To classify differently, for your gateway or
+for a provider the rules do not know, subclass L<Langertha::Error>, and tell
+your engine to throw the subclass.
+
+The rules are not configurable in an engine file (ADR 0043): such a section is
+refused. This is code.
+
+=head2 The rule format
+
+Two ordered lists, C<kind> and C<retryable>. The first rule of a list whose
+C<match> fits wins.
+
+    {
+      kind      => [ { match => { status => 402 }, kind => 'quota' }, ... ],
+      retryable => [ { match => { status => 503, message => 'maintenance' }, retryable => 0 }, ... ],
+    }
+
+All keys of one C<match> must fit. The keys are C<code>, C<type>,
+C<should_retry>, C<status> (a number), each a value or an array of
+alternatives; C<code_prefix>; C<message>, a pattern or an array of them,
+matched case-insensitively against C<provider_message> only, never against the
+raw body, which may echo your input; and, in the C<retryable> list only,
+C<kind> (the decided kind). Plain strings and numbers: no code references.
+C<status> sees C<200> for an error inside a body or a stream that has no
+three-digit code of its own. A rule without a match is an error, and so is an
+unknown key, a rule that has both C<kind> and C<retryable>, an unknown kind or
+a pattern that does not compile; the message names the rule:
+
+    rules: kind rule 1: unknown kind 'cheap'
+    rules: kind rule 1 has an unknown match key 'statuss'
+    rules: retryable rule 1: retryable must be 0 or 1
+    rules: retryable rule 1: bad message pattern '(': Unmatched ( in regex; ...
+    rules: kind rule 1: a kind rule cannot match on kind
+    rules: kind rule 1 carries both kind and retryable
+
+The rules are compiled once per class, when the first error of that class is
+classified, so a bad rule shows when someone first reads C<kind>, not when the
+error is thrown. Check them in a test of your own:
+
+    My::Error->compile_rules( My::Error->default_rules );   # dies, naming the rule
+
+=head2 A subclass
+
+    package My::Error;
+    use Moose;
+    extends 'Langertha::Error';
+
+    around default_rules => sub {
+      my ( $orig, $class, @args ) = @_;
+      my $rules = $class->$orig(@args);
+      # first match wins: yours go first
+      unshift @{ $rules->{kind} },
+        { match => { status => 402 },          kind => 'quota' },
+        { match => { type => 'budget_error' }, kind => 'quota' };
+      unshift @{ $rules->{retryable} },
+        { match => { status => 503, message => '\bmaintenance window\b' },
+          retryable => 0 };
+      return $rules;
+    };
+
+    __PACKAGE__->meta->make_immutable;
+
+To replace the rules, not extend them, override C<default_rules> and return the
+whole structure. To use a different mechanism, override C<classification_rules>
+and return what C<compile_rules> makes of a structure.
+
+=head2 Telling an engine to use it
+
+B<There is no public, documented way to do this.> Every engine builds its errors
+through one private method, C<_error_class>, defined in L<Langertha::Role::HTTP>
+(it returns C<Langertha::Error>), and a subclass of an engine can override it.
+It works at the time of writing, and it is not covered by a test, not
+documented in L<Langertha::Role::HTTP> and starts with an underscore: it may
+change without notice. Do not depend on it in a program that you do not read
+again after an upgrade.
+
+    package My::OpenAI;
+    use Moose;
+    extends 'Langertha::Engine::OpenAI';
+
+    sub _error_class { 'My::Error' }
+
+    __PACKAGE__->meta->make_immutable;
+
+Run on three failures, an OpenAI engine and C<My::OpenAI> (the error is built
+from an OpenAI-shaped C<402>, a C<503> whose message names a maintenance
+window, and a plain C<503>):
+
+    Langertha::Engine::OpenAI
+      402 Payment required         -> Langertha::Error kind=unknown retryable=0
+      503 ... maintenance window   -> Langertha::Error kind=unknown retryable=1
+      503 Overloaded               -> Langertha::Error kind=unknown retryable=1
+    My::OpenAI
+      402 Payment required         -> My::Error kind=quota retryable=0
+      503 ... maintenance window   -> My::Error kind=unknown retryable=0
+      503 Overloaded               -> My::Error kind=unknown retryable=1
+
+Your code still tests with C<< $error->isa('Langertha::Error') >>, which the
+subclass satisfies.
+
+=head2 A built-in rule: the GPU failure
+
+A broken GPU stays broken. A message that mentions CUDA, out of memory, a lost
+device, HIP or ROCm means that retrying the same request is pointless, so the
+built-in C<retryable> list holds this rule before the codes and the status:
+
+    {
+      match => {
+        message => [ '\bcuda\b', '\bout\s+of\s+memory\b', '\bdevice\s+lost\b',
+                     '\bhipError', '\brocm\s+error\b' ],
+        status  => [ 200, 500, 502, 503, 504 ],
+      },
+      retryable => 0,
+    }
+
+It applies only to a server failure: a C<500>, C<502>, C<503> or C<504>, or an
+error inside a C<200> body or an open stream (the request was accepted and the
+server failed). On any other status the same words mean something else, so they
+do not decide. Run with a vLLM engine and the message C<CUDA out of memory.
+Tried to allocate 2.00 GiB>:
+
+    500  retryable=0
+    503  retryable=0
+    429  retryable=1   (kind rate_limit)
+    400  retryable=0   (an unknown 400 is not retryable anyway)
+
+and for an error inside a C<200> body or an open stream, C<retryable=0>.
+
+=head1 LOGGING AND JSON
+
+The error is safe to log as a whole: C<"$error"> and a dump of the object hold
+no key and no prompt (see L</WHAT IT CARRIES>). What can still hold a part of
+your input is the provider's own text: the error message of a provider that
+repeats what you sent, and C<body>, which is whole. If prompts are
+confidential, log the fields that are the engine's and not the provider's:
+
+    warn sprintf "%s %s status=%s code=%s kind=%s request_id=%s\n",
+      $error->engine_class, $error->model // '-', $error->status // '-',
+      $error->code // '-', $error->kind, $error->request_id // '-';
+
+A JSON encoder calls C<TO_JSON> when it is told to, and gets the same string as
+C<"$error">:
+
+    JSON::MaybeXS->new( convert_blessed => 1 )->encode( { error => $error } );
+    # {"error":"Langertha::Engine::OpenAI request failed: 429 x - {...}"}
+
+An encoder without C<convert_blessed> (the default of C<JSON::MaybeXS->new>,
+and what C<encode_json> is) refuses the object: C<encountered object
+'Langertha::Error=HASH(...)', but neither allow_blessed, convert_blessed nor
+allow_tags settings are enabled>. Encode the string there:
+C<< encode_json( { error => "$error" } ) >>.
+
+=head1 CODE WRITTEN FOR OLDER VERSIONS
+
+=over 4
+
+=item * C<ref $@> was empty and is C<Langertha::Error> now. Code that tests
+C<< if ( ref $@ ) >> to mean "some other exception" now sees every provider
+failure as one. Test the class (see L</WHAT THROWS IT, AND WHAT DOES NOT>).
+
+=item * Text matching keeps working: the object stringifies to the old text,
+location included.
+
+=item * The failure of a Future was a list, C<( $message, $category, ... )>. It
+is the error alone:
+
+    # before
+    my ( $message, $category ) = $f->failure;
+
+    # now
+    my ($error)  = $f->failure;
+    my $category = $error->category;
+
+The HTTP response and request that went along with it are gone from the failure.
+The error has the response, without the request.
+
+=item * The advice to copy C<$@> before calling a method on it is obsolete.
+
+=item * Code that took the error for a plain string and built something from
+it with C<< "$@" >> keeps working; code that C<die>d with it again keeps its
+class.
+
+=back
+
+=head1 SEE ALSO
+
+L<Langertha::Error>, L<Langertha::RateLimit>, L<Langertha::Manual>,
+L<Langertha::Manual::Async>, L<Langertha::Manual::Streaming>,
+L<Langertha::Manual::Engines>, L<Langertha::Manual::Configuration>
+
+=cut

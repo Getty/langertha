@@ -38,11 +38,15 @@ provider and per model, reading reasoning back, and prompt caching
 =item * L<Langertha::Manual::Async> - the C<_f> methods and their futures, with
 and without an event loop, failures, timeouts and common mistakes
 
-=back
+=item * L<Langertha::Manual::Configuration> - default models, model lists, what
+a model can do, answer sizes and reasoning profiles without a code change: the
+engine files, the C<LANGERTHA_ENGINE_*> variables, the layers, the safety rules
 
-More pages are planned. Configuration (the engine configuration files and the
-C<LANGERTHA_ENGINE_*> environment variables) and Errors (L<Langertha::Error>)
-come next.
+=item * L<Langertha::Manual::Errors> - what a failed provider call throws, how
+to catch it, what it carries, C<kind> and C<is_retryable>, and how to change
+the classification
+
+=back
 
 =head1 WHERE THE REFERENCE LIVES
 
@@ -64,6 +68,7 @@ instead of repeating the reasoning.
 
 L<Langertha>, L<Langertha::Manual::Engines>, L<Langertha::Manual::Capabilities>,
 L<Langertha::Manual::Tools>, L<Langertha::Manual::Streaming>,
-L<Langertha::Manual::Reasoning>, L<Langertha::Manual::Async>
+L<Langertha::Manual::Reasoning>, L<Langertha::Manual::Async>,
+L<Langertha::Manual::Configuration>, L<Langertha::Manual::Errors>
 
 =cut

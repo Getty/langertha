@@ -122,9 +122,11 @@ the older variable; set the general variable for that engine, or pass
 C<api_key>. A cloud engine without a key does not fail in C<new>: it croaks,
 naming the variable, when the key is first needed, which is the first request.
 
-Engines can also be configured from a file per engine class. That format is
-still changing and is not described here; see L<Langertha::Role::Configured>
-and L<Langertha::Config>. The Manual will get a page on it.
+Engines can also be configured from a file per engine class: default models,
+model lists, what a model can do, answer sizes, reasoning profiles. The files,
+the environment variables and the layers are described in
+L<Langertha::Manual::Configuration>; the reference is
+L<Langertha::Role::Configured> and L<Langertha::Config>.
 
 =head2 The first call
 
@@ -234,16 +236,17 @@ same text as before, so existing C<eval> and C<die> handling keeps working, and
 it carries what the text left out: C<status>, C<kind>, C<is_retryable>,
 C<code>, C<request_id>. The C<_f> methods fail their Future with the same
 object, and C<< $error->category >> says whether a timeout or a refused
-connection was behind it. Copy C<$@> into a variable before you look at it; the
-methods use C<eval> inside. See L<Langertha::Error> and ADR 0042.
+connection was behind it. The methods can be called on C<$@> directly. See
+L<Langertha::Manual::Errors> for what the error carries, the two hints and a
+retry loop, and L<Langertha::Error> and ADR 0042 for the reference.
 
     my $response = eval { $engine->simple_chat('Hello') };
-    if ( my $error = $@ ) {
-      if ( ref $error && $error->isa('Langertha::Error') && $error->is_retryable ) {
+    if ($@) {
+      if ( ref $@ && $@->isa('Langertha::Error') && $@->is_retryable ) {
         # try again later
       }
       else {
-        die $error;
+        die $@;
       }
     }
 
@@ -690,6 +693,7 @@ Langertha source tree are not installed; do not build on them.
 
 L<Langertha::Manual>, L<Langertha>, L<Langertha::Engine::Remote>,
 L<Langertha::Engine::OpenAIBase>, L<Langertha::Engine::AnthropicBase>,
+L<Langertha::Manual::Configuration>, L<Langertha::Manual::Errors>,
 L<Langertha::Role::Capabilities>, L<Langertha::Role::Configured>,
 L<Langertha::Error>, L<Langertha::Engine::Virtual>, L<LangerthaX>
 

@@ -1,0 +1,811 @@
+# PODNAME: Langertha::Manual::Configuration
+# ABSTRACT: Change default models, model facts and answer sizes without changing code
+
+=pod
+
+=head1 SYNOPSIS
+
+    # ~/.config/langertha/engines/openai.yaml
+    langertha_engine: 1
+    defaults:
+      model: gpt-5.6-luna
+      response_size:
+        gpt-5.6-luna: 4000
+        default: 1000
+
+    # your program does not change
+    use Langertha::Engine::OpenAI;
+    my $openai = Langertha::Engine::OpenAI->new( api_key => $ENV{OPENAI_API_KEY} );
+    print $openai->chat_model, "\n";            # gpt-5.6-luna
+
+    # or, for one run, from the shell
+    #   LANGERTHA_ENGINE_OPENAI_MODEL=gpt-5.6-terra perl my_program.pl
+
+=head1 DESCRIPTION
+
+Some of what an engine knows about its provider changes faster than the
+library is released: the default model, the list of models, what a model can
+do, how long an answer may be, how a model takes a reasoning effort. Langertha
+reads that knowledge from a small YAML file and from environment variables, so
+a change is an edit and not an update.
+
+Three things are true about every file on this page:
+
+=over 4
+
+=item * A file describes an engine B<class>, never one instance. All
+C<Langertha::Engine::OpenAI> objects in the process share it.
+
+=item * A file holds no secrets. A key such as C<api_key> in it is refused.
+Keys come from the environment or from the constructor.
+
+=item * A file is data. It cannot run code.
+
+=back
+
+The reference for the pieces is in L<Langertha::Config> (where files are
+found and which are refused), L<Langertha::Config::Engine> (the schema) and
+L<Langertha::Role::Configured> (how an engine applies it). The decision is
+ADR 0043.
+
+=head1 THE FIVE LAYERS
+
+A setting can come from five places. The later one wins:
+
+=over 4
+
+=item 1. built in, in the engine's code
+
+=item 2. the generated file (C<generated/E<lt>nameE<gt>.yaml>)
+
+=item 3. the hand-written file (C<engines/E<lt>nameE<gt>.yaml>)
+
+=item 4. the environment (C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_*>)
+
+=item 5. the constructor arguments
+
+=back
+
+The generated file is for tools that write configuration; there is no such
+tool yet (L</WHAT DOES NOT EXIST YET>), so you write the hand file. One
+setting at every layer, the default model of C<OpenAI>:
+
+    use Langertha::Engine::OpenAI;
+
+    sub model { Langertha::Engine::OpenAI->new( api_key => 'dummy', @_ )->chat_model }
+
+    print "built in:    ", model(), "\n";
+    # (write generated/openai.yaml with  defaults: { model: generated-model })
+    print "generated:   ", model(), "\n";
+    # (write engines/openai.yaml with    defaults: { model: hand-model })
+    print "hand file:   ", model(), "\n";
+    $ENV{LANGERTHA_ENGINE_OPENAI_MODEL} = 'env-model';
+    print "environment: ", model(), "\n";
+    print "constructor: ", model( model => 'constructor-model' ), "\n";
+
+This prints:
+
+    built in:    gpt-5.6-terra
+    generated:   generated-model
+    hand file:   hand-model
+    environment: env-model
+    constructor: constructor-model
+
+(In a running program, call C<< Langertha::Config->clear_cache >> after you
+write a file; see L</A file is not picked up>.)
+
+=head1 ENVIRONMENT VARIABLES
+
+=head2 The names
+
+An engine reads four variables, C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_> followed
+by:
+
+=over 4
+
+=item * C<MODEL> - the default chat model
+
+=item * C<URL> - the endpoint
+
+=item * C<API_KEY> - the key
+
+=item * C<CONFIG> - the absolute path of a configuration file that takes the
+place of the hand-written one
+
+=back
+
+C<NAME> is the last part of the class name, upper-cased.
+C<Langertha::Engine::OpenAI> reads C<LANGERTHA_ENGINE_OPENAI_*>,
+C<LangerthaX::Engine::Foo> reads C<LANGERTHA_ENGINE_FOO_*>, and its file is
+C<foo.yaml>. Two classes with the same last part share the variables and the
+file name: C<Langertha::Engine::OpenAI> and C<MyApp::Engine::OpenAI> are the
+same C<OPENAI> to the configuration. A variable that is set and empty counts
+as not set.
+
+The variable names and the file name are also a method call away:
+
+    Langertha::Config->env_var( 'Langertha::Engine::OpenAI', 'MODEL' );
+    # LANGERTHA_ENGINE_OPENAI_MODEL
+
+=head2 API keys and the url rule
+
+The older key variables (C<LANGERTHA_OPENAI_API_KEY>,
+C<LANGERTHA_ANTHROPIC_API_KEY>, ...) still work. When both the old and the new
+variable are set, the new one wins, and a warning says so if they differ:
+
+    Langertha::Engine::OpenAI: LANGERTHA_ENGINE_OPENAI_API_KEY and
+    LANGERTHA_OPENAI_API_KEY are both set and differ;
+    LANGERTHA_ENGINE_OPENAI_API_KEY is used
+
+One rule protects the provider's key. Suppose that C<LANGERTHA_ENGINE_OPENAI_URL>
+points an engine at C<https://proxy.example.com/v1>. Whoever set that variable
+chose where requests go, and the key meant for OpenAI must not follow them
+there. So when the url came from the environment and is not the engine's own
+url, the B<old> key variable is not used. Only C<LANGERTHA_ENGINE_OPENAI_API_KEY>
+or a constructor C<api_key> are. "The engine's own url" is compared after
+the usual cleanup (case of scheme and host, default port, a trailing slash);
+a different path is a different url.
+
+What happens without such a key depends on the engine:
+
+    $ENV{LANGERTHA_OPENAI_API_KEY}    = 'sk-provider-key';
+    $ENV{LANGERTHA_ENGINE_OPENAI_URL} = 'https://proxy.example.com/v1';
+
+    my $openai = Langertha::Engine::OpenAI->new;
+    print $openai->url, "\n";                   # https://proxy.example.com/v1
+    my $key = eval { $openai->api_key };        # dies, see below
+
+An engine that needs a key (like C<OpenAI>) dies, at the first use of the key,
+not in C<new>, and names what to set:
+
+    Langertha::Engine::OpenAI: the url comes from LANGERTHA_ENGINE_OPENAI_URL
+    and is not the engine's built-in url, so LANGERTHA_OPENAI_API_KEY is not
+    sent to it; set LANGERTHA_ENGINE_OPENAI_API_KEY or pass api_key
+
+An engine whose key is optional (C<vLLM>) sends no key and warns the same
+text. The self-hosted engines have no built-in url at all, so for them every
+url from the environment counts as not the engine's own: with
+C<LANGERTHA_ENGINE_VLLM_URL> set, C<LANGERTHA_VLLM_API_KEY> is not sent. Use
+C<LANGERTHA_ENGINE_VLLM_API_KEY>.
+
+A C<url> you pass to the constructor is your own choice and changes nothing:
+the old key variable is used.
+
+=head1 WHERE THE FILES LIVE
+
+For an engine class whose last name part is C<OpenAI>:
+
+    ${XDG_CONFIG_HOME:-~/.config}/langertha/engines/openai.yaml     # hand file
+    ${XDG_CONFIG_HOME:-~/.config}/langertha/generated/openai.yaml   # generated file
+
+Instead of the hand file you can name one explicitly, with the constructor
+argument C<config_file> or the variable C<LANGERTHA_ENGINE_OPENAI_CONFIG>. The
+path must be absolute and must exist. The generated file stays below it.
+
+    my $openai = Langertha::Engine::OpenAI->new(
+      api_key     => $key,
+      config_file => '/etc/langertha/team.yaml',
+    );
+
+Nothing is ever read from the current directory. An C<XDG_CONFIG_HOME> that is
+not an absolute path is ignored, and a C<HOME> that is empty or relative leaves
+no directory at all: no files are found, without a message.
+
+B<Windows.> There C<HOME> is usually not set, and the directory is
+C<%APPDATA%\langertha>. The permission checks of the next section are not made
+on Windows (Perl cannot tell who owns a file there), so a file another user
+can write is loaded. That part has been simulated in the test suite, not run
+on a real Windows machine.
+
+=head1 WHICH FILES ARE REFUSED
+
+A file is read only when it is safe to read, like ssh does it. It is refused,
+and the engine's C<new> dies, when
+
+=over 4
+
+=item * the file, or a directory on the way to it, is writable by its group or
+by others, or is owned by someone else. "On the way" means every directory from
+C<langertha/> down, and for a symbolic link the directory that holds the link
+and the directory its target lies in (links are followed; a link to a good
+file in a good place is fine). For an explicit path it is the file's own
+directory. "Someone else" is anyone but you and root; run as root, only root
+counts.
+
+=item * it is not a regular file, or is larger than 1 MiB, or is not UTF-8.
+
+=item * it holds a YAML tag (C<!!str>), an anchor (C<&a>), an alias (C<*a>), a
+second document, or the same key twice.
+
+=item * it holds a key that looks like a secret (C<api_key>, C<token>,
+C<password>, ...), or any key the schema does not know.
+
+=back
+
+The messages name the file. With a group-writable file:
+
+    Langertha::Config: $XDG_CONFIG_HOME/langertha/engines/openai.yaml: refused,
+    the file $XDG_CONFIG_HOME/langertha/engines/openai.yaml is writable by its
+    group or by others (mode 0664)
+
+and with a directory:
+
+    ...: refused, the directory $XDG_CONFIG_HOME/langertha/engines is writable
+    by its group or by others (mode 0775)
+
+The same for a file owned by another user (C<... is owned by another user (uid
+N)>). To fix it:
+
+    chmod 600 ~/.config/langertha/engines/*.yaml ~/.config/langertha/generated/*.yaml
+    chmod 700 ~/.config/langertha ~/.config/langertha/engines ~/.config/langertha/generated
+
+The other refusals read like this (each begins with C<Langertha::Config:
+E<lt>fileE<gt>: >):
+
+    larger than 1048576 bytes
+    not valid UTF-8
+    not valid YAML: anchors (&name) are not allowed
+    not valid YAML: tags (!name) are not allowed
+    not valid YAML: more than one YAML document
+    not valid YAML: Duplicate key 'model'
+    the schema marker 'langertha_engine: 1' is missing
+    langertha_engine: unsupported version 2 (this Langertha reads 1)
+    unknown key 'bogus'
+    key 'api_key': secrets never go into a configuration file; set
+      LANGERTHA_ENGINE_<NAME>_API_KEY or pass api_key to the constructor
+
+An explicit path that is relative or missing is refused before the file is
+looked at:
+
+    Langertha::Config: LANGERTHA_ENGINE_OPENAI_CONFIG must be an absolute path, got 'relative.yaml'
+    Langertha::Config: LANGERTHA_ENGINE_OPENAI_CONFIG: no such file /home/me/nope.yaml
+
+Because the engine reads its files when it is built, a broken file shows at
+C<new>, not at the first request.
+
+=head1 THE FILE FORMAT
+
+Every file starts with the schema marker, then holds any of the sections
+below. The marker is required, and its value is C<1>:
+
+    langertha_engine: 1
+
+The sections are C<defaults>, C<static_models>, C<capabilities> and
+C<reasoning_profiles>, which take effect, and a few that are accepted and do
+nothing yet (L</Sections that do nothing yet>).
+
+=head2 Adding, removing, replacing
+
+The list and map sections take their key in three forms:
+
+=over 4
+
+=item * C<+key> adds to what the layer below has. This is the one to use.
+
+=item * C<-key> removes entries from what the layer below has. Its value is a
+list of names.
+
+=item * a bare C<key> replaces the whole value of the layer below, B<including
+what is built into the engine>.
+
+=back
+
+C<+key> and C<-key> can stand together in one file (removal first). A bare key
+cannot stand with either form of the same name. Write the key without a space:
+a line C<- models:> is a list item, not the key C<-models:>, and the loader
+says so when it sees it.
+
+The name of an entry is its C<id> (in C<static_models>), its C<match> string
+as written (in C<capabilities> and C<reasoning_profiles>) or the key (in
+C<defaults>). C<defaults> is the exception that merges key by key in every
+form: see below.
+
+=head2 defaults
+
+    langertha_engine: 1
+    defaults:
+      model: gpt-5.6-luna
+      embedding_model: text-embedding-3-large
+      transcription_model: whisper-1
+      image_model: my-painter
+      response_size:
+        gpt-5.6-luna: 4000
+        /^gpt-5/: 2000
+        default: 1000
+
+The four C<*model> keys are the models an engine takes when you pass none.
+They apply where the engine has the matching feature: C<image_model> on an
+engine that generates images, C<transcription_model> on one that transcribes.
+
+With the file above, this is what the engine reports:
+
+    my $openai = Langertha::Engine::OpenAI->new( api_key => 'dummy' );
+    print $openai->chat_model;                 # gpt-5.6-luna
+    print $openai->embedding_model;            # text-embedding-3-large
+    print $openai->transcription_model;        # whisper-1
+    print $openai->get_response_size;          # 4000
+
+    # with model => 'gpt-5.6-terra':           # 2000
+    # with model => 'something-else':          # 1000
+    # with response_size => 77:                # 77
+
+B<response_size> is a number, the size for every model, or a map. A key of the
+map is an exact model id, a C</pattern/> (or C</pattern/i>), or the word
+C<default>. A model really called C<default> is written C</^default$/>. A
+quoted C<"*"> is refused: write C<default>. For the engine's model:
+
+=over 4
+
+=item 1. the exact id wins,
+
+=item 2. else the matching pattern with the longest text between the slashes
+(slashes and flags do not count),
+
+=item 3. else C<default>,
+
+=item 4. else the engine's own per-model size, then its default.
+
+=back
+
+Two matching patterns of the same length are a tie. The lexically smaller key
+is used, with one warning that names both keys and their files:
+
+    Langertha::Config: defaults.response_size patterns '/^a.c/' (...engines/openai.yaml)
+    and '/^ab./' (...engines/openai.yaml) are equally long and both match model
+    'abcd'; '/^a.c/' (the lexically smaller key) is used
+
+An explicit C<response_size> in the constructor wins over all of this, and so
+does a C<max_tokens> in one request.
+
+B<defaults merge key by key.> A file overrides only the keys it names, in the
+bare form and in the C<+> form alike, and the other keys stay as the layer
+below has them (the generated file, then the engine's own value). A map in
+C<response_size> merges the same way; a plain number sets only its C<default>.
+So a hand file that names just C<model> keeps the generated file's sizes:
+
+    # generated/openai.yaml
+    langertha_engine: 1
+    defaults:
+      model: generated-model
+      response_size:
+        generated-model: 3000
+        default: 500
+
+    # engines/openai.yaml
+    langertha_engine: 1
+    defaults:
+      model: hand-model
+
+The engine now has C<hand-model> and its size is C<500>, and with
+C<< model => 'generated-model' >> it is C<3000>.
+
+C<-defaults> takes a key away, so the engine's own value applies again:
+
+    langertha_engine: 1
+    -defaults: [model]
+
+To drop the generated file's sizes and set new ones, remove and set in the
+same file:
+
+    langertha_engine: 1
+    -defaults: [response_size]
+    defaults:
+      response_size:
+        default: 42
+
+A bare C<defaults:> may stand with C<-defaults:>; with C<+defaults:> it is
+refused (it would say the same twice).
+
+=head2 static_models
+
+For an engine that has no C</models> endpoint, the library holds a model list
+(L<Langertha::Role::StaticModels>): C<Perplexity>, C<NousResearch>, C<MiniMax>,
+C<MiniMaxAnthropic>, C<Moonshot>, C<MoonshotAnthropic>, C<Hetzner> and
+C<AKIAnthropic>. This section changes that list. An entry is a plain id or a map with an C<id>
+key. On any other engine the section has no effect.
+
+    langertha_engine: 1
+    +static_models:
+      - id: my-new-model
+      - another-model
+
+With C<Perplexity>, C<< $engine->list_models >> gives, without a file:
+
+    sonar sonar-pro sonar-reasoning-pro sonar-deep-research
+
+with the file above:
+
+    sonar sonar-pro sonar-reasoning-pro sonar-deep-research my-new-model another-model
+
+with C<-static_models: [sonar-pro]> and C<+static_models: [fresh-one]> in one
+file (removal first):
+
+    sonar sonar-reasoning-pro sonar-deep-research fresh-one
+
+and with a bare C<static_models: [only-this]>:
+
+    only-this
+
+A list you pass to the constructor is taken as it is.
+
+=head2 capabilities
+
+    langertha_engine: 1
+    +capabilities:
+      - match: /^Qwen\/Qwen3-VL/
+        image_input: true
+      - match: gpt-4
+        tool_choice_named: false
+
+A rule says what a model can or cannot do (L<Langertha::Manual::Capabilities>
+explains the flags and where answers come from). C<match> picks the model (see
+L</match>); every other key is a capability flag with C<true> or C<false>. A
+rule with no flag is refused (C<names no capability>), and so is a flag name
+that does not exist. The rules are checked after the engine's own rows, so a
+rule wins on a shared flag; the later layer wins over the earlier one (hand
+over generated over built in).
+
+B<A rule can clear any flag. It can claim a flag only if the engine's wire
+can carry it.> A flag that no role of the engine provides, one the engine
+clears for its whole endpoint, or a tool-result image or PDF flag the engine's
+tool wire has no form for: the claim is ignored, with one warning that names
+the file and the rule:
+
+    Langertha::Config: $XDG_CONFIG_HOME/langertha/engines/vllm.yaml: capabilities
+    rule 'm' claims transcription, but Langertha::Engine::vLLM cannot carry it
+    (no composed role provides it); the claim is ignored
+
+A fact learned from the provider (C<probe_model_capabilities_f>) still wins
+over a rule for the model it describes.
+
+B<+capabilities> adds rules. B<-capabilities> removes rules by their C<match>
+string: an engine's exact-id row by the id, a pattern row as C</pattern/> with
+its flags. Removing the row C<gpt-4> of C<OpenAI> gives that model the flags of
+the composed roles:
+
+    langertha_engine: 1
+    -capabilities: [gpt-4]
+
+    $openai->supports('image_input')    # model gpt-4: 0 without the file, 1 with it
+
+A C<-> entry that names no rule removes nothing and warns once, and the warning
+lists the names that exist:
+
+    Langertha::Config: $XDG_CONFIG_HOME/langertha/engines/vllm.yaml: -capabilities
+    entry '/^nothing/' names no rule of Langertha::Engine::vLLM and removes
+    nothing; the rules below it are named: '/\A/'
+
+B<A bare capabilities: replaces every built-in rule of the engine>, not only
+the ones for the models you name. That includes the rules that switch features
+per model generation (Gemini's C<reasoning_effort>, C<thinking_budget> and
+C<cached_content> per generation, Anthropic's forced-tool and C<temperature>
+rules) and every C<image_input> allowlist. No warning is given. After it, every
+model has the flags of the composed roles plus what your file says.
+
+Two consequences, seen on real engines:
+
+=over 4
+
+=item * On Gemini, C<gemini-2.5-flash-image> has C<reasoning_effort> cleared
+by a built-in row. With a bare C<capabilities:> it answers C<reasoning_effort>
+true.
+
+=item * On vLLM, SGLang, HuggingFace, Replicate, NousResearch and AKIAnthropic,
+and on the engines that can probe the provider (Ollama, OllamaOpenAI, LlamaCpp,
+LMStudio, LMStudioOpenAI, OpenRouter), a built-in catch-all row says
+C<image_input> false for every model. After a bare C<capabilities:>, they say
+true for B<every> model, also for text-only ones (checked on all twelve).
+
+=back
+
+If you want a rule for the models you know, write C<+capabilities>.
+
+=head2 reasoning_profiles
+
+    langertha_engine: 1
+    +reasoning_profiles:
+      - match: /^acme-r/
+        like: gpt-5.6-terra
+      - match: acme-local
+        control: effort
+        wire_format: openai
+        levels: [none, low, medium]
+        levels_by_wire: { openai: [low, medium] }
+        is_reasoning_model: true
+
+A profile tells an engine how a model takes a reasoning control: which levels
+pass, whether it can be turned off, whether a C<temperature> must be dropped
+while it reasons (L<Langertha::Manual::Reasoning> has the background, and
+L<Langertha::Reasoning::Profile> every field). A rule gives the model ids it
+matches a profile on this engine class only; other engine classes are not
+affected.
+
+C<like> names a model id the built-in table knows, and the rule starts from
+that model's profile. The other keys set profile fields over it: C<control>,
+C<wire_format>, C<levels>, C<levels_by_wire>, C<ollama_levels>,
+C<can_disable>, C<default_reasoning_off>, C<is_reasoning_model>,
+C<disable_form>, C<thinking_on>, C<is_gemini3>, C<budget_min>, C<budget_max>,
+C<off_value>, C<dynamic_value>, C<source>. Without C<like>, C<control> and
+C<wire_format> are required. Fields are data; the behaviour of a profile is
+code, so it cannot be written, only inherited with C<like>.
+
+The first matching rule wins: the hand file's rules, then the generated file's,
+then the built-in rows. A model no rule matches gets the built-in profile.
+
+The effect, on the OpenAI engine with C<reasoning_effort =E<gt> 'high'> and
+C<temperature =E<gt> 0.3> and an unknown model C<acme-r2>:
+
+    model only   wire: reasoning_effort=high temperature=0.3
+    + the like: rule above
+                 wire: reasoning_effort=high           (temperature dropped, with a warning)
+
+With the second rule (C<acme-local>) and an effort of C<high>, nothing
+reasoning-related is sent, because C<high> is not in the C<openai> levels of that
+profile; with C<medium> it is sent.
+
+A profile is checked when the file is loaded, not at the first request. These
+are refused, naming the rule: a C<like> that no built-in row matches
+(C<names no built-in reasoning profile>), a profile without C<like> and without
+both C<control> and C<wire_format>, a field that is code in the profile class
+(a method name; C<'effort_accepted_on' is code in Langertha::Reasoning::Profile,
+not a field>), and a combination the serializers cannot send, for example an
+C<effort> profile whose only level is C<none>
+(C<not a valid reasoning profile: control effort needs a level other than none
+in levels>).
+
+B<A profile does not change capabilities.> Where the engine clears
+C<reasoning_effort> for a model, write a C<capabilities> rule as well.
+
+B<A bare reasoning_profiles: removes every built-in profile row> of that
+engine. A known reasoning model the file does not name then gets the provider
+default profile: it loses its classification and its levels, so on the OpenAI
+engines a C<temperature> goes on the wire again and efforts the model rejects
+are no longer dropped. No warning is given. Use C<+reasoning_profiles>.
+C<-reasoning_profiles> removes built-in rows by their C</pattern/>.
+
+An engine that sends no reasoning control (AKI, LM Studio, the test engines)
+ignores such rules and warns once when it is built:
+
+    Langertha::Config: $XDG_CONFIG_HOME/langertha/engines/aki.yaml:
+    Langertha::Engine::AKI has no reasoning_profiles table; its
+    reasoning_profiles rules are ignored
+
+=head2 match
+
+C<match> is an exact model id, or a regular expression written C</re/>, or
+C</re/i> for case-insensitive. C<i> is the only flag. Inline flags such as
+C<(?i)> or C<(?x:...)> are refused, and so are code blocks C<(?{ ... })>. A
+pattern is at most 256 characters. The messages:
+
+    match: flag 'g' is not allowed, only i
+    match: '/^qwen' starts with '/' but is not /pattern/ or /pattern/i
+    match: inline flags such as (?i) or (?x:...) are not allowed; write /pattern/i
+    match: code blocks are not allowed in a pattern
+    match: longer than 256 characters
+
+A pattern that is not a valid regular expression is refused with Perl's own
+message.
+
+B<The owner of a file is trusted.> A pattern can never run code, but it is not
+protected against catastrophic backtracking: one written to be slow is slow on
+every model id it is matched against.
+
+In YAML, a pattern with a character YAML treats specially (a leading C<*> or
+C<&>, a C<: > inside) needs quotes. Single quotes take the pattern as written;
+in double quotes a backslash is a YAML escape, so C<\d> must be written C<\\d>.
+
+=head2 Sections that do nothing yet
+
+These are checked when the file is loaded and kept, and have no effect:
+
+=over 4
+
+=item * C<extends>, C<provider_name>, C<verification> - for engines described
+by a file alone (L</WHAT DOES NOT EXIST YET>)
+
+=item * C<engine> (C<dialect>, C<base_url>, C<auth>)
+
+=item * C<models> (C<context_window>, C<price>)
+
+=item * C<learned> (the C<image_input> facts a probe finds)
+
+=back
+
+Do not rely on them. A file with all six on a C<vLLM> engine leaves its url, its
+model, its C<image_input> and its sizes as they were (checked).
+
+=head2 Sections that are refused
+
+=over 4
+
+=item * C<errors> - how a failure is classified is code, not data. Set
+C<classification_rules> in your own subclass of L<Langertha::Error>; see
+L<Langertha::Manual::Errors/CHANGING THE CLASSIFICATION>.
+
+=item * C<response_sizes> - the rule list is gone. Write the sizes as
+C<defaults.response_size>, a number or a map (L</defaults>).
+
+=back
+
+Both are refused with a message that says so, with or without a C<+> or C<->.
+
+=head1 RECIPES
+
+Each recipe was run against the library with the file shown, on an isolated
+configuration directory.
+
+=head2 My vLLM serves a vision model
+
+C<vLLM> makes no claim about what the model you loaded sees, so
+C<supports('image_input')> is false for every model. Tell it about yours:
+
+    # ~/.config/langertha/engines/vllm.yaml
+    langertha_engine: 1
+    +capabilities:
+      - match: /^Qwen\/Qwen3-VL/
+        image_input: true
+
+    my $vllm = Langertha::Engine::vLLM->new(
+      url   => 'http://gpu.example.com:8000/v1',
+      model => 'Qwen/Qwen3-VL-8B-Instruct',
+    );
+    print $vllm->supports('image_input') ? 1 : 0;       # 1 (0 without the file)
+
+Be clear about what changes. An image in a message goes on the wire either way:
+the flag never blocks one (L<Langertha::Manual::Capabilities/Images>). With
+the file, C<supports> answers true, so code that checks the flag before it
+decides what to send decides differently. Tool results that carry an image are
+a different flag, C<tool_result_images>, which this rule does not open: the
+OpenAI tool wire has no native form for it, and a claim for it is ignored with
+the warning shown above.
+
+=head2 A model the library does not know yet
+
+A provider ships C<acme-r2>, a reasoning model, and your Langertha does not
+know it. Use it as the default, tell the engine it reasons like a model it
+does know, and say what it cannot take:
+
+    # ~/.config/langertha/engines/openai.yaml
+    langertha_engine: 1
+    defaults:
+      model: acme-r2
+    +reasoning_profiles:
+      - match: /^acme-r/
+        like: gpt-5.6-terra
+    +capabilities:
+      - match: /^acme-r/
+        tool_choice_named: false
+
+    my $openai = Langertha::Engine::OpenAI->new(
+      api_key => 'dummy', reasoning_effort => 'high', temperature => 0.3 );
+    print $openai->chat_model;                          # acme-r2
+    print $openai->supports('tool_choice_named') ? 1 : 0;   # 0 (1 without the rule)
+    # chat_request: reasoning_effort=high, no temperature
+    # (without the profile: reasoning_effort=high temperature=0.3)
+
+The warning says what was dropped and why:
+
+    Langertha::Engine::OpenAI: dropping temperature=0.3 -- this reasoning model
+    rejects a non-default temperature while reasoning is active (only the wire
+    default 1 is accepted); pass reasoning_effort => 'none' to keep it
+
+=head2 Cap the answer size for one model
+
+    # ~/.config/langertha/engines/moonshot.yaml
+    langertha_engine: 1
+    defaults:
+      response_size:
+        kimi-k3: 2000
+
+    # chat_request of Langertha::Engine::Moonshot:
+    #   kimi-k3     max_tokens=2000
+    #   kimi-k2.5   max_tokens=4096     (the engine's own size)
+
+=head2 Point an engine at a proxy without leaking the key
+
+    export LANGERTHA_ENGINE_OPENAI_URL=https://proxy.example.com/v1
+    export LANGERTHA_ENGINE_OPENAI_API_KEY=proxy-token
+    # LANGERTHA_OPENAI_API_KEY may stay set; it is not used for this url
+
+    my $openai = Langertha::Engine::OpenAI->new( model => 'gpt-5.6-terra' );
+    my $request = $openai->chat_request( $openai->chat_messages('hi') );
+    print $request->method, ' ', $request->uri, "\n";
+    print 'Authorization: ', $request->header('Authorization'), "\n";
+
+    POST https://proxy.example.com/v1/chat/completions
+    Authorization: Bearer proxy-token
+
+If you set only the old variable, the engine dies at the first use of the key
+instead of sending the provider's key to the proxy (see
+L</API keys and the url rule>). The warning about two differing key variables appears here, since both
+are set. Unset the old one to silence it.
+
+=head1 TROUBLESHOOTING
+
+=head2 A rule has no effect
+
+Read the warnings; they are written to say what is wrong, once per file and
+rule:
+
+=over 4
+
+=item * C<capabilities rule 'X' claims F, but E cannot carry it (...); the claim
+is ignored> - the engine's wire cannot carry the flag F. The text in brackets
+says which of the three reasons applies.
+
+=item * C<-capabilities entry 'X' names no rule of E and removes nothing; the
+rules below it are named: ...> - the name does not match the way the rule is
+written. Copy one from the list.
+
+=item * C<E has no capabilities table> or C<no reasoning_profiles table>, or
+C<E has no response size> - the engine does not read that section.
+
+=item * C<defaults.response_size patterns ... are equally long and both
+match> - a tie; make one pattern longer or more exact.
+
+=back
+
+If there is no warning, the rule probably does not match the model. C<match>
+is compared with the engine's B<chat model>; print C<< $engine->chat_model >>
+and check it against the rule. An exact id is case-sensitive, a pattern is
+only with C</i>.
+
+A rule for another engine class does not apply: the file name is the last part
+of the class name, lower-cased (C<ollamaopenai.yaml> for C<OllamaOpenAI>, not
+C<ollama.yaml>).
+
+=head2 A file is not picked up
+
+=over 4
+
+=item * The name and the place: C<engines/E<lt>lower-cased last partE<gt>.yaml>
+under C<${XDG_CONFIG_HOME:-~/.config}/langertha>. Print the path:
+
+    print Langertha::Config->instance->hand_file('Langertha::Engine::OpenAI');
+
+=item * It is refused: that is an error from C<new>, not silence (see
+L</WHICH FILES ARE REFUSED>). Silence means no file was found: the wrong
+directory, a relative C<XDG_CONFIG_HOME>, an empty C<HOME>.
+
+=item * The cache. Files are read once per process and class. After you change
+one in a running program:
+
+    Langertha::Config->clear_cache;
+
+Engines built before keep the configuration they were built with, only engines
+built afterwards see the change. (Checked: an engine built before the edit
+reports the old model, one built after C<clear_cache> the new one, and one
+built after an edit but without C<clear_cache> still the old one.)
+
+=back
+
+=head2 Tests read my real configuration
+
+A plain C<prove> or your own test script builds engines like any program, so
+it reads your C<~/.config/langertha> and your C<LANGERTHA_ENGINE_*> variables,
+and a test that expects the built-in default model can fail on your machine
+only. Isolate the test: point C<XDG_CONFIG_HOME> at a fresh empty directory
+that only you can write (mode C<0700>) and remove the variables.
+
+    use File::Temp qw( tempdir );
+
+    my $dir = tempdir( CLEANUP => 1 );        # mode 0700
+    local $ENV{XDG_CONFIG_HOME} = $dir;
+    delete local @ENV{ grep { /\ALANGERTHA_ENGINE_/ } keys %ENV };
+
+C<maint/test> in the Langertha source does this for the whole suite.
+
+=head1 WHAT DOES NOT EXIST YET
+
+Engines that exist only as a file under an own name, and a script that
+generates the generated files, are planned and have no syntax yet. Do not
+write for them.
+
+=head1 SEE ALSO
+
+L<Langertha::Manual>, L<Langertha::Manual::Engines>,
+L<Langertha::Manual::Capabilities>, L<Langertha::Manual::Reasoning>,
+L<Langertha::Manual::Errors>, L<Langertha::Config>,
+L<Langertha::Config::Engine>, L<Langertha::Role::Configured>
+
+=cut

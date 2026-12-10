@@ -77,7 +77,9 @@ returns the same list at the end. None of them returns a
 L<Langertha::Response>; see L</THE AGGREGATED RESPONSE>.
 
 To build a streaming HTTP request without sending it, C<< $engine->chat_stream(@messages) >>
-returns it (it croaks when the engine has no C<chat_stream_request>).
+returns it (it croaks C<< <engine class> does not support streaming >> when
+C<< $engine->supports('streaming') >> is false, or when the engine has no
+C<chat_stream_request>).
 
 A run of all three forms on Virtual, with C<stream_chunk_size> 6:
 
@@ -257,14 +259,20 @@ Ask before you stream:
 
 It is false on L<Langertha::Engine::OpenAIResponses> (which has never
 supported streaming here), on L<Langertha::Engine::AKI> (native API) and on
-the transcription-only L<Langertha::Engine::Whisper>. The methods do not all
-refuse on their own. C<AKI> croaks C<... does not support streaming> because
-it has no streaming request builder; C<OpenAIResponses> does have one
-inherited from its Responses envelope, so the call is built and sent and is
-not refused by the flag. Treat C<< supports('streaming') >> as the
-authoritative answer and do not call the streaming methods on an engine that
-says no. L<Langertha::Engine::AKIOpenAI> and the other engines of the same
-provider stream.
+the transcription-only L<Langertha::Engine::Whisper>. Every streaming method
+refuses when the flag is false, before it builds or sends anything:
+C<chat_stream>, C<simple_chat_stream>, C<simple_chat_stream_iterator>,
+C<simple_chat_stream_f>, C<simple_chat_stream_realtime_f>,
+C<chat_stream_realtime_f>, the same methods of L<Langertha::Chat> and the
+low-level C<execute_streaming_request>, even with a request you built by hand.
+The refusal is a plain string, C<Langertha::Engine::OpenAIResponses does not
+support streaming>, and for the C<_f> methods the failure of the returned
+Future. (Run against C<OpenAIResponses> with its url on a closed local port:
+all seven methods refused with that text; nothing was sent.) The flag, not
+whether the engine happens to have a request builder, is the authority, also
+for C<OpenAIResponses>, which inherits a builder from its Responses envelope.
+L<Langertha::Engine::AKIOpenAI> and the other engines of the same provider
+stream.
 
 =head1 WHEN A STREAM FAILS
 
@@ -272,13 +280,12 @@ A request that the provider rejects (a non-2xx answer: bad key, rate limit)
 fails before any chunk, with a L<Langertha::Error>: the sync methods die with
 it, the C<_f> methods fail their Future with that object alone (ADR 0042).
 It stringifies to the usual text and has C<status>, C<kind>,
-C<is_retryable> and the rest of the structured fields. Copy C<$@> into a
-lexical before you call methods on it; they run evals of their own.
+C<is_retryable> and the rest of the structured fields (see
+L<Langertha::Manual::Errors>). Its methods can be called on C<$@> directly.
 
     eval { await $engine->chat_stream_realtime_f( messages => \@messages ) };
-    my $err = $@;
-    if ( ref $err && $err->isa('Langertha::Error') ) {
-      say $err->status, ' ', $err->kind, ' ', $err->is_retryable ? 'retry' : 'give up';
+    if ( ref $@ && $@->isa('Langertha::Error') ) {
+      say $@->status, ' ', $@->kind, ' ', $@->is_retryable ? 'retry' : 'give up';
     }
 
 A failure in the middle of a stream is the same object, and your callback
@@ -358,7 +365,7 @@ L<Langertha::Manual::Async> has the rest.
 
 =item * L<Langertha::Chat> - plugin hooks around a stream
 
-=item * L<Langertha::Error> - the failure object
+=item * L<Langertha::Manual::Errors> and L<Langertha::Error> - the failure object
 
 =back
 

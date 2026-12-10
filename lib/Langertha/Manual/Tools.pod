@@ -479,14 +479,16 @@ second turn.
 A failed provider call throws a L<Langertha::Error> and the C<_f> methods fail
 their Future with that same object (ADR 0042). It stringifies to the usual
 text, and carries C<status>, the provider's own C<code>, C<kind> and
-C<is_retryable> hints. Core never retries on its own.
+C<is_retryable> hints. Core never retries on its own. What is in the error and
+how far to trust the hints is in L<Langertha::Manual::Errors>.
 
     eval { await $engine->chat_f( messages => \@messages, tools => [ $tool ] ) };
-    my $err = $@;                        # copy it: the methods run evals of their own
-    if ( ref $err && $err->isa('Langertha::Error') ) {
-      say $err->kind;                    # rate_limit
-      say $err->is_retryable ? 'retry' : 'give up';
+    if ( ref $@ && $@->isa('Langertha::Error') ) {
+      say $@->kind;                      # rate_limit
+      say $@->is_retryable ? 'retry' : 'give up';
     }
+
+The methods can be called on C<$@> itself; there is no need to copy it first.
 
 The same holds inside C<chat_with_tools_f>, except that a failing I<tool>
 is not an error of the call: it is reported to the model.
@@ -526,7 +528,7 @@ for an offline run).
 
 =item * L<Langertha::Response> - C<tool_calls>, C<tool_call>, C<tool_call_args>, C<server_tool_calls>
 
-=item * L<Langertha::Error> - the failure object
+=item * L<Langertha::Manual::Errors> and L<Langertha::Error> - the failure object
 
 =item * L<Langertha::Engine::Virtual> - the offline engine
 

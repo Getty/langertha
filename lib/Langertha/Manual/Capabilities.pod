@@ -345,9 +345,9 @@ it describes.
 =back
 
 The complete file format (all sections, the C<+> and C<-> operators, where the
-file is looked for and which files are refused) will be described in
-C<Langertha::Manual::Configuration>. The reference for the capability rules is
-L<Langertha::Role::Configured/Capability and response-size rules>.
+file is looked for and which files are refused) is described in
+L<Langertha::Manual::Configuration>. The reference for the capability rules is
+L<Langertha::Role::Configured/Capability rules>.
 
 =head1 WHAT THE LIBRARY DOES WITH THE FLAGS
 
@@ -424,7 +424,12 @@ what the model sees. An OpenRouter slug, a vLLM server with whatever model you
 loaded, an Ollama tag: the id says little or nothing. So these engines make no
 static claim for C<image_input>: it is false for every model, also for models
 that do see images. The same holds for C<tool_result_images>, which depends
-on it.
+on it. The answer is a default, not a limit: a C<+capabilities> rule in the
+configuration file can claim C<image_input> for the models you know on vLLM,
+SGLang, HuggingFace, Replicate, NousResearch and AKIAnthropic, as on the
+engines that probe the provider (Ollama, OllamaOpenAI, LlamaCpp, LMStudio,
+LMStudioOpenAI, OpenRouter); see L<Langertha::Manual::Configuration/capabilities>
+and its recipe for a vision model on vLLM.
 
 What that means in practice:
 
@@ -432,7 +437,8 @@ What that means in practice:
 
 =item * Do not read a false C<image_input> there as "this model is blind".
 Send the image, or probe (L</Facts learned from the provider>), or add a
-C<capabilities> rule for the model you know.
+C<capabilities> rule for the model you know
+(L</Correcting a model in the configuration file>).
 
 =item * Nothing is blocked on the way, so an image sent to a vision model
 works.
@@ -454,7 +460,8 @@ live. They are not all checked live, and some engines cannot be: the project
 has no developer key for T-Systems (L<Langertha::Engine::TSystems>), so its
 behaviour comes from the T-Systems documentation alone and has never been
 tried against the real service. The error classification
-(L<Langertha::Error/kind>) is derived from documentation in the same way.
+(L<Langertha::Error/kind>, L<Langertha::Manual::Errors/KIND AND IS_RETRYABLE>)
+is derived from documentation in the same way.
 
 For you that means: treat a flag as the best known answer. For an engine
 documented as not live-verified, try your own request before you build on
@@ -477,6 +484,8 @@ publishing it belongs to other distributions.
 =item * L<Langertha::Role::ImageInput> - why C<image_input> is per model
 
 =item * L<Langertha::Manual::Engines> - choosing and using an engine
+
+=item * L<Langertha::Manual::Configuration> - correcting a model in a configuration file
 
 =item * L<Langertha::Manual::Tools> - tool calling and structured output
 

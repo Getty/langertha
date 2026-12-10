@@ -276,7 +276,12 @@ as the Kimi models) never gets the field.
 =head2 A profile for a model the library does not know
 
 A user can give an unknown model id a reasoning profile in the engine's
-configuration file, as described in C<Langertha::Manual::Configuration>.
+configuration file: C<+reasoning_profiles>, with a C<like> that names a model
+the library knows, or with the fields spelled out. The file format, the
+recipe for a model the library does not know yet, and what a bare
+C<reasoning_profiles:> does are in L<Langertha::Manual::Configuration/reasoning_profiles>.
+A profile does not change what C<supports> says: where the engine clears
+C<reasoning_effort> for the model, a C<capabilities> rule is needed too.
 
 =head1 READING THE REASONING BACK
 
@@ -456,6 +461,8 @@ that the request can carry them, not that the server has the cache switched on.
 =item * L<Langertha::Reasoning> - the value object and the per-wire serializers
 
 =item * L<Langertha::Reasoning::Profile> - the per-model profile
+
+=item * L<Langertha::Manual::Configuration> - profiles for models the library does not know yet
 
 =item * L<Langertha::Role::PromptCache>, L<Langertha::PromptCache>
 
