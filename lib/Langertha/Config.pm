@@ -7,6 +7,7 @@ use Encode ();
 use Path::Tiny qw( path );
 use YAML::PP;
 use YAML::PP::Parser;
+use Langertha ();
 use Langertha::Config::Engine;
 
 =head1 SYNOPSIS
@@ -95,6 +96,11 @@ lookup. Setting it clears the cache. Must be absolute.
 
 has _cache => ( is => 'ro', isa => 'HashRef', default => sub { {} } );
 
+# Config-only engine classes made by own_engine_class, keyed by the lower-cased
+# own name: { class => ..., name => ..., base => ... }. Not part of the cache:
+# a class lives as long as the process (k446 phase 7).
+has _own_engine_classes => ( is => 'ro', isa => 'HashRef', default => sub { {} } );
+
 # The registry is per process: one instance, created on first use. A file
 # lexical like the other per-process caches in lib/ (Langertha::Error's
 # compiled rules, Langertha::Tool's carp-once set, the Reasoning::Profile
@@ -170,6 +176,16 @@ sub engine_class_name {
   my ( $self, $class ) = @_;
   $class = ref $class if ref $class;
   my $meta = Class::MOP::class_of($class);
+  # A subclass of a config-only engine (hand-written, or anonymous from a
+  # runtime role) is that engine: its file, environment, key and provider
+  # name (k446 phase 7). The nearest config-only class in the chain wins.
+  my $own = $self->instance->_own_engine_classes;
+  if ( %$own && $meta ) {
+    my %own_class = map { $_->{class} => 1 } values %$own;
+    for my $ancestor ( $meta->linearized_isa ) {
+      return $ancestor if $own_class{$ancestor};
+    }
+  }
   return $class unless $meta && $meta->can('is_anon_class') && $meta->is_anon_class;
   # A role applied at runtime (Moose::Util::apply_all_roles on an instance)
   # reblesses into an anonymous subclass: the engine is its first named
@@ -185,8 +201,11 @@ sub engine_class_name {
 
     Langertha::Config->engine_class_name($engine);
 
-The engine class an instance or class name stands for: itself, or for an
-anonymous class (a role applied at runtime) its first named ancestor.
+The engine class an instance or class name stands for: the nearest
+config-only engine class in its inheritance chain (L<Langertha/Config-only
+engines>; a subclass of one, hand-written or made by a runtime role, is that
+engine), else itself, or for an anonymous class (a role applied at runtime)
+its first named ancestor.
 
 =cut
 
@@ -229,6 +248,130 @@ sub env_var {
     # LANGERTHA_ENGINE_OPENAI_MODEL
 
 =cut
+
+#### Config-only engines (k446 phase 7)
+
+sub own_engine_class {
+  my ( $self, $base, $name ) = @_;
+  $self = $self->instance unless ref $self;
+  $self->croak_at_caller( 'Langertha::Config: the own name must be a letter followed by letters and digits, at most 64'
+    . ' characters (it becomes part of a package name, an environment variable and a file name); got '
+    . ( defined $name ? ( ref $name ? 'a reference' : q{'} . $self->_shown($name) . q{'} ) : 'undef' ) )
+    unless defined $name && !ref $name && $name =~ /\A[A-Za-z][A-Za-z0-9]{0,63}\z/;
+  # Asked of the metaclass registry only: a name is never loaded here.
+  $self->croak_at_caller( "Langertha::Config: the base $base is not loaded; load it first"
+    . ' (Langertha->engine loads the base it is given)' )
+    unless Class::MOP::class_of($base);
+  $self->croak_at_caller( "Langertha::Config: $base is itself a config-only engine (extending "
+    . $base->config_only_base . "); extend that base instead of '$name'" )
+    if $base->can('config_only_base') && defined $base->config_only_base;
+  my $known = $self->_own_engine_classes->{ lc $name };
+  if ($known) {
+    $self->croak_at_caller( "Langertha::Config: own name '$name' is spelled '$known->{name}' already in this process;"
+      . ' names that differ only in case share the file and the environment variables' )
+      unless $known->{name} eq $name;
+    $self->croak_at_caller("Langertha::Config: own name '$name' already extends $known->{base}, not $base")
+      unless $known->{base} eq $base;
+    return $known->{class};
+  }
+  $self->croak_at_caller( "Langertha::Config: $base reads no configuration (it does not compose"
+    . " Langertha::Role::Configured), so it cannot be the base of the config-only engine '$name'" )
+    unless $base->can('does') && $base->does('Langertha::Role::Configured');
+  $self->croak_at_caller( "Langertha::Config: own name '$name' is the name of an installed engine"
+    . ' (it would share its file and environment variables); choose another' )
+    if $self->_is_engine_name($name);
+  my $package = 'Langertha::Engine::Configured::' . $name;
+  $self->croak_at_caller("Langertha::Config: $package exists already and was not made by Langertha->engine")
+    if Class::MOP::class_of($package) || $package->can('new');
+  my $meta = Moose::Meta::Class->create( $package,
+    superclasses => [$base],
+    methods      => {
+      config_only_base => sub { $base },
+      # The own variable only, never the base's; undef where the base reads
+      # none, so api_key_required answers as for the base.
+      $base->can('api_key_env')
+        ? ( api_key_env => sub { defined $base->api_key_env ? Langertha::Config->env_var( $_[0], 'API_KEY' ) : undef } )
+        : (),
+    },
+  );
+  # The base's builder reads no variable of the base here (api_key_from_env
+  # isolates a config-only engine); when it croaks for a missing key, its
+  # message would name the base's variable.
+  if ( $base->can('_build_api_key') ) {
+    $meta->add_around_method_modifier( _build_api_key => sub {
+      my ( $orig, $engine, @args ) = @_;
+      my $key;
+      return $key if eval { $key = $engine->$orig(@args); 1 };
+      my $own_class = Langertha::Config->engine_class_name($engine);
+      Langertha::Config->croak_at_caller( $own_class . ' requires ' . $engine->engine_env_var('API_KEY') . ' or api_key set' );
+    } );
+  }
+  $meta->make_immutable;
+  $self->_own_engine_classes->{ lc $name } = { class => $package, name => $name, base => $base };
+  return $package;
+}
+
+=method own_engine_class
+
+    use Langertha::Engine::OpenAI;   # the base must be loaded
+    my $class = Langertha::Config->own_engine_class( 'Langertha::Engine::OpenAI', 'MyGateway' );
+    # Langertha::Engine::Configured::MyGateway
+
+The named class of a config-only engine (see
+L<Langertha/Config-only engines>), made once per process:
+C<Langertha::Engine::Configured::E<lt>OwnNameE<gt>>, extending C<$base>,
+immutable, its name resolvable by C<< Langertha->resolve_engine_class >> in this
+process. C<$base> must be loaded (this method never loads a module;
+C<< Langertha->engine >> loads it). The same name with the same base
+returns the same class; croaks for
+an invalid name, a name that is (case-insensitively) an installed or loaded
+C<Langertha::Engine::*> / C<LangerthaX::Engine::*> engine, a name already
+used with another base or another spelling, a base that is itself
+config-only, and a base that does not compose L<Langertha::Role::Configured>
+(every shipped engine does, L<Langertha::Engine::Virtual> included).
+L</clear_cache> does not remove the classes.
+
+=cut
+
+# Langertha frames (and Moose's wrappers around them) are skipped, so a croak
+# from an around, a BUILD hook or a builder names the caller's ->engine /
+# ->new / accessor line, as Role::Chat::_langertha_carp does for warnings.
+my $INTERNAL = qr/\A(?:Langertha|Moose|Class::MOP|Eval::Closure)(?:::|\z)/;
+
+sub croak_at_caller {
+  my ( $self, $message ) = @_;
+  my %internal;
+  for ( my $level = 0; my ($package) = caller $level; $level++ ) {
+    $internal{$package} = 1 if $package =~ $INTERNAL;
+  }
+  local @Carp::Internal{ keys %internal } = (1) x keys %internal;
+  croak $message;
+}
+
+=method croak_at_caller
+
+    Langertha::Config->croak_at_caller($message);
+
+Croaks with C<$message> at the first caller outside Langertha and Moose:
+the line that built the engine or asked for its key.
+
+=cut
+
+sub _is_engine_name {
+  my ( $self, $name ) = @_;
+  my $lc = lc $name;
+  return 1 if grep { $_ eq $lc } @{ Langertha->available_engine_ids };
+  # Engines loaded without a file of their own (defined inline): every engine
+  # is a Moose class, so the metaclass registry knows them.
+  return scalar grep { /\A(?:Langertha|LangerthaX)::Engine::(\w+)\z/ && lc $1 eq $lc }
+    Class::MOP::get_all_metaclass_names();
+}
+
+sub _shown {
+  my ( $self, $text ) = @_;
+  ( my $shown = substr $text, 0, 80 ) =~ s/([^\x20-\x7e])/sprintf '\\x{%x}', ord $1/ge;
+  return $shown;
+}
 
 sub _file_in {
   my ( $self, $sub, $class ) = @_;

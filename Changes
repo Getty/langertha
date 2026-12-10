@@ -60,10 +60,37 @@ Revision history for Langertha
 
     - In effect so far: "defaults" (model, embedding_model,
       transcription_model, image_model, response_size), "static_models",
-      "capabilities" and "reasoning_profiles". The sections models,
-      learned and engine are validated but do nothing yet. There is no
+      "capabilities", "reasoning_profiles", "engine.base_url" and
+      "engine.dialect", and for a config-only engine "extends" and
+      "provider_name". The sections models and learned and the key
+      engine.auth are validated but do nothing yet. There is no
       "errors" section (classification is code, see Langertha::Error
       above); a file that has one is refused.
+
+    - Config-only engines: Langertha->engine('OpenAI', 'MyGateway',
+      %args) builds an engine class of your own name on top of a shipped
+      one, configured by engines/mygateway.yaml (url, default model,
+      capabilities, reasoning profiles) and LANGERTHA_ENGINE_MYGATEWAY_*.
+      It reads only its own key, LANGERTHA_ENGINE_MYGATEWAY_API_KEY or
+      the constructor's, never a key variable of the engine it is built
+      on, and only its own file. Its name (or "provider_name" from the
+      file) is the provider in OpenTelemetry traces and in the manifest.
+      The name is a letter followed by letters and digits; a name that
+      collides with an engine or is reused on another base is refused.
+      The classes live as long as the process: do not build names from
+      request data.
+
+    - "engine.base_url" in an engine file sets the url, for shipped
+      engines too. A url moved this way does not receive the old
+      LANGERTHA_<NAME>_API_KEY; LANGERTHA_ENGINE_<NAME>_API_KEY is sent
+      to it, so the file's owner and permission checks are what protects
+      that key. "engine.dialect" is checked against the engine and a
+      mismatch is refused; "extends" must name the base of a config-only
+      engine.
+
+    - A "-static_models", "-models" or "-learned" entry that removes
+      nothing warns, as "-capabilities" and "-reasoning_profiles"
+      already do.
 
     - "defaults" (and "engine") change only the keys they name, across a
       generated file, a hand file and code; "-defaults: [key]" removes

@@ -161,3 +161,25 @@ evaluated per model (a layer-3 correction can clear it). Known v1 limitation: th
 for a type the model does not offer. No dialect row changes: `OpenAIResponses` already maps to
 `responses`. The `XAIResponses` row (it isa `OpenAIBase`, so it would read `openai-chat`) comes
 with that engine in Phase 1b.
+
+## Update (k446 phase 7 — the `provider_id` of a config-only engine; `dialect_for_engine` checks configuration files)
+
+2026-12-10. Two uses of this ADR's vocabulary by the engine configuration (ADR 0043, phase 7
+Update):
+
+- **`provider_id`.** `Manifest::Builder->add_engine` takes the `provider_id` of a config-only
+  engine (`Langertha::Engine::Configured::<OwnName>`) from its `configured_provider_name`: the
+  file's `provider_name`, else the own name lower-cased. Every other engine keeps the id derived
+  from its class. Before, the class-derived id of such an engine was already the lower-cased
+  own name; what is new is that a `provider_name` from the file can set it. Both values are
+  always valid v1 ids: the configuration accepts a `provider_name` only as
+  `[a-z][a-z0-9._-]{0,63}`, and an own name only as `[A-Za-z][A-Za-z0-9]{0,63}`, lower-cased
+  here; both are subsets of `[a-z0-9][a-z0-9._-]{0,127}`.
+- **`dialect`.** A configuration file's `engine.dialect` is checked against
+  `Manifest::Builder->dialect_for_engine` when the engine is built; a mismatch croaks. The
+  dialect vocabulary of Decision 1 is thereby also the vocabulary a configuration file is checked
+  against, and `Role::Configured` loads `Manifest::Builder`. A file's `engine.base_url` passes
+  the same URL check as an endpoint's `base_url` (http or https, no userinfo, query or
+  fragment).
+
+The manifest schema is unchanged.

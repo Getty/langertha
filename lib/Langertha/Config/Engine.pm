@@ -53,13 +53,13 @@ fragment.
 =head2 The schema
 
     langertha_engine: 1
-    extends: OpenAI                   # inert in this release
-    provider_name: my-gateway         # inert in this release
+    extends: OpenAI                   # config-only engines: must name the base
+    provider_name: my-gateway         # config-only engines: trace / manifest name
     verification: unverified          # live | documentation-derived | unverified; inert
-    engine:                           # inert in this release
-      dialect: openai-chat
-      base_url: https://llm.example.com/v1
-      auth: api_key
+    engine:
+      dialect: openai-chat            # checked against the engine's wire
+      base_url: https://llm.example.com/v1   # the url, below ENV and constructor
+      auth: api_key                   # inert
     defaults:
       model: my-model
       embedding_model: my-embedder
@@ -84,11 +84,13 @@ fragment.
     learned:                          # inert in this release
       my-model: { image_input: true }
 
-Only C<defaults>, C<static_models>, C<capabilities> and
-C<reasoning_profiles> have an effect in this release (see
-L<Langertha::Role::Configured>). C<extends>, C<provider_name>,
-C<verification>, C<engine>, C<models> and C<learned> are parsed,
-validated and stored, and do B<nothing> yet.
+C<defaults>, C<static_models>, C<capabilities>, C<reasoning_profiles>,
+C<engine.base_url> and C<engine.dialect> have an effect in this release, and
+for a config-only engine (L<Langertha/Config-only engines>) C<extends> and
+C<provider_name> too (see L<Langertha::Role::Configured>). C<verification>,
+C<engine.auth>, C<models> and C<learned> - and C<extends> and
+C<provider_name> in the file of an engine with a class of its own - are
+parsed, validated and stored, and do B<nothing> yet.
 
 C<defaults.response_size> is a number (the size for every model) or a map
 whose keys are an exact model id, a C</pattern/> (see L</match>) or the word
@@ -117,8 +119,13 @@ forms of its key:
 names. An entry's name is its C<id> (C<static_models>, C<models>,
 C<learned>), its C<match> string as written (the rule lists; a built-in
 C<qr//> rule or reasoning profile row as C</pattern/flags>, see
-L</match_string>) or the key (C<defaults>, C<engine>). A C<-capabilities>
-or C<-reasoning_profiles> name that matches no rule below warns once.
+L</match_string>) or the key (C<defaults>, C<engine>). A name that matches
+nothing below (built-in data included) warns once, naming the file, the entry
+and the names it could have used - for every list and map section. A
+C<-defaults> / C<-engine> key never warns: a typo there croaks at load, and a
+key no file below sets falls back to the engine's own value, which is what
+the removal asks for (so C<-defaults: [response_size]> is quiet without a
+generated file).
 
 =item * a bare C<key> replaces the whole value of the layer below. For the
 rule lists and C<static_models> that includes the built-in data of the
@@ -880,7 +887,9 @@ sub verification  { $_[0]->_scalar('verification') }
 =method verification
 
 The single values, the highest layer that sets one wins; C<undef> when no
-file sets it. Parsed and validated, without effect in this release.
+file sets it. C<extends> and C<provider_name> take effect for a config-only
+engine only (L<Langertha::Role::Configured/configured_provider_name>);
+C<verification> has no effect in this release.
 
 =cut
 
@@ -916,7 +925,8 @@ The merged C<defaults> section, a fresh HashRef: only the keys a file sets.
 =method engine_settings
 
 The merged C<engine> section (C<dialect>, C<base_url>, C<auth>), a fresh
-HashRef. Without effect in this release.
+HashRef. C<base_url> and C<dialect> take effect (see
+L<Langertha::Role::Configured>), C<auth> has none in this release.
 
 =cut
 
@@ -1023,6 +1033,7 @@ sub merge_list {
     if ($section) {
       @state = () if $section->{replace};
       my %gone = map { $_ => 1 } @{ $section->{remove} || [] };
+      $self->_warn_removes_nothing( $name, $index, \%gone, [ map { $_->[0]{$key} // '' } @state ] );
       @state = grep { !$gone{ $_->[0]{$key} // '' } } @state;
       for my $entry ( @{ $self->_json_clone( $name, $section->{add} || [] ) } ) {
         if ( $key eq 'id' ) {
@@ -1061,10 +1072,13 @@ sub merge_map {
   my ( $self, $name, $builtin ) = @_;
   croak "Langertha::Config::Engine: $name is not a map section" unless $MAP_SECTION{$name};
   my %value = %{ $self->_json_clone( $name, $builtin || {} ) };
-  for my $layer ( @{ $self->_layers } ) {
-    my $section = $layer->{sections}{$name} or next;
+  my @layers = @{ $self->_layers };
+  for my $index ( 0 .. $#layers ) {
+    my $section = $layers[$index]{sections}{$name} or next;
     %value = () if $section->{replace};
-    delete @value{ @{ $section->{remove} || [] } };
+    my %gone = map { $_ => 1 } @{ $section->{remove} || [] };
+    $self->_warn_removes_nothing( $name, $index, \%gone, [ sort keys %value ] );
+    delete @value{ keys %gone };
     %value = ( %value, %{ $self->_json_clone( $name, $section->{add} || {} ) } );
   }
   return \%value;
@@ -1208,6 +1222,25 @@ sub _remove_rules {
       . ( @names ? join( ', ', map { "'$_'" } @names ) : '(none)' ) );
   }
   return @kept;
+}
+
+# The -key entries of one layer that name nothing below it warn once,
+# listing the names below (k446, like _remove_rules for the rule tables).
+# Not used for defaults and engine: their entries are checked against the
+# closed key set at load, and a key no file below sets falls back to the
+# engine's code value - which is what the removal asks for.
+sub _warn_removes_nothing {
+  my ( $self, $name, $index, $gone, $below ) = @_;
+  return unless %$gone;
+  my %present = map { $_ => 1 } @$below;
+  my $source = $self->sources->[$index] // 'configuration';
+  for my $entry ( sort grep { !$present{$_} } keys %$gone ) {
+    $self->carp_once( join( "\0", $source, "-$name", $entry ),
+      "Langertha::Config: $source: -$name entry '$entry' names nothing of "
+      . $self->engine_class . ' and removes nothing; the entries below it are: '
+      . ( @$below ? join( ', ', map { "'$_'" } @$below ) : '(none)' ) );
+  }
+  return;
 }
 
 sub match_string {

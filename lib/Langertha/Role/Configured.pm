@@ -5,6 +5,7 @@ use Moose::Role;
 use Carp qw( carp croak );
 use URI;
 use Langertha::Config;
+use Langertha::Manifest::Builder;
 
 =head1 SYNOPSIS
 
@@ -52,9 +53,16 @@ C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_MODEL>), C<defaults.embedding_model>,
 C<defaults.transcription_model>, C<defaults.image_model>,
 C<defaults.response_size>, C<static_models> (on engines with
 L<Langertha::Role::StaticModels>), C<capabilities>,
-C<reasoning_profiles>, C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_URL> and
-C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_API_KEY>. Every other section of the file
-is validated and has no effect yet.
+C<reasoning_profiles>, C<engine.base_url> (the url when neither the
+constructor nor C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_URL> sets one),
+C<engine.dialect> (checked: a file for another wire makes C<new> croak),
+C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_URL> and
+C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_API_KEY>; for a config-only engine
+(L<Langertha/Config-only engines>) also C<extends> (must name its base) and
+C<provider_name> (see L</configured_provider_name>). For an engine with a
+class of its own C<extends> and C<provider_name> have no effect. Every other
+section of the file (C<engine.auth>, C<verification>, C<models>,
+C<learned>) is validated and has no effect yet.
 
 =head2 Capability rules
 
@@ -164,7 +172,7 @@ L</api_key_from_env> is the one place an engine reads its key from the
 environment. C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_API_KEY> wins over the
 engine's own variable (C<LANGERTHA_OPENAI_API_KEY>, ...), with a warning
 when both are set and differ. When the engine's C<url> came from the
-environment (or, in a later release, a configuration file) and is not the
+environment or a configuration file (C<engine.base_url>) and is not the
 engine's built-in url, the engine's own variable is B<not> used: only
 C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_API_KEY> or a constructor C<api_key>, so a
 url someone else set cannot receive the key meant for the provider. "Not the
@@ -173,6 +181,13 @@ case, default port, a trailing slash), the path included. An engine that
 needs a key then croaks naming the variable to set; one whose key is
 optional sends none and warns. A C<url> passed to the constructor is the
 caller's own choice and changes nothing.
+
+A config-only engine (L<Langertha/Config-only engines>) reads only
+C<LANGERTHA_ENGINE_E<lt>OWNNAMEE<gt>_API_KEY> or a constructor C<api_key>,
+whatever its url - the base's built-in url included. No variable its base
+reads (C<LANGERTHA_OPENAI_API_KEY>, the shared C<LANGERTHA_AKI_API_KEY>,
+C<LANGERTHA_ENGINE_OPENAI_API_KEY>, ...) is ever used for it; a fixed
+placeholder of the base (LM Studio's C<lmstudio>, Whisper's C<whisper>) stays.
 
 =cut
 
@@ -225,6 +240,15 @@ around BUILDARGS => sub {
       $args->{url} = $url;
       $args->{_url_source} = 'env';
     }
+    # engine.base_url of the class's files, below the environment (k446
+    # phase 7). The file is loaded here only when neither the constructor nor
+    # the environment set the url; a url from a file counts as moved for the
+    # key rule (api_key_from_env), like one from the environment.
+    elsif ( defined( my $base_url = Langertha::Config->instance->engine_config( $class,
+        config_file => $args->{config_file} )->engine_settings->{base_url} ) ) {
+      $args->{url} = $base_url;
+      $args->{_url_source} = 'file';
+    }
   }
   return $args;
 };
@@ -257,8 +281,36 @@ after BUILD => sub {
         "Langertha::Config: $source: " . ref($self) . ' has no response size; its defaults.response_size is ignored' );
     }
   }
+  $self->_check_configured_class($config);
   return;
 };
+
+# engine.dialect and extends say what the file was written for; a file
+# written for another wire is a mistake to report at new, not a request to
+# send (k446 phase 7). engine.auth stays inert.
+sub _check_configured_class {
+  my ( $self, $config ) = @_;
+  my $class = Langertha::Config->engine_class_name($self);
+  my $files = join ', ', @{ $config->sources };
+  my $dialect = $config->engine_settings->{dialect};
+  if ( defined $dialect ) {
+    my $speaks = Langertha::Manifest::Builder->dialect_for_engine($self);
+    Langertha::Config->croak_at_caller( "Langertha::Config: $files: engine.dialect is '$dialect', but $class speaks "
+      . ( defined $speaks ? "'$speaks'" : 'no manifest dialect' ) )
+      unless defined $speaks && $speaks eq $dialect;
+  }
+  # extends is checked for a config-only engine, whose base is chosen in the
+  # caller's code; for an engine with a class of its own the class says what
+  # it extends, and the key is informational. Compared as names only: a
+  # string from a file never makes Perl load a module (the base is loaded).
+  my $extends = $config->extends_class;
+  my $base = $self->config_only_base;
+  if ( defined $extends && defined $base ) {
+    Langertha::Config->croak_at_caller( "Langertha::Config: $files: extends '$extends', but $class was made with the base $base" )
+      unless grep { $_ eq $base } $extends, "Langertha::Engine::$extends", "LangerthaX::Engine::$extends";
+  }
+  return;
+}
 
 sub engine_env_name {
   my ( $self ) = @_;
@@ -363,8 +415,45 @@ per-request model check of L<Langertha::Role::Chat> ask here.
 
 =cut
 
+sub config_only_base { undef }
+
+=method config_only_base
+
+    my $base = $engine->config_only_base;   # Langertha::Engine::OpenAI, or undef
+
+For a config-only engine (L<Langertha/Config-only engines>) the engine class it extends;
+C<undef> for every engine with a class of its own.
+
+=cut
+
+sub configured_provider_name {
+  my ( $self ) = @_;
+  return undef unless defined $self->config_only_base;
+  my $config = ref $self ? $self->engine_config
+    : eval { Langertha::Config->instance->engine_config($self) };
+  my $name = $config ? $config->provider_name : undef;
+  return $name // Langertha::Config->engine_name($self);
+}
+
+=method configured_provider_name
+
+    my $name = $engine->configured_provider_name;   # my-gateway, or undef
+
+For a config-only engine the provider name it reports in traces
+(L<Langertha::Trace::OTLP/provider_name>) and as the manifest's
+C<provider_id> (L<Langertha::Manifest::Builder>): its file's
+C<provider_name>, else its own name lower-cased. C<undef> for an engine with
+a class of its own, whose provider name stays the built-in one (a
+C<provider_name> in its file has no effect).
+
+=cut
+
 sub api_key_from_env {
   my ( $self, $legacy ) = @_;
+  # Key isolation (k446 phase 7): a config-only engine never reads a variable
+  # of its base - not LANGERTHA_<BASE>_API_KEY, not the base's
+  # LANGERTHA_ENGINE_<BASE>_API_KEY - only its own.
+  $legacy = undef if $self->config_only_base;
   my $class   = ref $self || $self;
   my $own_var = $self->engine_env_var('API_KEY');
   my $own     = $self->_engine_env('API_KEY');

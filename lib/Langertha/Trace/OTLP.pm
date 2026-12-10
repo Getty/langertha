@@ -544,6 +544,12 @@ sub provider_name {
   my ( $class, $engine ) = @_;
   my $engine_class = blessed($engine) // $engine;
   return '_OTHER' unless defined $engine_class && length $engine_class;
+  # A config-only engine names itself (k446 phase 7, ADR 0041: a gateway
+  # names the gateway); every other engine answers undef here.
+  if ( $engine_class->can('configured_provider_name') ) {
+    my $own = $engine->configured_provider_name;
+    return $own if defined $own && length $own;
+  }
   for my $isa ( @{ mro::get_linear_isa($engine_class) } ) {
     next unless $isa =~ /\ALangertha::Engine::(\w+)\z/;
     return $PROVIDER{$1} if exists $PROVIDER{$1};
@@ -560,7 +566,9 @@ C<openai>, C<anthropic>, C<gcp.gemini>, C<mistral_ai>, C<x_ai>, C<ollama>,
 C<vllm>, ... from a fixed table of the Langertha engines. A subclass of an
 engine gets its nearest ancestor's name; anything else gets C<_OTHER>.
 Engines speaking another provider's wire keep their own provider: an
-L<Langertha::Engine::OpenRouter> is C<openrouter>, not C<openai>.
+L<Langertha::Engine::OpenRouter> is C<openrouter>, not C<openai>. A
+config-only engine (L<Langertha/Config-only engines>) reports its own name
+(L<Langertha::Role::Configured/configured_provider_name>), not its base's.
 
 =cut
 

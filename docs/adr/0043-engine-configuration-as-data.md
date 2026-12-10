@@ -5,7 +5,7 @@
 - Tags: config, capabilities, model-scoped, reasoning, manifest, errors, security, public-api
 - Cross-links: ADR 0002, ADR 0006, ADR 0024, ADR 0025, ADR 0032, ADR 0033, ADR 0039, ADR 0041, ADR 0042
 - Amends: ADR 0029 (sibling config schema reuses the v1 vocabulary; `verification_level` under `extensions`), ADR 0019 (user rules join layer 3), ADR 0023 (per-engine profile overlay over the process-global registry)
-- karr: k446 (error rules from k389 / k454)
+- karr: k446 (error rules from k389 / k454; follow-ups k464, k467)
 
 ## Context
 
@@ -65,6 +65,8 @@ Facts from the code that shaped the decision (wire-worker groundwork, 2026-12-10
 5. **Key isolation when the URL moves.** A configuration may change `url`. Then only
    `LANGERTHA_ENGINE_<NAME>_API_KEY` or a constructor key applies, never the base engine's
    variable.
+   *Extended by the phase 7 Update: a URL from a file counts as moved too, and a config-only
+   engine never reads a variable of its base, whatever its URL.*
 
 6. **Merge operators, per key, between one layer and the merged layers below it.**
    - A bare key (`models:`) replaces the whole value below.
@@ -92,6 +94,9 @@ Facts from the code that shaped the decision (wire-worker groundwork, 2026-12-10
 8. **Own schema, shared vocabulary.** The engine part reuses ADR 0029's vocabulary and checks
    (`dialect`, `endpoints`, `auth`, `models`). The configuration is still its own strict
    schema with its own closed key set, not a manifest document.
+   *As built (phase 7 Update): the `engine` section has the keys `dialect`, `base_url` and
+   `auth`; it reuses the manifest's dialect vocabulary and URL check. There is no `endpoints`
+   key.*
 
 9. **Merging happens at the consuming seams, not by overriding the table subs.** The overlay
    applies where each table is read: the capability corrections, `Profile->for_model`, the
@@ -109,6 +114,8 @@ Facts from the code that shaped the decision (wire-worker groundwork, 2026-12-10
     `OwnName` drives the ENV prefix, the file name, the manifest `provider_id` and the OTel
     provider name. Engines with logic of their own stay classes; configuration only overlays
     their data.
+    *Landed in phase 7; the class is `Langertha::Engine::Configured::<OwnName>`, and the
+    provider name is the file's `provider_name`, else the own name (phase 7 Update).*
 
 12. **The update script `langertha config update <engine>`.**
     - It runs only on explicit call.
@@ -158,8 +165,8 @@ Phases 1–3 land first. The schema is closed from phase 1. Sections that belong
 (capabilities, response size, profiles, error rules, config-only engines) are parsed and
 validated, but have no effect until their phase lands.
 
-*State on 2026-12-10: phases 1–5 landed, phase 6 dropped, phases 7–9 open (see the Updates
-below).*
+*State on 2026-12-10: phases 1–5 and 7 landed, phase 6 dropped, phases 8–9 open (see the
+Updates below).*
 
 ## Rationale
 
@@ -237,7 +244,8 @@ below).*
 - **ADR 0029.** The manifest schema is unchanged. The configuration is a sibling schema that
   reuses its vocabulary. The Builder writes a `verification_level` entry into `extensions`;
   until now `extensions` was data core only carried. The manifest `provider_id` of a
-  config-only engine is its `OwnName`.
+  config-only engine is its `OwnName`. *As built: the file's `provider_name`, else the own
+  name lower-cased (phase 7 Update; ADR 0029 k446 Update).*
 - **ADR 0019.** Layer 3 is no longer only the engine's `model_capability_corrections`: user
   rules join it at the consuming seam and win. A bare `capabilities:` removes the built-in
   rows. Gemini's layer-2 model branches become layer-3 rows.
@@ -250,6 +258,8 @@ below).*
   generated file count as layer-3 rows (a hand rule overrides them) or as learned facts (they
   override a hand rule) is open; the card says only "probe facts keep ADR 0032 semantics".
 - **ADR 0041.** The provider name of a config-only engine is `OwnName`, not the ancestor's.
+  *As built: the file's `provider_name`, else the own name lower-cased, read in front of the
+  provider table (phase 7 Update; ADR 0041 k446 Update).*
 - **ADR 0042.** Error rules become per-engine data. The per-class compile cache needs the
   configured rules in place before the first error, or a way to clear it. *Withdrawn on
   2026-12-10: classification stays code (2026-12-10 Update; ADR 0042 k460 Update).*
@@ -264,8 +274,8 @@ below).*
 - Phases 4–9 of k446. Phase 6 also carries the maintainer's 2026-12-10 decision to gate ADR
   0042's GPU prose retry rule (cuda / out of memory) to status 500/502/503/504. That decision
   is an Update to ADR 0042, not this ADR. *Phases 4 and 5 landed; phase 6 was dropped; the
-  GPU gate landed on its own (k460, ADR 0042 Update). Open: phases 7–9, the probe-fact
-  question above (phase 8), and k464.*
+  GPU gate landed on its own (k460, ADR 0042 Update). Phase 7 landed (phase 7 Update). Open:
+  phases 8–9, the probe-fact question above (phase 8), k464 and k467.*
 
 ## Update (k446 phases 4–5 — capability rules and reasoning profiles take effect at their seams)
 
@@ -452,9 +462,119 @@ The maintainer answered Q45–Q49 on 2026-12-10, before any release. The answers
 These sections are still parsed and validated but have no effect: `extends`, `provider_name`,
 `verification`, `engine` (with `base_url`), `models` and `learned`. Decision 5's key isolation
 applies today to a URL from `LANGERTHA_ENGINE_<NAME>_URL`. A file cannot move the URL yet.
+*Superseded by the phase 7 Update: `engine.base_url` and `engine.dialect` take effect for every
+engine, and `extends` and `provider_name` for a config-only engine; a URL from a file falls
+under the same key rule as one from ENV.*
 
 **Known gap (k464).** Only `maint/test` isolates the developer's configuration: it points
 `XDG_CONFIG_HOME` at an empty directory and refuses to run while `LANGERTHA_ENGINE_*` is set.
 A plain `prove` or `dzil test` (and with it `dzil release`) reads the real
 `~/.config/langertha` and the `LANGERTHA_ENGINE_*` variables. With a file in place, a test can
 fail or pass for the wrong reason.
+
+## Update (k446 phase 7 — config-only engines, key isolation for them and for a URL from a file, `engine.base_url` / `engine.dialect` take effect)
+
+2026-12-10. Landed with this text (not yet committed when written).
+
+**`Langertha->engine($base, $own_name, %args)`.**
+
+- The form is the maintainer's (Decision 11): a base class plus an own name, then the
+  constructor arguments. It is not a one-argument lookup of a name in a file. The reason
+  follows from Decisions 1 and 11: a file describes a class, and the base is code, so the
+  caller's code names the base and the file only overlays data. A call without an own name
+  croaks and points to `new_engine`.
+- `Langertha::Config->own_engine_class` makes the class `Langertha::Engine::Configured::<OwnName>`
+  once per process: a `Moose::Meta::Class->create` that extends the resolved base, immutable,
+  with no `.pm` file. `%INC` is set, so `resolve_engine_class` and `new_engine` accept the
+  class name in that process. It is not in `available_engine_classes` (nothing is installed).
+- The same name with the same base returns the same class. `Langertha::Config->clear_cache`
+  does not remove it: a class lives as long as the process. Own names must therefore not come
+  from request data; each new name is a class that is never freed (inference from the
+  mechanism).
+- **Naming rules.** An ASCII letter, then letters and digits, at most 64 characters (the name
+  becomes part of a package name, an environment variable and a file name). It croaks for:
+  - the name of an installed engine, or of an engine already loaded under
+    `Langertha::Engine::` / `LangerthaX::Engine::`, compared case-insensitively;
+  - a case variant of an own name already used in the process (the variants would share the
+    file and the variables);
+  - the same name on another base;
+  - a config-only engine as the base;
+  - a base that does not compose `Role::Configured` (every shipped engine does, `Virtual` and
+    `Mock` included);
+  - a package of that name that exists already and was not made here.
+
+**The own name decides everything the class reads, never the base.**
+
+- The ENV prefix (`LANGERTHA_ENGINE_<OWNNAME>_*`) and the file name (`engines/<ownname>.yaml`,
+  `generated/<ownname>.yaml`) follow from Decision 4, since the own name is the class's last
+  segment.
+- **Only the own file is read.** The base's file never applies to the config-only engine, and
+  the own file never applies to the base. Reason (inference): the config-only engine is another
+  provider, and the base's file describes the base's models and URL.
+- **Provider name.** `Role::Configured::configured_provider_name` returns the file's
+  `provider_name`, else the own name lower-cased. `Trace::OTLP->provider_name` reads it in front
+  of the provider table, and `Manifest::Builder` takes it as `provider_id` (ADR 0041 and ADR
+  0029, k446 Updates). It is `undef` for an engine with a class of its own, so a
+  `provider_name` in a shipped engine's file stays inert and no shipped value changes.
+
+**Key isolation, stronger than Decision 5.**
+
+- A config-only engine reads only `LANGERTHA_ENGINE_<OWNNAME>_API_KEY` or a constructor
+  `api_key`. It never reads a variable of its base (`LANGERTHA_OPENAI_API_KEY`, the shared
+  `LANGERTHA_AKI_API_KEY`, `LANGERTHA_ENGINE_OPENAI_API_KEY`, …), whatever its URL, the base's
+  own built-in URL included. Reason (inference): a config-only engine is by construction a
+  different provider, so the base's key is never meant for it, and a rule that does not depend
+  on the URL cannot be undone by a file losing its `base_url`.
+- It is enforced in the one place every key builder already passes since phase 2:
+  `api_key_from_env` drops the base's variable when `config_only_base` is set. The generated
+  class's `api_key_env` returns the own variable (`undef` where the base reads none, so
+  `api_key_required` answers as for the base), and an `around _build_api_key` makes the
+  missing-key croak name the own variable.
+- Fixed, non-secret placeholders of a base stay (LM Studio's `lmstudio`, Whisper's `whisper`).
+  `->whisper` on an OpenAI-based config-only engine carries the own key and URL.
+- Pinned by `t/15_config_own_engine_keys.t`: every shipped base, with the built-in URL, a URL
+  from a file and one from the constructor, with every base variable set as a sentinel; built
+  requests only, no network.
+
+**`engine.base_url` takes effect, for shipped engines' files too.**
+
+- The file's URL applies in `BUILDARGS` below `LANGERTHA_ENGINE_<NAME>_URL` and the constructor.
+  This is new attack surface on shipped engines, taken deliberately for one consistent rule
+  (a file setting the URL means the same thing on every engine).
+- A URL moved by a file is treated as one moved by ENV: if it differs from the built-in URL
+  after canonicalization, the legacy `LANGERTHA_<NAME>_API_KEY` is not sent (a required key
+  croaks naming the variable to set, an optional one is dropped with a warning).
+- `LANGERTHA_ENGINE_<NAME>_API_KEY` **is** sent to a URL from a file, by design. The protection
+  is Decision 3's owner and mode check on the file: a process running as the same user could
+  edit the shell profile, and with it the variables, anyway.
+- `http://` is accepted (self-hosted engines need it). Userinfo, a query and a fragment are
+  refused when the file is loaded (the manifest's URL check, ADR 0029).
+
+**`engine.dialect`, `engine.auth`, `extends`.**
+
+- `engine.dialect` is checked when the engine is built, against
+  `Manifest::Builder->dialect_for_engine` (ADR 0029's vocabulary). A mismatch, or a dialect on
+  an engine without a manifest dialect, makes `new` croak naming the file: a file written for
+  another wire is a mistake to report, not a request to send.
+- `engine.auth` stays inert.
+- `extends` must name the base for a config-only engine, else `new` croaks. It is compared by
+  name only (the value itself, or with `Langertha::Engine::` / `LangerthaX::Engine::` in front,
+  must equal the base class); a string from a file must never cause a module load. The review found that the first implementation
+  resolved the name through `resolve_engine_class`, which loads the module, and that was fixed
+  before the commit. On an engine with a class of its own, `extends` is informational (the class
+  says what it extends).
+
+**Deliberately not changed (k467).** A hand-written subclass of a shipped engine with its own
+default URL (`LangerthaX::Engine::Foo` extending `OpenAI`) still sends the base's legacy key
+(`LANGERTHA_OPENAI_API_KEY`) to its own host: its URL comes from code, not from ENV or a file,
+so the moved-URL rule does not see it. This is released behavior. A path that warns first and
+isolates later is proposed on k467 and waits for the maintainer.
+
+**Siblings.** They resolve engines by class name. `Langertha::Engine::Configured::<OwnName>`
+exists only after `Langertha->engine` has run in the same process (langertha-raider k218,
+langertha-knarr k96).
+
+**Phases.** 1–5 and 7 have landed, 6 is dropped, 8 (the update script) and 9 (POD and
+verification markers) are open. Still parsed and validated without effect: `verification`,
+`engine.auth`, `models`, `learned`, and `extends` / `provider_name` in the file of an engine
+with a class of its own.

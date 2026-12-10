@@ -9,6 +9,7 @@ use Carp ();
 use Import::Into;
 use Module::Pluggable::Object ();
 use Module::Runtime qw( is_module_name module_notional_filename require_module use_module );
+use Langertha::Config;
 
 my %_sugar_plugins;  # per-class plugin accumulator
 
@@ -136,6 +137,20 @@ sub new_engine {
     if @args % 2;
 
   my $engine_class = $class->resolve_engine_class($engine);
+  return $engine_class->new(@args);
+}
+
+sub engine {
+  my ( $class, $base, @rest ) = @_;
+  Carp::croak("No engine specified") unless defined($base) && length($base);
+  # base, own name, key/value pairs: an odd count after the base. An even
+  # count is key/value pairs without an own name (new_engine's call).
+  Carp::croak( 'Langertha->engine($base, $own_name, %args) takes an own name after the base, then'
+    . ' key/value pairs; to build a shipped engine use Langertha->new_engine($base, %args)' )
+    unless @rest % 2;
+  my ( $own_name, @args ) = @rest;
+  my $base_class = $class->resolve_engine_class($base);
+  my $engine_class = Langertha::Config->instance->own_engine_class( $base_class, $own_name );
   return $engine_class->new(@args);
 }
 
@@ -290,6 +305,83 @@ or accepts fully-qualified class names.
 =item * C<< Langertha->new_engine($name_or_class, %args) >>
 
 Resolves and constructs an engine instance in one call.
+
+=item * C<< Langertha->engine($base, $own_name, %args) >>
+
+Builds a config-only engine, see L</Config-only engines>.
+
+=back
+
+=head2 Config-only engines
+
+A provider that speaks the wire of a shipped engine gets an engine of its
+own without a C<.pm> file:
+
+    # ~/.config/langertha/engines/mygateway.yaml
+    #   langertha_engine: 1
+    #   extends: OpenAI
+    #   provider_name: my-gateway
+    #   engine:
+    #     dialect: openai-chat
+    #     base_url: https://llm.example.com/v1
+    #   defaults:
+    #     model: my-model
+    #   +capabilities:
+    #     - { match: my-model, image_input: false }
+
+    # LANGERTHA_ENGINE_MYGATEWAY_API_KEY=...
+    my $engine = Langertha->engine( 'OpenAI', 'MyGateway', temperature => 0.2 );
+    ref $engine;                 # Langertha::Engine::Configured::MyGateway
+    $engine->isa('Langertha::Engine::OpenAI');   # true
+
+C<$base> is an engine as for C<new_engine> (a short name or a class name);
+C<$own_name> names your engine; C<%args> go to its constructor. The first call
+makes the class C<Langertha::Engine::Configured::E<lt>OwnNameE<gt>> extending
+C<$base> (L<Langertha::Config/own_engine_class>); later calls with the same
+name and base reuse it. The own name is a letter followed by letters and
+digits (at most 64), may not be the name of an installed engine, and may be
+used with one base and one spelling per process.
+
+The own name decides everything the class reads, never the base's:
+
+=over
+
+=item * its file: C<engines/mygateway.yaml> (and C<generated/mygateway.yaml>),
+see L<Langertha::Role::Configured>. The base's file (C<engines/openai.yaml>)
+is B<not> read; without an own file the engine is the base as its code has
+it;
+
+=item * its environment: C<LANGERTHA_ENGINE_MYGATEWAY_URL>, C<_MODEL>,
+C<_CONFIG>, C<_API_KEY>;
+
+=item * its key: only C<LANGERTHA_ENGINE_MYGATEWAY_API_KEY> or a constructor
+C<api_key> - never a variable of the base (C<LANGERTHA_OPENAI_API_KEY>,
+C<LANGERTHA_ENGINE_OPENAI_API_KEY>), even when its url is the base's
+built-in url;
+
+=item * its provider name in traces and manifests: the file's
+C<provider_name>, else the own name lower-cased (C<mygateway>).
+
+=back
+
+A subclass of a config-only engine (written by hand, or made by a role
+applied at runtime) is that engine: same file, environment variables, key
+and provider name.
+
+What this does not protect you from:
+
+=over
+
+=item * A generated class lives as long as the process, one per own name.
+Build own names from your own code or configuration, never from request
+data: every new name is a new class that is never freed.
+
+=item * C<LANGERTHA_ENGINE_MYGATEWAY_API_KEY> B<is> sent to the url the
+file sets. What keeps that url yours is the file check (owner and mode, see
+L<Langertha::Config/Which files are refused>); on Windows nothing is
+checked.
+
+=item * C<http://> urls are accepted, so the key can travel unencrypted.
 
 =back
 

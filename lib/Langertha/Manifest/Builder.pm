@@ -108,7 +108,9 @@ has _models    => ( is => 'ro', default => sub { [] } );
 =attr provider_id
 
 The manifest's C<provider_id>. When not given, the first L</add_engine>
-derives it from the engine class (C<Langertha::Engine::vLLM> → C<vllm>).
+derives it from the engine class (C<Langertha::Engine::vLLM> → C<vllm>); a
+config-only engine (L<Langertha/Config-only engines>) gives its own provider
+name (L<Langertha::Role::Configured/configured_provider_name>).
 
 =attr issuer
 
@@ -380,7 +382,9 @@ sub add_engine {
   push @{ $self->_auth }, $new_auth if $new_auth;
   push @{ $self->_endpoints }, $endpoint;
   push @{ $self->_models }, @models;
-  $self->_set_provider_id( _provider_id_for( ref $engine ) ) unless $self->has_provider_id;
+  # A config-only engine is its own provider (k446 phase 7); undef elsewhere.
+  my $own = $engine->can('configured_provider_name') ? $engine->configured_provider_name : undef;
+  $self->_set_provider_id( $own // _provider_id_for( ref $engine ) ) unless $self->has_provider_id;
   $self->_set_issuer( _origin_of($base_url) ) unless $self->has_issuer;
   return $self;
 }

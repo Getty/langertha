@@ -179,3 +179,20 @@ Decision 3 is refined by `Usage`'s new predicates (ADR 0028, k411 Update): `usag
 leaves `gen_ai.usage.input_tokens` / `output_tokens` out when the count was not reported, instead
 of sending `0`; a reported `0` is still sent. Pinned in `t/94_plugin_otel_stream_failure.t`,
 `t/94_plugin_otel_tool_call_ids.t` and `t/91_usage_reported.t`.
+
+## Update (k446 phase 7 — a config-only engine names itself, in front of the provider table)
+
+2026-12-10. A config-only engine (`Langertha->engine($base, $own_name, …)`, ADR 0043 phase 7
+Update) is a class `Langertha::Engine::Configured::<OwnName>` that extends a shipped engine.
+Walking its `isa` chain would report the base (`openai` for a gateway built on `OpenAI`).
+`Trace::OTLP->provider_name` therefore first asks the engine's
+`configured_provider_name`: the file's `provider_name`, else the own name lower-cased. Only when
+that is `undef` does the explicit table decide, as before.
+
+This is the "a gateway names the gateway" rule of the Decision, applied to gateways the user
+defines: the party that received and billed the request is the user's provider, not the
+base's. `configured_provider_name` is `undef` for every engine with a class of its own, so a
+`provider_name` in a shipped engine's file has no effect (pinned in
+`t/15_config_own_engine.t`), and the implementer's no-config sweep (39 engines, provider names
+and manifests included) was byte-identical before and after. The plugin's own `provider_name` attribute still
+overrides both. The same value is the engine's manifest `provider_id` (ADR 0029, k446 Update).
