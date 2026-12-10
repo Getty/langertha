@@ -1,0 +1,443 @@
+# PODNAME: Langertha::Manual::Async
+# ABSTRACT: The _f methods, event loops, concurrency, failures and timeouts
+
+=pod
+
+=head1 SYNOPSIS
+
+    use Future::AsyncAwait;
+    use Future;
+    use Langertha::Engine::OpenAI;
+
+    my $engine = Langertha::Engine::OpenAI->new(
+      api_key => $ENV{OPENAI_API_KEY},
+      model   => 'gpt-5.6-terra',
+    );
+
+    # blocking
+    my $text = $engine->simple_chat('What is Perl?');
+
+    # a Future
+    my $future = $engine->simple_chat_f('What is Perl?');
+    my $answer = $future->get;
+
+    # in an async sub
+    async sub ask {
+      my ($question) = @_;
+      my $response = await $engine->simple_chat_f($question);
+      return "$question -> $response";
+    }
+
+    print ask('What is Perl?')->get, "\n";
+
+=head1 DESCRIPTION
+
+Every call has two forms. The plain one blocks until the answer is there. The
+one that ends in C<_f> returns a L<Future> at once and does its work on an
+event loop, so that your program can do other things, or run several calls at
+the same time.
+
+This page says which methods have the C<_f> form, what you need to install for
+real concurrency, what you get without it, how a failed call looks, and where
+the traps are. The decisions behind it are ADR 0027 (the transport) and ADR 0042
+(the errors).
+
+=head1 THE TWO FORMS
+
+The blocking methods and their C<_f> forms:
+
+    simple_chat                    simple_chat_f
+    (chat_f only)                  chat_f
+    simple_chat_stream             simple_chat_stream_f, simple_chat_stream_realtime_f,
+                                   chat_stream_realtime_f
+    (tool loop)                    chat_with_tools_f
+    simple_embedding               simple_embedding_f, simple_embedding_result_f
+    simple_transcription           simple_transcription_f, simple_transcription_result_f,
+                                   simple_transcription_call_f
+    simple_image                   simple_image_f, simple_image_result_f
+    probe_model_capabilities       probe_model_capabilities_f
+    poll_metrics                   poll_metrics_f
+    (Gemini cachedContent)         create_cached_content_f, get_cached_content_f,
+                                   list_cached_contents_f, update_cached_content_f,
+                                   delete_cached_content_f
+
+C<chat_f> takes named arguments (messages, tools, C<tool_choice>,
+C<response_format>, per-request controls) and returns a
+L<Langertha::Response>. C<simple_chat_f> takes messages and delegates to it.
+C<chat_with_tools_f> is the tool loop (L<Langertha::Manual::Tools>). The
+streaming ones are described in L<Langertha::Manual::Streaming>. Which of these
+an engine has depends on the engine; see L<Langertha::Manual::Capabilities>.
+
+The blocking forms and the C<_f> forms give the same result and the same
+errors. Underneath they use different transports: the blocking form sends over
+L<LWP::UserAgent>, the C<_f> form over the async backend described next.
+
+=head1 WITH AN EVENT LOOP
+
+For real concurrency the C<_f> methods need L<IO::Async> and
+L<Net::Async::HTTP>. They are I<recommended>, not required, so a plain install
+does not bring them:
+
+    cpanm IO::Async Net::Async::HTTP IO::Async::SSL
+
+(or C<cpanm --with-recommends Langertha>). L<IO::Async::SSL> is for C<https>:
+without it a request to an C<https> URL on this backend fails with category
+C<connect>.
+
+When they are installed, the first C<_f> call loads L<Net::Async::HTTP> and adds
+it to an L<IO::Async::Loop>, by default the process-wide one. The engine
+builds that client itself and takes it off the loop again when the engine goes
+away.
+
+=head2 Awaiting
+
+The C<_f> methods work with L<Future::AsyncAwait>, which needs perl 5.24:
+from that version on, cancelling an C<await>ing future is passed on to the
+future it waits for, and so a cancelled call really stops its request (see
+L</CANCELLING>).
+
+    use Future::AsyncAwait;
+
+    async sub summarize {
+      my ($engine, @texts) = @_;
+      my @summaries;
+      for my $text (@texts) {
+        push @summaries, await $engine->simple_chat_f("Summarize: $text");
+      }
+      return @summaries;
+    }
+
+Outside an C<async sub>, use C<< ->get >>, which runs the loop until the future
+is done, or C<< ->then >>.
+
+=head2 Several calls at once
+
+Start all the calls first, then wait for them together:
+
+    use Future;
+
+    my @futures = map { $engine->simple_chat_f($_) } @questions;
+
+    my @answers = Future->needs_all(@futures)->get;   # all, or the first failure
+
+C<needs_all> fails as soon as one call fails, and the rest is cancelled. When
+you want every result whatever happens to the others, use C<wait_all> and look
+at each future:
+
+    Future->wait_all(@futures)->get;          # never fails itself
+    for my $f (@futures) {
+      if ( $f->is_failed ) { my ($error) = $f->failure; ... }
+      else                 { my $response = $f->get;     ... }
+    }
+
+B<One engine runs one request at a time.> The client the engine builds keeps
+one connection per host and does not pipeline, so several calls on the same
+engine queue up and go one after another. Measured against a server that takes
+one second to answer:
+
+    two calls on two engines:  1.1 s
+    two calls on one engine:   2.0 s
+
+For parallel calls use one engine per call, or put your own client into the
+engine (see L</Your own loop and client>). Engines are cheap; make them in the
+loop that starts the calls. The environment variable C<NET_ASYNC_HTTP_MAXCONNS>
+changes the connection limit of the client.
+
+=head2 Your own loop and client
+
+The loop of the engine's backend is C<< $engine->async_loop >>. Use it for your
+own timers and notifiers, so that your futures and the engine's are driven by
+the same loop; awaiting futures of two different loops in one chain can hang:
+
+    use IO::Async::Loop;
+
+    my $loop = $engine->async_loop // IO::Async::Loop->new;
+    await $loop->delay_future( after => 2 );
+
+To put the engine on a loop you already have, pass it when you build it:
+
+    my $loop   = IO::Async::Loop->new;
+    my $engine = Langertha::Engine::OpenAI->new(
+      api_key     => $key,
+      _async_loop => $loop,           # the default backend is added to this loop
+    );
+
+You can also bring a whole client of your own, with C<< _async_http => $client >>,
+any object that has C<< do_request( request => $http_request ) >> returning a
+future of an L<HTTP::Response> (and an C<on_header> option for streams). It is
+used as it is: its loop, its connection limits, its timeouts. Both attributes
+are documented in L<Langertha::Role::AsyncHTTP>.
+
+=head1 WITHOUT AN EVENT LOOP
+
+If L<Net::Async::HTTP> cannot be loaded, the C<_f> methods still work. They send
+over the same L<LWP::UserAgent> as the blocking methods and hand you a future
+that is B<already complete>:
+
+    my $f = $engine->simple_chat_f('ping');
+    $f->is_ready;        # 1, the request has already been made
+    $f->get;             # 'pong'
+
+Three things follow, and they are the whole difference:
+
+=over 4
+
+=item * the call blocks until the answer is there;
+
+=item * several calls "in parallel" run one after another, so
+C<< Future->needs_all >> over three calls takes the time of three calls;
+
+=item * your other work, timers included, does not run meanwhile.
+
+=back
+
+The first such call in a process prints this once, naming your call site:
+
+    Net::Async::HTTP not available; Langertha is running HTTP synchronously
+    (no concurrency). Install Net::Async::HTTP + IO::Async for real async. at ...
+
+The results and the failure texts are the same as with the event loop. To find out which backend an
+engine uses, ask for its loop:
+
+    defined $engine->async_loop    # true: an event loop, false: the blocking fallback
+
+The one thing this does not tell is a client you injected without a C<loop>
+method; it too gives C<undef>. Note that asking selects the backend, so on a
+clean install it can be the call that prints the warning above. ADR 0027 has
+the reasons for the fallback.
+
+=head1 FAILURES
+
+A call that fails, fails its future with one thing, a L<Langertha::Error>.
+C<< ->get >>, C<await> and C<< ->failure >> all give you that same object. It
+stringifies to the message text as before, so printing it and matching it with
+C<=~> keeps working. It also carries what the text had to leave out:
+
+    my $f = $engine->simple_chat_f('hi');
+    my ($error) = $f->failure;       # after the future has failed
+
+    $error->status;         # 429, or undef when there was no HTTP answer
+    $error->kind;           # rate_limit, quota, overloaded, auth, not_found,
+                            # context_exceeded, no_vision, content_filter,
+                            # transport, unknown
+    $error->is_retryable;   # 1 or 0
+    $error->category;       # 'timeout', 'stall_timeout', 'connect', ..., or undef
+    $error->request_id;     # the provider's id for the request, if it sent one
+
+Test with C<< ref $error && $error->isa('Langertha::Error') >>, not with C<ref>
+alone. B<A call that was wrongly made> is not a provider failure and is not
+that object: a combination Langertha refuses (see
+L<Langertha::Manual::Capabilities/Croak before the request>), a missing
+argument, an exception in your own C<chunk_callback>. Those are plain
+exceptions.
+
+=head2 What changed: the category
+
+The transport category used to be a second failure value. In this version it is
+a field of the error, and the future fails with the error alone:
+
+    # before
+    my ( $message, $category ) = $f->failure;
+
+    # now
+    my ($error)  = $f->failure;
+    my $category = $error->category;
+
+The reason is that L<Future> throws a failure with more than one value as a
+new L<Future::Exception> around the list, so with the category in the list,
+C<< ->get >> and C<await> could not give you the error object itself. The
+details that went along with it (the HTTP response and request) are gone from
+the failure; the error has the response without the request. The raw
+L<Langertha::Role::AsyncHTTP/async_request_f> is unchanged and still fails with
+the text and the category (see L</FOR OTHER DISTRIBUTIONS>).
+
+The category is the name the transport gave: C<timeout> and C<stall_timeout>
+(see L</TIMEOUTS>), C<connect>, C<connect_address>, C<http> (also for an error
+in the middle of a stream). It is C<undef> when the transport gave none, which
+is the case for a refused connection and for any HTTP answer. The blocking
+fallback reports C<timeout>, C<stall_timeout> and C<http> where the LWP text
+leaves no doubt.
+
+=head2 kind and is_retryable
+
+They are B<hints>, worked out from rules that come from the providers'
+documentation, not from tests against every provider. C<unknown> and C<0> mean
+that the rules were not sure. A request that never got an answer (refused or
+dropped connection, DNS, timeout, stall) is kind C<transport> on both
+backends, with no status, and a refused connection, a timeout and a dropped
+connection are retryable; a TLS failure and a C<connect_address> refusal are
+not. Look at the error itself, status, code and body, before you act on a
+hint. B<Langertha never retries by itself.>
+
+=head2 A retry loop
+
+    use Future::AsyncAwait;
+
+    async sub chat_with_retry {
+      my ( $engine, $prompt, %opt ) = @_;
+      my $max = $opt{max_tries} // 4;
+      for my $try ( 1 .. $max ) {
+        my $response = eval { await $engine->simple_chat_f($prompt) };
+        return $response unless my $error = $@;
+        die $error unless ref $error && $error->isa('Langertha::Error')
+                       && $error->is_retryable && $try < $max;
+        warn sprintf "try %d failed (%s), retrying\n", $try, $error->kind;
+        # with a loop: await $loop->delay_future( after => 2 ** $try );
+      }
+    }
+
+    my $response = await chat_with_retry( $engine, 'hello' );
+
+(Run against a Virtual engine that answers C<503> twice: three calls, the
+third one succeeds.) For a rate limit, C<< $error->retry_after >> gives the
+seconds from the C<Retry-After> header when the provider sent one.
+
+=head1 TIMEOUTS
+
+C<user_agent_timeout> is the attribute (L<Langertha::Role::HTTP>), in seconds:
+
+    my $engine = Langertha::Engine::OpenAI->new(
+      api_key            => $key,
+      user_agent_timeout => 60,
+    );
+
+What it means depends on the backend and the call:
+
+=over 4
+
+=item * On the event loop, a plain request fails after this many seconds in
+total. A streaming request fails after this many seconds I<without a byte>, so
+a long stream that keeps delivering is not cut off. The failure is a
+L<Langertha::Error> of kind C<transport> with category C<timeout> or
+C<stall_timeout>, and the text
+C<< <engine class>: request to <url> timed out after Ns >> (the URL without its
+query, which can hold a key).
+
+=item * B<If you do not set it, the event loop has no timeout at all>, and a
+provider that accepts the request and never answers leaves the future pending
+for ever. Set it.
+
+=item * On the blocking fallback and for the blocking methods it is the LWP
+timeout, in seconds without activity on the connection. Unset, that is LWP's
+own 180 seconds.
+
+=item * An injected client that is not a L<Net::Async::HTTP> keeps its own.
+
+=back
+
+A refused connection and an unreachable name do not wait for it: they fail at
+once.
+
+Other limits you may meet: C<response_max_bytes> (a decoded body over it, 256
+MiB by default, is refused), and C<inline_image_fetch_timeout> (30 seconds per
+image URL that Langertha has to fetch before the call).
+
+=head1 CANCELLING
+
+C<< $future->cancel >> cancels the call. On the event loop that closes the
+connection to the provider and the future is cancelled. This is what
+happens, checked with a server that never answers: the server sees the request
+bytes, then the client closing the connection.
+
+    my $f = $engine->simple_chat_f($prompt);
+    ...
+    $f->cancel;
+
+Two things to know. The provider may have started working already, and may
+bill for it; closing the connection is a request to stop, not a refund. And
+cancelling a request closes that connection, so a request queued behind it on
+the same engine gets a new one, which is the reason that the engine does not
+pipeline. A cancelled stream stops the same way (see
+L<Langertha::Manual::Streaming>). On the blocking fallback there is nothing to
+cancel: the call is done before you get the future.
+
+C<< Future->wait_any >> over a call and a timer is the usual way to put your
+own deadline on a call, because it cancels the loser.
+
+=head1 PITFALLS
+
+=over 4
+
+=item * B<A future that nobody holds is lost.> A pending call is kept alive by
+whoever holds its future. If you drop it, the call is cancelled the moment the
+future is garbage collected, and perl says so:
+
+    Suspended async sub Langertha::Role::Chat::simple_chat_f lost its returning future at ...
+
+Keep the future (C<my $f = ...>), await it, or hand it to
+C<< $f->retain >> when you really want "run it and forget it". Checked: a call
+whose future was dropped did not finish, the same call held did, and so did the
+one that was retained.
+
+=item * B<Blocking calls inside a running loop.> The blocking methods, such
+as C<simple_chat>, stop the whole loop until they return: no timers, no other
+requests, no notifiers. In code that runs on a loop use the C<_f> forms and
+C<await>. (A C<< ->get >> on a pending future from inside a callback spins the
+loop re-entrantly; it may work, and it is not worth it.)
+
+=item * B<Two loops in one chain.> Futures of different loops cannot be
+combined reliably. Take the loop from C<< $engine->async_loop >>, or pass your
+own with C<_async_loop>.
+
+=item * B<One engine, one request at a time> (above).
+
+=item * B<The fallback is quiet but not asynchronous.> Code that relies on the
+calls overlapping will work and be slow. If you need overlap, check
+C<< defined $engine->async_loop >> at start up and stop there when it is false.
+
+=item * B<Streaming needs the loop for real-time delivery.> With a chunk callback
+on the event loop, each chunk reaches the callback as it arrives and your loop
+keeps running. On the blocking fallback the call stays blocked until the stream
+has ended. Details in L<Langertha::Manual::Streaming>.
+
+=item * B<The error is an object.> Code that does C<< die $@ unless $@ =~ /.../ >>
+keeps working, and code that tests C<ref $@> must test C<isa> instead.
+
+=back
+
+=head1 FOR OTHER DISTRIBUTIONS
+
+If you build on Langertha rather than just call it, the public hooks are:
+
+=over 4
+
+=item * C<< $engine->async_request_f( $http_request, %opts ) >> sends an
+L<HTTP::Request> that you built (for example with C<chat_request>) through the
+engine's backend and gives a future of an L<HTTP::Response>. This raw hook keeps
+its old contract: a transport failure fails with the plain text and the
+category (C<< my ($message, $category) = $f->failure >>), and an HTTP error
+status B<resolves> the future, so check C<< $response->is_success >>. On the
+blocking fallback a transport failure resolves with LWP's synthetic C<500>
+instead.
+
+=item * C<< $engine->async_loop >> returns the loop of the backend or C<undef>.
+Core promises no loop of its own.
+
+=item * The rest of the surface (the usage and timestamp helpers, the plugin
+hooks) is in ADR 0028.
+
+=back
+
+Redirects follow one Langertha policy on both backends (ADR 0036); and
+C<connect_address> pins a connection to an address you have checked (ADR 0037).
+They are in L<Langertha::Role::HTTP> and L<Langertha::Role::AsyncHTTP>.
+
+=head1 SEE ALSO
+
+=over 4
+
+=item * L<Langertha::Role::AsyncHTTP> - backend selection, C<async_request_f>, C<async_loop>
+
+=item * L<Langertha::Role::HTTP> - C<user_agent_timeout>, C<response_max_bytes>
+
+=item * L<Langertha::Error> - the error object
+
+=item * L<Langertha::Role::Chat> - C<chat_f> and the streaming methods
+
+=item * L<Langertha::Manual::Streaming>, L<Langertha::Manual::Tools>, L<Langertha::Manual::Engines>
+
+=item * L<Future>, L<Future::AsyncAwait>, L<IO::Async>
+
+=back
+
+=cut

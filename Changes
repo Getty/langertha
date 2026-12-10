@@ -2,6 +2,12 @@ Revision history for Langertha
 
 {{$NEXT}}
 
+    - New Langertha::Manual: pages that explain how the parts fit
+      together, with examples that run. Langertha::Manual::Engines (using
+      an engine and building your own), ::Capabilities, ::Tools,
+      ::Streaming, ::Reasoning (with prompt caching) and ::Async.
+      Documentation only.
+
     - New Langertha::Error: a failed provider call throws it. That covers
       a non-2xx answer, an error inside a 200 body or an open stream, a
       200 that is no usable answer (not JSON, no choices, no vector, no

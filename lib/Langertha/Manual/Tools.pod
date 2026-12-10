@@ -1,0 +1,535 @@
+# PODNAME: Langertha::Manual::Tools
+# ABSTRACT: Tool calling, MCP and structured output with Langertha
+
+=pod
+
+=head1 DESCRIPTION
+
+This page explains how tool calling fits together for someone who uses
+Langertha: what happens in one turn, how the loop over an MCP server works,
+how to pick a tool, how structured output relates to it, and what goes wrong.
+The reference for every method named here is in the modules it links to.
+
+Every example below was run against L<Langertha::Engine::Virtual>, an
+in-process engine that needs no network and no key (see L</TRYING IT WITHOUT A PROVIDER>), or against a real engine with a stand-in HTTP client. The
+provider names and model IDs in the text are what the engines default to at
+the time of writing; ask the engine (C<< $engine->chat_model >>), do not copy
+them.
+
+=head1 WHAT TOOL CALLING IS HERE
+
+You describe functions the model may use: a name, a description and a JSON
+Schema for the arguments. The model does not run anything. It answers either
+with text or with a request: "call C<get_weather> with C<< {city => 'Berlin'}
+>>". Your code (or an MCP server) runs the function, and the result goes back
+to the model in the next request. The model then answers, or asks for another
+call.
+
+Every provider spells this differently: OpenAI nests the definition under
+C<function> and sends arguments as a JSON string, Anthropic uses
+C<input_schema> and C<tool_use> blocks, Gemini uses C<functionDeclarations>,
+Ollama and the Open-Responses API have their own shapes, and some models only
+know a C<< <tool_call> >> XML convention in the prompt. Langertha translates
+one definition to all of them. You write the tool once as a plain hash (any
+provider's shape, or an MCP C<inputSchema>) or as a L<Langertha::Tool>, and
+read the model's calls as L<Langertha::ToolCall> objects whichever engine
+answered. The design is ADR 0001 (value objects keyed by the engine's
+C<tool_wire_format>) and ADR 0010.
+
+=head1 ONE TURN: chat_f
+
+L<Langertha::Role::Chat/chat_f> is one request and one response. It never
+loops; the calls the model asks for are yours to act on.
+
+    use Future::AsyncAwait;
+    use Langertha::Engine::OpenAI;
+
+    my $engine = Langertha::Engine::OpenAI->new( api_key => $ENV{OPENAI_API_KEY} );
+
+    my $weather = {
+      name         => 'get_weather',
+      description  => 'Current weather for a city',
+      input_schema => {
+        type       => 'object',
+        properties => { city => { type => 'string' } },
+        required   => ['city'],
+      },
+    };
+
+    my @messages = ( { role => 'user', content => 'What is the weather in Berlin?' } );
+
+    my $response = await $engine->chat_f(
+      messages    => \@messages,
+      tools       => [ $weather ],
+      tool_choice => 'auto',
+    );
+
+C<chat_f> takes named arguments: C<messages>, C<tools>, C<tool_choice>,
+C<response_format> and the per-request controls (C<temperature>,
+C<max_tokens>, C<reasoning_effort>, ...). It returns a L<Future> that
+resolves to a L<Langertha::Response>. The C<tools> list may mix
+L<Langertha::Tool> objects and hashes in any provider's shape; each item is
+put into the engine's wire format before the request is built.
+
+The model's calls are on C<< $response->tool_calls >>, an ArrayRef of
+L<Langertha::ToolCall> (C<name>, C<arguments> as a HashRef, C<id>,
+C<synthetic>). This is the one place calls land: native calls, calls lifted
+from Hermes XML and calls Langertha synthesized all end up there (ADR 0003).
+C<< $response->tool_call($name) >> and C<< $response->tool_call_args($name)
+>> look one up; both return C<undef> when there is none.
+
+    for my $call ( @{ $response->tool_calls || [] } ) {
+      say $call->name, ' ', encode_json( $call->arguments );   # get_weather {"city":"Berlin"}
+    }
+
+To answer, run the tools and let the engine build the next messages with
+L<Langertha::Role::Tools/format_tool_results>: it echoes the assistant turn
+and adds one result block per call in the engine's wire format. A result is
+an MCP-style C<content> array.
+
+    my @results;
+    for my $call ( @{ $response->tool_calls || [] } ) {
+      my $text = $call->arguments->{city} . ': 18 C, cloudy';   # your code runs here
+      push @results, {
+        tool_call => $call,
+        result    => { content => [ { type => 'text', text => $text } ] },
+      };
+    }
+    push @messages, $engine->format_tool_results( $response->raw, \@results );
+
+    my $final = await $engine->chat_f( messages => \@messages, tools => [ $weather ] );
+    say $final;   # the model's answer, once it needs no more tools
+
+Put C<< isError => JSON->true >> in a result hash when the call failed; the
+Anthropic wire has an error flag and carries it, the other wires have only
+the text. Send the same C<tools> again on the follow-up request; providers
+need the definitions next to the tool results.
+
+=head1 THE LOOP: chat_with_tools_f
+
+If your tools live in an MCP server, let Langertha run the loop:
+L<Langertha::Role::Tools/chat_with_tools_f> gathers the tools of every
+server in C<mcp_servers>, asks the model, runs the calls it requests on the
+server that offers them, hands the results back and repeats until the model
+answers in plain text. It resolves to that final text, a plain string, not a
+Response.
+
+C<mcp_servers> takes any L<Net::Async::MCP>-compatible client: an object that
+answers C<list_tools> and C<call_tool> with Futures. Langertha does not
+depend on one (ADR 0026); install the client you want. The example below
+serves two tools from an in-process L<MCP::Server>, wrapped in
+L<Net::Async::MCP>, with L<Langertha::Engine::Virtual> playing the model so it
+runs offline. Replace the engine with a real one and the rules with nothing:
+the loop is the same.
+
+    use Future::AsyncAwait;
+    use IO::Async::Loop;
+    use MCP::Server;
+    use Net::Async::MCP;
+    use Langertha::Engine::Virtual;
+    use Langertha::Virtual::Rules qw( answer tool after );
+
+    my $server = MCP::Server->new( name => 'calc', version => '1.0' );
+    $server->tool(
+      name         => 'add',
+      description  => 'Add two numbers',
+      input_schema => {
+        type       => 'object',
+        properties => { a => { type => 'number' }, b => { type => 'number' } },
+        required   => [ 'a', 'b' ],
+      },
+      code => sub {
+        my ( $tool, $args ) = @_;
+        return $tool->text_result( $args->{a} + $args->{b} );
+      },
+    );
+
+    my $loop = IO::Async::Loop->new;
+    my $mcp  = Net::Async::MCP->new( server => $server );
+    $loop->add($mcp);
+
+    my $engine = Langertha::Engine::Virtual->new(
+      mcp_servers         => [ $mcp ],
+      tool_max_iterations => 5,
+      rules => [
+        qr/\AAdd (\d+) and (\d+)\z/ => sub { tool( add => { a => $_[1] + 0, b => $_[2] + 0 } ) },
+        after('add')                => sub { answer( 'The sum is ' . $_[0]{tool_results}[0]{content} ) },
+      ],
+    );
+
+    async sub run {
+      await $mcp->initialize;
+      return await $engine->chat_with_tools_f('Add 7 and 15');
+    }
+    say $loop->await( run() );   # The sum is 22
+
+What the loop does that you would otherwise write yourself:
+
+=over 4
+
+=item * C<tool_max_iterations> (default C<10>) caps the round trips. A model
+that keeps asking for tools makes the Future fail with C<Tool calling loop
+exceeded N iterations>.
+
+=item * A tool name no server offers is answered with an error result
+(C<unknown tool NAME>) so the model can correct itself; the other calls of
+the turn still run. A name two servers offer is sent once and runs on the
+first server in C<mcp_servers>, with a warning.
+
+=item * A tool that fails (the MCP call fails) is reported to the model as an
+error result, not thrown at you.
+
+=item * A call whose arguments are not valid JSON is answered with an error
+result. When the reply was cut off by the token limit, such a call is dropped
+instead, and the loop dies with C<tool call arguments truncated> if nothing
+runnable is left; raise C<response_size>.
+
+=item * Hermes engines run the same loop with the tools in the prompt.
+
+=back
+
+The loop has no C<tool_choice>, C<response_format> or other per-request
+argument; the engine's attributes apply. For control over a single turn use
+C<chat_f>. If you run your own loop (as langertha-raider does), read each reply
+with L<Langertha::Role::Tools/tool_loop_response> and
+L<Langertha::Role::Tools/tool_loop_calls> so you see what core sees.
+L<Langertha::Chat> wraps an engine with plugin hooks around the same loop
+(C<simple_chat_with_tools>).
+
+The autonomous agent that adds history, missions and self-tools on top of
+this loop is C<Langertha::Raider> in the sibling distribution
+langertha-raider; this manual does not cover it.
+
+=head1 CHOOSING: tool_choice
+
+C<tool_choice> says whether the model may, must or must not call a tool. Pass
+a string, any provider's hash, or a L<Langertha::ToolChoice>:
+
+=over 4
+
+=item * C<'auto'>: the model decides (the default everywhere)
+
+=item * C<'required'> or C<'any'>: the model must call some tool
+
+=item * C<'none'>: the model must not call a tool
+
+=item * C<< { type => 'tool', name => 'get_weather' } >> or
+C<< Langertha::ToolChoice->specific('get_weather') >>: the model must call this
+tool. The OpenAI shape C<< { type => 'function', function => { name => ... } }
+>> works too.
+
+=back
+
+L<Langertha::ToolChoice> normalizes all of these into four canonical policies
+(C<auto>, C<any>, C<none>, C<tool>) and serializes them per wire with C<to>:
+
+    my $choice = Langertha::ToolChoice->specific('get_weather');
+    $choice->to('openai');      # { type => 'function', function => { name => 'get_weather' } }
+    $choice->to('anthropic');   # { type => 'tool', name => 'get_weather' }
+    $choice->to('gemini');      # { functionCallingConfig => { mode => 'ANY', allowed_function_names => [...] } }
+
+Not every engine can do every policy. Ask before you rely on it:
+
+    $engine->supports('tool_choice_auto');
+    $engine->supports('tool_choice_any');
+    $engine->supports('tool_choice_none');
+    $engine->supports('tool_choice_named');
+
+The flags are answered for the engine's current C<chat_model>
+(L<Langertha::Role::Capabilities>, ADR 0002 and 0019; see
+L<Langertha::Manual::Capabilities>). What happens where the engine says no:
+
+=over 4
+
+=item * C<auto> is dropped silently (it is the wire default).
+
+=item * C<none> withholds the request's tools instead, with a warning when
+there were tools to withhold, so "call no tool" still holds.
+
+=item * C<any> and a forced named tool are dropped with a warning and the
+model decides. The warning names your own call to C<chat_f>.
+
+=item * A forced named tool on an engine that cannot force one but can do
+C<json_schema> output is not dropped: C<chat_f> rewrites it, see the next
+section.
+
+=back
+
+Ollama's native API, for one, has no C<tool_choice> at all. This is the real
+outcome of asking for C<required> there (the HTTP client is stubbed as in
+L</STRUCTURED OUTPUT>):
+
+    tool_choice_any: no
+    warning: Langertha::Engine::Ollama: dropping tool_choice 'any' -- this engine does not support('tool_choice_any'); the model decides whether to call a tool
+
+On the C<hermes> wire there is no C<tool_choice> field either: C<none>
+withholds the tools, anything but C<auto> is ignored with a warning.
+
+=head1 STRUCTURED OUTPUT
+
+A forced tool and a JSON Schema C<response_format> are two ways to ask for
+output of a known shape. Providers support different subsets: OpenAI does
+both, Anthropic has forced tools and a native structured-output field,
+Perplexity has C<json_schema> but cannot force a tool, Gemini and Ollama have
+their own fields. Langertha rewrites one into the other where the wire
+requires it, so you write the request once (ADR 0005):
+
+    my $response = await $engine->chat_f(
+      messages    => [ { role => 'user', content => 'Weather in Berlin?' } ],
+      tools       => [ $extract ],
+      tool_choice => { type => 'tool', name => 'report_weather' },
+    );
+    my $args = $response->tool_call_args('report_weather');   # a HashRef, on every engine
+
+=over 4
+
+=item * If the engine can force a named tool (C<tool_choice_named>), it does.
+
+=item * If it cannot but supports C<response_format_json_schema>
+(Perplexity, NousResearch, some models), C<chat_f> drops C<tools> and
+C<tool_choice>, sends the tool's schema as a strict C<json_schema> response
+format, loose-parses the answer and attaches a L<Langertha::ToolCall> with
+C<< synthetic => 1 >>. You read it exactly like a native call. If the model
+did not return a JSON object, no call is attached and the raw text stays in
+C<< $response->content >>.
+
+=item * In the other direction, a C<response_format> with a schema on an
+Anthropic engine goes out as the native C<output_config.format>; on the
+C</anthropic> shims of other providers it becomes a synthesized tool plus a
+forced choice and the result is lifted back into C<content> as JSON.
+
+=back
+
+The synthetic path, run for real with a stub HTTP client (L<Langertha::Engine::Perplexity>
+supports C<json_schema> but not C<tool_choice_named>):
+
+    package Canned {                       # records the request, answers with a fixed body
+      sub new { my ( $class, %args ) = @_; bless { %args, seen => [] }, $class }
+      sub do_request {
+        my ( $self, %args ) = @_;
+        push @{ $self->{seen} }, $args{request};
+        my $res = HTTP::Response->new(200);
+        $res->header( 'Content-Type' => 'application/json' );
+        $res->content( $self->{body} );
+        return Future->done($res);
+      }
+    }
+
+    my $http   = Canned->new( body => $open_responses_body );
+    my $engine = Langertha::Engine::Perplexity->new( api_key => 'dummy', _async_http => $http );
+
+    my $response = $engine->chat_f(
+      messages    => [ { role => 'user', content => 'Weather in Berlin?' } ],
+      tools       => [ $extract ],      # name 'report_weather'
+      tool_choice => { type => 'tool', name => 'report_weather' },
+    )->get;
+
+    # request sent: no tools, no tool_choice, response_format of type json_schema
+    my $call = $response->tool_call('report_weather');
+    say $call->synthetic;               # 1
+    say $call->arguments->{city};       # Berlin
+
+C<_async_http> is the injection point for your own HTTP client
+(L<Langertha::Role::AsyncHTTP>); it needs one method,
+C<< do_request(request => $req) >>, returning a Future of an HTTP::Response.
+
+Two rules to know:
+
+=over 4
+
+=item * A forced named tool together with a C<response_format> other than
+C<text> in the same C<chat_f> call croaks: they ask for different output. If
+the C<response_format> only comes from the engine attribute, the forced tool
+wins for that request and a warning says so.
+
+=item * The streaming call C<chat_stream_realtime_f> does not do the forced-tool
+rewrite, and Anthropic-family engines cannot take C<response_format> there:
+use C<chat_f> for structured output.
+
+=back
+
+For plain structured output without tools, pass C<response_format> to
+C<chat_f> (or set it on the engine) and read C<< $response->content >>:
+
+    my $response = await $engine->chat_f(
+      messages        => [ { role => 'user', content => 'Weather in Berlin as JSON.' } ],
+      response_format => {
+        type        => 'json_schema',
+        json_schema => { name => 'weather', schema => { type => 'object', properties => { ... } } },
+      },
+    );
+    my $data = $engine->decode_loose_json( $response->content );
+
+C<decode_loose_json> (from L<Langertha::Role::ResponseFormat>) decodes the
+text, or the content of a C<```json> fence, or the first balanced C<{...}>,
+and returns C<undef> when none parses. Use it whenever a model might wrap the
+JSON in prose. Check C<supports('response_format_json_schema')> and
+C<supports('response_format_json_object')> to know what an engine takes.
+
+=head1 IMAGES AND PDFS IN TOOL RESULTS
+
+An MCP tool may return an image or a PDF. Whether the model sees it depends
+on the engine and model, and the answer is a public capability (ADR 0039):
+
+    $engine->supports('tool_result_images');
+    $engine->supports('tool_result_pdf');
+
+When the flag is true, C<format_tool_results> sends the image or PDF in the
+wire's native form (an image block on Anthropic, parts in the function
+response on the Responses and recent Gemini wires). When it is false, the
+model gets a text placeholder instead, never the base64 payload. For
+example, the same screenshot result on OpenAI chat, which has no native
+form:
+
+    {"content":"[image] image/png (28 bytes)","role":"tool","tool_call_id":"call_1"}
+
+and on Anthropic (C<tool_result_images> true for the default model), where it
+goes out as a base64 C<image> block inside the C<tool_result>. The flags need
+C<image_input> on the wire forms that require a vision model, so check the
+engine you actually configured. Details: L<Langertha::Role::Tools/format_tool_results>
+and L<Langertha::ToolResult>.
+
+=head1 PARALLEL TOOL USE
+
+A model may ask for several calls in one turn; C<< $response->tool_calls >>
+then has several entries and the loop runs them all. To forbid or allow it
+set C<parallel_tool_use> on the engine or per request:
+
+    $engine->chat_f( messages => \@messages, tools => [ $tool ], parallel_tool_use => 0 );
+
+Langertha sends the provider's own spelling (C<parallel_tool_calls> on
+OpenAI-compatible engines, C<disable_parallel_tool_use> inside Anthropic's
+C<tool_choice>), but only where C<< supports('parallel_tool_use') >> is true.
+Gemini, Ollama native and Perplexity, for example, have no such knob: a value
+there is not sent and a warning says so. See
+L<Langertha::Role::ParallelToolUse>.
+
+=head1 SERVER-SIDE TOOLS
+
+Some providers run a tool themselves during the request: web search, file
+search, a code interpreter. That is not a function tool and your code must
+not execute it. Wrap the provider's definition in a
+L<Langertha::ServerTool> (ADR 0030):
+
+    my $search = Langertha::ServerTool->new(
+      wire => 'responses',
+      spec => { type => 'web_search' },
+    );
+    my $response = await $engine->chat_f(
+      messages => [ { role => 'user', content => 'Current Perl release?' } ],
+      tools    => [ $search ],
+    );
+
+Only the C<responses> wire (L<Langertha::Engine::OpenAIResponses>) carries
+server tools today. On an engine without C<supports('server_tools')> the call
+croaks, for example:
+
+    Langertha::Engine::OpenAI: 'web_search' is a Langertha::ServerTool, and this engine does not supports('server_tools')
+
+What the provider ran comes back on C<< $response->server_tool_calls >>
+(L<Langertha::ServerToolCall>), never on C<tool_calls>, so a tool loop does
+not try to run it. A server-side tool belongs on the engine as well:
+C<server_tools> in the constructor (L<Langertha::Role::ServerTools>).
+
+=head1 HERMES: TOOLS IN THE PROMPT
+
+Some models have no tool API but were trained on the Hermes convention. On a
+C<hermes> engine (L<Langertha::Engine::NousResearch> for its Hermes models,
+L<Langertha::Role::HermesTools>) Langertha puts the definitions into a
+leading system message as C<< <tools> >> XML, the model answers with
+C<< <tool_call>{"name": ..., "arguments": {...}} </tool_call> >> blocks, and
+the blocks are lifted out of C<content> onto C<< $response->tool_calls >> like
+native calls. The request carries no C<tools> key and no C<tool_choice>; the
+engine's C<tool_wire_format> reads C<hermes> and C<supports('tools_hermes')>
+is true while C<supports('tools_native')> is false.
+
+=head1 WHAT CAN GO WRONG
+
+=head2 The model ignores the tool
+
+C<tool_choice> C<auto> lets the model answer in text. Then
+C<< $response->has_tool_calls >> is false, C<< $response->tool_call >> is
+C<undef> and the answer is in C<< $response->content >>:
+
+    my $r = await $engine->chat_f( messages => \@messages, tools => [ $tool ] );
+    if ( my $call = $r->tool_call ) { ... } else { say $r->content }
+
+Use C<< tool_choice => 'required' >> or a named tool when a call is
+mandatory, where the engine supports it. A reply that stopped on the token
+limit may carry a call cut off mid-argument: look at
+C<< $call->arguments_undecodable >> and C<< $call->arguments_error >> before
+you trust C<arguments>.
+
+=head2 Tools and response_format together
+
+Some models and engines reject a request that has both C<tools> and a
+structured-output C<response_format>. Rather than send it and get an opaque
+HTTP 400, Langertha croaks (an exclusion table keyed on the model, ADR 0024;
+on Groq and Cerebras it covers every model). On the C<_f> methods that is a
+failed Future. Run the tools first and ask for the structured answer in a
+second turn.
+
+    Langertha::Engine::Groq cannot combine tools with a JSON response_format
+    (json_object or json_schema) in one request: Groq rejects json mode
+    combined with tool/function calling with HTTP 400. Send tools or a JSON
+    response_format, not both.
+
+=head2 Failures are Langertha::Error
+
+A failed provider call throws a L<Langertha::Error> and the C<_f> methods fail
+their Future with that same object (ADR 0042). It stringifies to the usual
+text, and carries C<status>, the provider's own C<code>, C<kind> and
+C<is_retryable> hints. Core never retries on its own.
+
+    eval { await $engine->chat_f( messages => \@messages, tools => [ $tool ] ) };
+    my $err = $@;                        # copy it: the methods run evals of their own
+    if ( ref $err && $err->isa('Langertha::Error') ) {
+      say $err->kind;                    # rate_limit
+      say $err->is_retryable ? 'retry' : 'give up';
+    }
+
+The same holds inside C<chat_with_tools_f>, except that a failing I<tool>
+is not an error of the call: it is reported to the model.
+
+=head1 TRYING IT WITHOUT A PROVIDER
+
+L<Langertha::Engine::Virtual> (also named C<Mock>) answers by rules you
+write, through the real OpenAI-dialect request builder and parser, so tool
+calls, the loop and failures behave as with a provider.
+C<< tool( $name => \%arguments ) >> makes it ask for a call,
+C<< after($name) >> matches the turn that carries a tool result,
+C<< error( 429, 'slow down' ) >> fails the request. After a run
+C<< $engine->calls >> lists the calls it emitted and C<< $engine->requests >>
+what it was sent. Virtual does not claim C<response_format>, so the rewrites
+of L</STRUCTURED OUTPUT> need a real engine class (with a stub HTTP client
+for an offline run).
+
+=head1 SEE ALSO
+
+=over 4
+
+=item * L<Langertha::Manual::Engines> - choosing and configuring an engine
+
+=item * L<Langertha::Manual::Capabilities> - what C<supports()> answers and why it differs per engine and model
+
+=item * L<Langertha::Manual::Streaming> - tool calls in a stream
+
+=item * L<Langertha::Manual::Async> - the C<_f> methods and the event loop
+
+=item * L<Langertha::Manual::Reasoning> - reasoning effort and thinking, which interact with tool turns
+
+=item * L<Langertha::Role::Chat> - C<chat_f>
+
+=item * L<Langertha::Role::Tools> - C<chat_with_tools_f>, C<mcp_servers>, C<format_tool_results>
+
+=item * L<Langertha::Tool>, L<Langertha::ToolCall>, L<Langertha::ToolResult>, L<Langertha::ToolChoice>, L<Langertha::ServerTool>
+
+=item * L<Langertha::Response> - C<tool_calls>, C<tool_call>, C<tool_call_args>, C<server_tool_calls>
+
+=item * L<Langertha::Error> - the failure object
+
+=item * L<Langertha::Engine::Virtual> - the offline engine
+
+=back
+
+=cut

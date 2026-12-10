@@ -1,0 +1,696 @@
+# PODNAME: Langertha::Manual::Engines
+# ABSTRACT: Using a Langertha engine, and building your own
+
+=pod
+
+=head1 SYNOPSIS
+
+    use Langertha::Engine::Anthropic;
+
+    my $claude = Langertha::Engine::Anthropic->new(
+      api_key => $ENV{ANTHROPIC_API_KEY},
+      model   => 'claude-sonnet-5',
+    );
+
+    print $claude->simple_chat('Name three Perl web frameworks.');
+
+    # Does this engine, with this model, take a forced named tool?
+    print "yes\n" if $claude->supports('tool_choice_named');
+
+=head1 DESCRIPTION
+
+An B<engine> is one class per provider. All of them answer the same calls
+(C<simple_chat>, C<chat_f>, C<supports>, ...) and hide what the provider's
+HTTP API looks like. The first half of this page is for using one. The second
+half is for the case that the provider you need is not in the catalogue: it
+goes from the cheapest case (the provider copied the OpenAI API) to the most
+work (the provider has an API of its own).
+
+=head1 USING AN ENGINE
+
+=head2 Picking an engine
+
+The catalogue of every engine that ships is in L<Langertha/Engine Modules>.
+It is long, so it helps to know the four families. What matters is which HTTP
+API the endpoint speaks, not who runs it.
+
+=over 4
+
+=item * B<Cloud providers on the OpenAI API> (C</chat/completions>, Bearer
+key): L<Langertha::Engine::OpenAI>, L<Langertha::Engine::DeepSeek>,
+L<Langertha::Engine::Groq>, L<Langertha::Engine::Mistral>,
+L<Langertha::Engine::XAI>, L<Langertha::Engine::OpenRouter> and more. They
+extend L<Langertha::Engine::OpenAIBase>.
+
+=item * B<Anthropic-shaped> (C</v1/messages>, C<x-api-key>):
+L<Langertha::Engine::Anthropic>, and the C</anthropic> endpoints that other
+providers offer, such as L<Langertha::Engine::MoonshotAnthropic> and
+L<Langertha::Engine::AKIAnthropic>. They extend
+L<Langertha::Engine::AnthropicBase>.
+
+=item * B<Providers with an API of their own>: L<Langertha::Engine::Gemini>,
+L<Langertha::Engine::Ollama> (native API), L<Langertha::Engine::AKI>,
+L<Langertha::Engine::LMStudio> (native API) and
+L<Langertha::Engine::Perplexity>. They extend L<Langertha::Engine::Remote>
+directly and do their own request and response handling.
+
+=item * B<Self-hosted servers>: L<Langertha::Engine::vLLM>,
+L<Langertha::Engine::SGLang>, L<Langertha::Engine::LlamaCpp>,
+L<Langertha::Engine::OllamaOpenAI> and
+L<Langertha::Engine::LMStudioOpenAI> speak the OpenAI API and take a C<url>
+instead of a key. Ollama and LM Studio also have the native engines above.
+
+=back
+
+Some providers have more than one face, for example AKI.IO (native, OpenAI and
+Anthropic). Each face is its own engine; pick the one your code already
+speaks.
+
+=head2 Constructing one
+
+    use Langertha::Engine::OpenAI;
+
+    my $openai = Langertha::Engine::OpenAI->new(
+      api_key => $ENV{OPENAI_API_KEY},
+      model   => 'gpt-5.6-terra',
+    );
+
+    # a self-hosted server: a url, usually no key
+    use Langertha::Engine::vLLM;
+    my $vllm = Langertha::Engine::vLLM->new(
+      url   => 'http://localhost:8000/v1',
+      model => 'Qwen/Qwen3-32B',
+    );
+
+    # by name, when the class is only known at run time
+    use Langertha;
+    my $engine = Langertha->new_engine( 'OpenAI', api_key => $ENV{OPENAI_API_KEY} );
+
+The three arguments that matter:
+
+=over 4
+
+=item * C<api_key> - the provider's key. Engines of cloud providers need one.
+Self-hosted servers do not, unless you started them with a key.
+
+=item * C<model> - which model to ask. Left out, the engine's own default is
+used (C<< $engine->default_model >>). It is a model name of that provider, not
+a Langertha name.
+
+=item * C<url> - the endpoint. Cloud engines have the provider's URL built in;
+pass your own to reach a proxy or a gateway. Self-hosted engines require it.
+
+=back
+
+Everything else is optional and is documented where it lives:
+C<system_prompt>, C<temperature>, C<response_size>, C<reasoning_effort> and so
+on are attributes of the roles an engine composes, listed in the engine's own
+documentation.
+
+B<Keys and the environment.> An engine without an C<api_key> argument looks in
+the environment, so that code does not have to carry the key. Two names are
+read. C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_API_KEY> is the general one, with
+C<E<lt>NAMEE<gt>> the last part of the class name in capitals
+(C<LANGERTHA_ENGINE_OPENAI_API_KEY>). Most cloud engines also still read their
+older name, C<LANGERTHA_OPENAI_API_KEY>, which C<< $class->api_key_env >>
+tells you. When both are set, the general name wins, with a warning if they
+differ. The same prefix sets the defaults for the other two arguments:
+C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_MODEL> and C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_URL>,
+used only when the argument is not passed. A C<url> that comes from the
+environment and is not the provider's own never gets the provider's key from
+the older variable; set the general variable for that engine, or pass
+C<api_key>. A cloud engine without a key does not fail in C<new>: it croaks,
+naming the variable, when the key is first needed, which is the first request.
+
+Engines can also be configured from a file per engine class. That format is
+still changing and is not described here; see L<Langertha::Role::Configured>
+and L<Langertha::Config>. The Manual will get a page on it.
+
+=head2 The first call
+
+    my $response = $engine->simple_chat('What is Perl?');
+    print $response;                  # a Langertha::Response stringifies to its text
+
+    # asynchronous: simple_chat_f returns a Future
+    use Future::AsyncAwait;
+
+    async sub story {
+      my $text = await $engine->simple_chat_f('Tell me a story.');
+      return "$text";
+    }
+
+    print story()->get;
+
+C<simple_chat> blocks. C<simple_chat_f> returns a L<Future>. Which transport it
+uses depends on what is installed: with L<Net::Async::HTTP> it is
+non-blocking on an L<IO::Async> loop, without it the call falls back to a
+blocking LWP request that runs inside the Future, so several C<_f> calls then
+run one after the other, not at the same time (ADR 0027). Install both modules
+when you want real concurrency.
+
+Both calls take messages. Plain strings are user messages; for a conversation
+pass hashes:
+
+    $engine->simple_chat(
+      { role => 'user',      content => 'Hi' },
+      { role => 'assistant', content => 'Hello! How can I help?' },
+      { role => 'user',      content => 'Say it in German.' },
+    );
+
+Anything that needs named arguments (tools, a forced tool, a response format,
+a per-request reasoning effort) goes through C<chat_f>, see
+L<Langertha::Role::Chat/chat_f>.
+
+=head2 What can this engine do
+
+Providers differ, and so does one provider's models. Asking is cheaper than a
+400 from the API.
+
+    if ( $engine->supports('tool_choice_named') ) {
+      print "this engine can be told to call one particular tool\n";
+    }
+
+    my $caps = $engine->engine_capabilities;       # { flag => 1, ... }
+    print join( ' ', sort keys %$caps ), "\n";
+
+C<supports> answers for the engine B<as configured>: the model it will send
+(C<chat_model>, which is C<model> unless set otherwise) is part of the
+question. Ask the object you will use, not the class. The answer is worked
+out from the roles the engine composes, corrected for what the provider's
+endpoint accepts, and corrected again per model; no network is involved. See
+L<Langertha::Role::Capabilities> for the flag names and the layers.
+
+It matters across providers because the flags are the common ground. Anthropic
+engines answer yes to C<prompt_cache> (a cache marker in the request); the
+OpenAI engines answer no, and yes to C<prompt_cache_key> (a routing hint),
+because the two providers cache differently. Code that asks stays correct
+when you swap the engine. A control that the wire cannot take is dropped or
+rewritten by Langertha rather than sent: C<chat_f> turns a forced tool into a
+C<json_schema> request where the provider cannot force one, for example.
+
+=head2 A tour of the rest
+
+Each has its own reference; these are the entry points.
+
+=over 4
+
+=item * B<Tools and MCP>: C<chat_with_tools_f> runs the tool-calling loop
+against C<mcp_servers>, any L<Net::Async::MCP>-compatible client you bring
+(L<Langertha::Role::Tools>). For one turn with your own tool definitions use
+C<chat_f(tools =E<gt> ...)>; every provider's reply ends up as
+L<Langertha::ToolCall> objects on C<< $response->tool_calls >>.
+
+=item * B<Streaming>: C<simple_chat_stream> and C<chat_stream_realtime_f>
+(L<Langertha::Role::Chat>, L<Langertha::Stream>).
+
+=item * B<Embeddings>: C<simple_embedding> and C<simple_embedding_f> on engines
+that compose L<Langertha::Role::Embedding>. The builder methods
+(C<embedding_request>) only make the request, they do not send it.
+
+=item * B<Structured output>: C<chat_f(response_format =E<gt> ...)>, rewritten
+per provider (L<Langertha::Role::Chat/chat_f>, ADR 0005).
+
+=item * B<Transcription and images>: L<Langertha::Role::Transcription>,
+L<Langertha::Role::ImageGeneration>, and the image input on chat
+(L<Langertha::Content::Image>).
+
+=back
+
+=head2 Which model answered
+
+A response says which model it came from.
+
+    my $response = $engine->simple_chat('Hello');
+    print $response->model, "\n";
+
+Look at it when it matters. Some endpoints that copy another provider's API
+answer with a different model when they do not know the one you asked for;
+some reject it. The engine's POD says which, for the ones that are known.
+
+=head2 When it fails
+
+A failed provider call dies with a L<Langertha::Error>. It stringifies to the
+same text as before, so existing C<eval> and C<die> handling keeps working, and
+it carries what the text left out: C<status>, C<kind>, C<is_retryable>,
+C<code>, C<request_id>. The C<_f> methods fail their Future with the same
+object, and C<< $error->category >> says whether a timeout or a refused
+connection was behind it. Copy C<$@> into a variable before you look at it; the
+methods use C<eval> inside. See L<Langertha::Error> and ADR 0042.
+
+    my $response = eval { $engine->simple_chat('Hello') };
+    if ( my $error = $@ ) {
+      if ( ref $error && $error->isa('Langertha::Error') && $error->is_retryable ) {
+        # try again later
+      }
+      else {
+        die $error;
+      }
+    }
+
+=head1 BUILDING YOUR OWN ENGINE
+
+The cases below are ordered by effort. Find the first one that describes the
+provider and stop there.
+
+Whichever you take, an engine is a Moose class: the bases and the roles are
+Moose, so use C<Moose>, end the class with
+C<< __PACKAGE__->meta->make_immutable >>, and return a true value from the
+file.
+
+=head2 The provider speaks the OpenAI API
+
+Most providers copied the OpenAI C</chat/completions> API. For these an engine
+is a subclass of L<Langertha::Engine::OpenAIBase> that says four things: where
+the provider is, where its key comes from, which model to use by default, and
+which optional roles it can do. This is what L<Langertha::Engine::Scaleway>
+and L<Langertha::Engine::Cerebras> look like, minus their provider-specific
+corrections.
+
+    package LangerthaX::Engine::Acme;
+    # ABSTRACT: Acme Cloud chat API
+    use Moose;
+    use Carp qw( croak );
+
+    extends 'Langertha::Engine::OpenAIBase';
+
+    with 'Langertha::Role::Tools';
+
+    has '+url' => (
+      lazy    => 1,
+      default => sub { 'https://api.acme.example/v1' },
+    );
+
+    sub _build_api_key {
+      my ( $self ) = @_;
+      return $self->api_key_from_env('LANGERTHA_ACME_API_KEY')
+        || croak ref($self) . ' requires LANGERTHA_ACME_API_KEY or api_key set';
+    }
+
+    sub default_model { 'acme-chat-1' }
+
+    __PACKAGE__->meta->make_immutable;
+
+    1;
+
+Use it like any engine:
+
+    use LangerthaX::Engine::Acme;
+
+    my $acme = LangerthaX::Engine::Acme->new( api_key => $ENV{ACME_KEY} );
+    print $acme->simple_chat('Hello');
+
+What each part does:
+
+=over 4
+
+=item * C<extends 'Langertha::Engine::OpenAIBase'> brings chat, streaming,
+C<model>, C<system_prompt>, C<temperature>, C<response_size>, reasoning and
+cache controls, and the request and response handling for the OpenAI API.
+
+=item * C<with 'Langertha::Role::Tools'> adds tool calling
+(C<chat_with_tools_f>, C<tool_wire_format>). The base does not compose it,
+so each engine says so. Leave it out if the provider has no tool calling.
+
+=item * C<has '+url'> sets the provider's default endpoint. The path
+(C</chat/completions>) is added by the base, so the URL stops at the version
+prefix. Give it as the attribute's default, not by hand in C<BUILD>: the engine
+compares against that default to know its own URL (see "Constructing one",
+the rule about keys and a foreign URL).
+
+=item * C<_build_api_key> reads the key. C<api_key_from_env> looks at the
+general C<LANGERTHA_ENGINE_ACME_API_KEY> first, then at the name you give it,
+and applies the rule that a foreign URL does not get the provider's key. It
+returns C<undef> when nothing is set, hence the C<croak> for a provider that
+needs a key. Without any C<_build_api_key> the engine reads only the general
+variable, and sends no C<Authorization> header when there is none: the right
+shape for a server that takes no key.
+
+=item * C<default_model> is the only method the base insists on; without it
+the engine croaks when the model is needed.
+
+=back
+
+Check the request without sending anything:
+
+    my $request = $acme->chat_request( [ { role => 'user', content => 'Hi' } ] );
+    print $request->method, ' ', $request->uri, "\n";    # POST https://api.acme.example/v1/chat/completions
+    print $request->header('Authorization'), "\n";       # Bearer ...
+    print $request->content, "\n";                       # the JSON body
+
+Common variations, all one line or two:
+
+=over 4
+
+=item * B<No key> (a local server): leave out C<_build_api_key>, and add
+C<sub api_key_required { 0 }> so that tools which ask the class (the provider
+manifest, L<Langertha::Manifest>) see the key as optional.
+
+=item * B<A vendor key shared by several engines>: name the one variable in
+C<_build_api_key> and add C<sub api_key_env { 'LANGERTHA_ACME_API_KEY' }>, as
+the AKI.IO OpenAI and Anthropic engines do.
+
+=item * B<Embeddings>: C<with 'Langertha::Role::Embedding'> and
+C<sub default_embedding_model { 'acme-embed-1' }>. The OpenAI default model
+name will not exist at your provider, so always override it.
+
+=item * B<No C</models> endpoint>: C<with 'Langertha::Role::StaticModels'> and
+C<sub _build_static_models {[ { id =E<gt> 'acme-chat-1' } ]}>;
+C<list_models> then answers from the list without a request.
+
+=back
+
+Which extras to compose is a question of what the provider really accepts.
+The OpenAI base advertises everything OpenAI does; a provider that rejects a
+field must have it cleared, see the next section.
+
+=head2 The provider speaks the Anthropic API
+
+Several providers offer the Anthropic C</v1/messages> API next to or instead of
+their own. The recipe is the same with L<Langertha::Engine::AnthropicBase>.
+Two things differ: the base appends C</v1/messages> itself, so the default
+URL stops before it; and without a C<_build_api_key> the base croaks that a key
+is required.
+
+    package LangerthaX::Engine::AcmeAnthropic;
+    # ABSTRACT: Acme Cloud via its Anthropic-compatible endpoint
+    use Moose;
+    use Carp qw( croak );
+
+    extends 'Langertha::Engine::AnthropicBase';
+
+    with 'Langertha::Role::StaticModels';
+
+    has '+url' => (
+      lazy    => 1,
+      default => sub { 'https://api.acme.example/anthropic' },
+    );
+
+    sub api_key_env { 'LANGERTHA_ACME_API_KEY' }
+
+    sub _build_api_key {
+      my ( $self ) = @_;
+      return $self->api_key_from_env('LANGERTHA_ACME_API_KEY')
+        || croak ref($self) . ' requires LANGERTHA_ACME_API_KEY or api_key set';
+    }
+
+    sub default_model { 'acme-chat-1' }
+
+    sub _build_static_models {[
+      { id => 'acme-chat-1' },
+      { id => 'acme-chat-mini' },
+    ]}
+
+    __PACKAGE__->meta->make_immutable;
+
+    1;
+
+The request goes to C<https://api.acme.example/anthropic/v1/messages> with the
+key in C<x-api-key>. An endpoint that copies the Anthropic API is usually a
+shim and does less than Anthropic does: the engine POD of
+L<Langertha::Engine::MoonshotAnthropic> and L<Langertha::Engine::AKIAnthropic>
+show what that costs (no native structured output, substituted models).
+Correct the flags as described next.
+
+=head2 What the provider's models can do
+
+The flags behind C<supports> start from the roles the engine composes. A
+base that composes a role claims what the role gives, which is more than a
+copy of the API usually delivers. There are two places to correct that, and
+they differ in what they say:
+
+=over 4
+
+=item * C<around engine_capabilities> for a fact about the B<whole endpoint>:
+it holds for every model, now and later. The engine clears a flag the
+provider's wire does not take. Example: Scaleway ignores
+C<parallel_tool_calls>, so L<Langertha::Engine::Scaleway> clears
+C<parallel_tool_use>. (ADR 0002; the same shape in
+L<Langertha::Engine::OpenAIBase> and L<Langertha::Engine::AnthropicBase>.)
+
+=item * C<model_capability_corrections> for a fact about B<one model or a model
+family>: an ordered list of C<< matcher =E<gt> { flag =E<gt> 1 or 0 } >> pairs,
+where the matcher is an exact model id or a C<qr//>, and later matching rows
+win. It is checked against the C<chat_model> the engine will send, so
+C<supports> changes with the model. (ADR 0019.)
+
+=back
+
+    # added to the class, before make_immutable
+
+    # Wire-family fact: the endpoint ignores parallel_tool_calls, whatever the model.
+    around engine_capabilities => sub {
+      my ( $orig, $self, @rest ) = @_;
+      my $caps = $self->$orig(@rest);
+      delete $caps->{parallel_tool_use};
+      return $caps;
+    };
+
+    # Per-model facts: later matching rows win.
+    sub model_capability_corrections {
+      return (
+        qr/\A/                  => { image_input => 0 },   # unknown ids: no claim
+        qr/\Aacme-vision-/      => { image_input => 1 },   # this family sees images
+        'acme-chat-mini'        => { tool_choice_named => 0 },
+      );
+    }
+
+With that, C<supports('image_input')> is false for C<acme-chat-1>, true for
+C<acme-vision-2>, and C<supports('tool_choice_named')> is false only for
+C<acme-chat-mini>. A catch-all row first (C<qr/\A/>) is the usual way to say
+"no claim for models I have not checked". When in doubt, clear a flag: a
+cleared flag makes Langertha drop or rewrite the control, an advertised one
+makes it send the field.
+
+A third kind of fact is a pair that does not work together, such as tools
+with a structured-output C<response_format> on Groq and Cerebras. That is not
+a flag; it is a rule that croaks before the request leaves
+(C<model_capability_exclusions>, L<Langertha::Role::Chat>, ADR 0024). Read
+L<Langertha::Engine::Cerebras> for a small example.
+
+Verify a correction by asking, as above, with a dummy key and different
+C<model> values. No network is involved.
+
+=head2 Reasoning, prompt caching, tools: the wire tags
+
+Controls such as C<reasoning_effort>, C<prompt_cache> and the tool
+definitions are written to the request by small value objects, and a
+B<wire format tag> per concern tells them which dialect to write. The base
+class sets the tag, so an engine on C<OpenAIBase> speaks the OpenAI dialect
+for all of them without saying anything.
+
+=over 4
+
+=item * C<tool_wire_format> (L<Langertha::Role::Tools>): C<openai>,
+C<anthropic>, C<gemini>, C<ollama>, C<responses> or C<hermes>.
+
+=item * C<reasoning_wire_format> (L<Langertha::Role::ReasoningEffort>):
+C<openai>, C<anthropic>, C<gemini>, C<responses> or C<chat_template_kwargs>.
+
+=item * C<cache_wire_format> (L<Langertha::Role::PromptCache>): C<openai> or
+C<anthropic>.
+
+=item * C<knob_wire_format> (L<Langertha::Role::RuntimeKnobs>), for the prefix
+cache settings of self-hosted servers: C<vllm>, C<sglang> or C<llamacpp>.
+
+=back
+
+Change a tag only where the endpoint differs from its base family in that one
+concern. A self-hosted server that reads C<enable_thinking> from the chat
+template, for instance, takes its reasoning control as C<chat_template_kwargs>
+(this is what L<Langertha::Engine::LlamaCpp> and L<Langertha::Engine::SGLang>
+do):
+
+    package LangerthaX::Engine::AcmeServe;
+    use Moose;
+    extends 'Langertha::Engine::OpenAIBase';
+    has '+url' => ( lazy => 1, default => sub { 'http://localhost:8000/v1' } );
+    sub default_model { 'acme-chat-1' }
+    sub _build_reasoning_wire_format { 'chat_template_kwargs' }
+    __PACKAGE__->meta->make_immutable;
+    1;
+
+The tag is also an ordinary constructor argument, which is how a user reaches
+a server of that kind through a general engine:
+
+    my $engine = Langertha::Engine::OpenAI->new(
+      url                   => 'http://gpu-box:8000/v1',
+      api_key               => 'unused',
+      model                 => 'Qwen/Qwen3-32B',
+      reasoning_wire_format => 'chat_template_kwargs',
+      reasoning_effort      => 'none',
+    );
+
+The request body then carries C<chat_template_kwargs> with C<enable_thinking>
+set to false, and no C<reasoning_effort>. The values are fixed by the
+value objects (L<Langertha::Reasoning>, L<Langertha::PromptCache>,
+L<Langertha::Tool>); a dialect that none of them knows is a change to
+Langertha itself, not to your engine (ADR 0001, ADR 0009).
+
+=head2 The provider has its own API
+
+When the provider's API is not one of the two copies, the engine does its own
+request building and response parsing. That is real work, and the honest
+advice is to read a finished engine first: L<Langertha::Engine::Gemini>
+builds every request by hand, L<Langertha::Engine::Ollama> is the smaller
+example with a spec file and newline-delimited streaming.
+
+The shape is C<extends 'Langertha::Engine::Remote'> plus the roles you want:
+
+    with map { 'Langertha::Role::'.$_ } qw(
+      Models Chat Temperature ResponseSize SystemPrompt Streaming Tools
+    );
+
+The roles fix what you have to write. The checklist, with the first four
+mandatory for a chat engine:
+
+=over 4
+
+=item 1. C<default_model> - required by L<Langertha::Role::Models>.
+
+=item 2. C<chat_request(\@messages, %extra)> - builds the HTTP request.
+C<generate_http_request( POST =E<gt> $url, $response_call, %body )>
+(L<Langertha::Role::HTTP>) makes the JSON request object; C<$response_call>
+is a code reference that turns the reply into the result, normally
+C<sub { $self-E<gt>chat_response(shift) }>. Required by L<Langertha::Role::Chat>.
+
+=item 3. C<chat_response($http_response)> - turns the reply into a
+L<Langertha::Response> (content, model, usage, finish reason, thinking, and
+the tool calls as L<Langertha::ToolCall> objects; ADR 0003). Begin with
+C<< $self->parse_response($http_response) >>: it throws the
+L<Langertha::Error> for a failed status, records the rate limit and decodes
+the JSON. Required by L<Langertha::Role::Chat>.
+
+=item 4. C<update_request($http_request)> - the hook that adds the
+authentication headers or query parameters. Called for every request if it
+exists. Define the C<api_key> attribute here too, with a C<_build_api_key>
+that goes through C<api_key_from_env> as above.
+
+=item 5. For streaming: C<stream_format> (C<sse> or C<ndjson>),
+C<parse_stream_chunk> (L<Langertha::Role::Streaming> requires both) and
+C<chat_stream_request>.
+
+=item 6. For tools: a C<tool_wire_format>. If it is one of the six formats
+above, set it with C<_build_tool_wire_format> and the value objects do the
+rest. For images in messages, C<content_format> (C<openai>, C<anthropic>,
+C<gemini>, C<ollama>, C<lmstudio> or C<responses>) does the same.
+
+=item 7. For embeddings and transcription: C<embedding_request> and
+C<embedding_response>, C<transcription_request> and C<transcription_response>
+(the roles require them).
+
+=item 8. C<list_models> if the provider has a model listing.
+
+=item 9. The capability corrections of the previous sections, for what the
+roles claim and the provider does not deliver.
+
+=back
+
+Roles that ask for a provider specification (L<Langertha::Role::OpenAPI>) are
+only worth it when there is an OpenAPI file to point at; Gemini works without.
+
+You can test every step offline: feed C<chat_request> messages and read the
+request, feed C<chat_response> a C<HTTP::Response> built from a recorded
+body. The next section shows both.
+
+=head2 Naming, packaging and testing
+
+B<Name.> Engines outside the Langertha distribution live under
+C<LangerthaX::Engine::E<lt>NameE<gt>>, as the module L<LangerthaX> says.
+C<Langertha-E<gt>new_engine('Acme', ...)> finds C<Langertha::Engine::Acme> first
+and C<LangerthaX::Engine::Acme> second, using L<Module::Pluggable> over
+C<@INC>, so an installed engine needs no registration. A fully qualified class
+name works as well. C<< Langertha->available_engine_ids >> lists what was
+found. Choose a name that no core engine has: the name decides the
+environment variables below, and two engines with the same last name would
+read the same ones.
+
+B<Environment.> Everything derived from the name uses the last part of the
+class name: C<LangerthaX::Engine::Acme> reads C<LANGERTHA_ENGINE_ACME_API_KEY>,
+C<LANGERTHA_ENGINE_ACME_MODEL> and C<LANGERTHA_ENGINE_ACME_URL> without a line
+of code, and C<< LangerthaX::Engine::Acme->api_key_env >> is
+C<LANGERTHA_ACME_API_KEY>. A name like C<AcmeCloud> becomes C<ACMECLOUD>.
+
+B<Package.> Put the file at C<lib/LangerthaX/Engine/Acme.pm>, give it an
+C<# ABSTRACT> line if you build with Dist::Zilla, and declare
+C<Langertha> in your prerequisites. Do not ship an engine as a patch to
+Langertha unless it should be in the catalogue; then it goes under
+C<Langertha::Engine::> and into the lists in L<Langertha> (a test holds the
+two against each other).
+
+B<Test offline.> Tests that call the provider are slow and cost money, and
+you do not need them for most of what can go wrong. The part you wrote is
+the request and the way the reply is read. Both can be checked with a dummy
+key:
+
+    use strict;
+    use warnings;
+    use Test::More;
+    use HTTP::Response;
+    use JSON::MaybeXS qw( decode_json );
+    use LangerthaX::Engine::Acme;
+
+    my $acme = LangerthaX::Engine::Acme->new( api_key => 'dummy' );
+
+    # the request you expect
+    my $request = $acme->chat_request( [ { role => 'user', content => 'Hi' } ] );
+    is $request->uri, 'https://api.acme.example/v1/chat/completions', 'endpoint';
+    is $request->header('Authorization'), 'Bearer dummy', 'bearer auth';
+    is decode_json( $request->content )->{model}, 'acme-chat-1', 'default model';
+    ok $acme->supports('tools_native'), 'tool calling is advertised';
+
+    # the reply you expect to read (a recorded body)
+    my $http = HTTP::Response->new( 200, 'OK', [ 'Content-Type' => 'application/json' ],
+      '{"model":"acme-chat-1","choices":[{"index":0,"finish_reason":"stop",'
+      . '"message":{"role":"assistant","content":"Hello!"}}],'
+      . '"usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}' );
+    my $response = $acme->chat_response($http);
+    is "$response", 'Hello!', 'content';
+    is $response->model, 'acme-chat-1', 'model';
+    is $response->usage->output_tokens, 2, 'usage';
+
+    # a failed status becomes a Langertha::Error
+    my $limited = HTTP::Response->new( 429, 'Too Many Requests',
+      [ 'Content-Type' => 'application/json' ],
+      '{"error":{"message":"slow down","code":"rate_limit"}}' );
+    eval { $acme->chat_response($limited) };
+    my $error = $@;
+    isa_ok $error, 'Langertha::Error';
+    is $error->status, 429, 'status';
+
+    done_testing;
+
+For code of yours that takes an engine, test it against
+L<Langertha::Engine::Virtual> (L<Langertha::Engine::Mock> is a thin alias of
+it). It answers by rules, in process, with no network and no key, and
+everything around it (the request builders, the tool loop, plugins) is the
+real thing:
+
+    use Langertha::Engine::Virtual;
+    use Langertha::Virtual::Rules qw( answer );
+
+    sub shout {
+      my ( $engine, $text ) = @_;
+      return uc $engine->simple_chat($text);
+    }
+
+    my $virtual = Langertha::Engine::Virtual->new(
+      langfuse_enabled => 0,
+      rules => [ 'Hello' => answer('hi there') ],
+    );
+
+    print shout( $virtual, 'Hello' ), "\n";        # HI THERE
+    print scalar @{ $virtual->requests }, "\n";    # 1: what it was asked is kept
+
+C<langfuse_enabled =E<gt> 0> keeps the run independent of any Langfuse
+variables in the environment. L<Langertha::Engine::Virtual> documents the
+rule helpers, errors and streaming. The test helpers under C<t/lib> in the
+Langertha source tree are not installed; do not build on them.
+
+=head1 SEE ALSO
+
+L<Langertha::Manual>, L<Langertha>, L<Langertha::Engine::Remote>,
+L<Langertha::Engine::OpenAIBase>, L<Langertha::Engine::AnthropicBase>,
+L<Langertha::Role::Capabilities>, L<Langertha::Role::Configured>,
+L<Langertha::Error>, L<Langertha::Engine::Virtual>, L<LangerthaX>
+
+=cut

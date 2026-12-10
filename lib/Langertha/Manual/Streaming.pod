@@ -1,0 +1,365 @@
+# PODNAME: Langertha::Manual::Streaming
+# ABSTRACT: Streaming chat with Langertha: callbacks, iterators, chunks, usage and failures
+
+=pod
+
+=head1 DESCRIPTION
+
+This page explains how streaming fits together for someone who uses
+Langertha: which methods stream, what a chunk carries, how tool calls and
+token usage come out of a stream, and how a stream fails. The reference for
+each method is in the modules it links to.
+
+The examples were run against L<Langertha::Engine::Virtual>, an in-process
+engine that streams like an OpenAI-dialect server without a network or a key
+(its pieces are cut by C<stream_chunk_size>), or against a real engine class
+with a stand-in HTTP client. Everything above the transport, the request
+builder and the stream parser, is the real code.
+
+=head1 THE WAYS TO STREAM
+
+There are three forms. They differ in when you get the chunks, not in what a
+chunk is.
+
+=head2 Callback, blocking
+
+    my $content = $engine->simple_chat_stream( sub {
+      my ($chunk) = @_;
+      print $chunk->content;
+    }, 'Tell me a story' );
+
+L<Langertha::Role::Chat/simple_chat_stream> takes the callback first, then
+the messages as C<simple_chat> does. In scalar context it returns the whole
+text; in list context C<($content, $thinking)>. It blocks until the stream is
+over.
+
+The blocking forms read the whole response with one request and parse it
+afterwards, so your callback is called once per chunk but only after the last
+byte has arrived. No time to first token is measured there. Use the real-time form below when you need chunks as
+they arrive.
+
+=head2 Iterator, blocking
+
+    my $stream = $engine->simple_chat_stream_iterator('Tell me a story');
+    while ( my $chunk = $stream->next ) {
+      print $chunk->content;
+    }
+
+L<Langertha::Role::Chat/simple_chat_stream_iterator> buffers the response
+the same way and returns a L<Langertha::Stream>: C<next>, C<has_next>,
+C<each($cb)>, C<collect>, C<reset> to start over, C<content> for the
+concatenated text and C<citations> for the sources a search-augmented engine
+reported.
+
+=head2 Real-time, as a Future
+
+    use Future::AsyncAwait;
+
+    my ( $content, $chunks, $timing, $thinking ) = await $engine->chat_stream_realtime_f(
+      messages       => [ { role => 'user', content => 'Tell me a story' } ],
+      chunk_callback => sub { print $_[0]->content },
+      max_tokens     => 512,
+    );
+
+L<Langertha::Role::Chat/chat_stream_realtime_f> takes named arguments,
+C<messages> (required), C<chunk_callback> and everything C<chat_f> takes:
+C<tools>, C<tool_choice>, the per-request controls (C<temperature>,
+C<max_tokens>, C<reasoning_effort>, ...). The callback gets each chunk as it
+arrives. The Future resolves to the list C<($content, \@chunks, \%timing,
+$thinking)>: the concatenated text, the chunks, C<ttft_seconds> and
+C<total_seconds>, and the aggregated thinking (C<undef> when the engine
+reported none).
+
+Two shortcuts wrap it: C<< $engine->simple_chat_stream_realtime_f($callback,
+@messages) >> takes the callback first and messages after it, and
+C<< $engine->simple_chat_stream_f(@messages) >> has no callback and just
+returns the same list at the end. None of them returns a
+L<Langertha::Response>; see L</THE AGGREGATED RESPONSE>.
+
+To build a streaming HTTP request without sending it, C<< $engine->chat_stream(@messages) >>
+returns it (it croaks when the engine has no C<chat_stream_request>).
+
+A run of all three forms on Virtual, with C<stream_chunk_size> 6:
+
+    callback:  [Once u|pon a |time i|n Perl|.||]
+    returned:  Once upon a time in Perl.
+    iterator:  7 chunks, content: Once upon a time in Perl.
+    Once u~pon a ~time i~n Perl~.~~~
+
+(The last two content-less chunks are the finish chunk and the usage chunk,
+see below.)
+
+=head1 WHAT A CHUNK CARRIES
+
+A L<Langertha::Stream::Chunk> is one parsed event:
+
+=over 4
+
+=item * C<content> - the text of this chunk, possibly empty
+
+=item * C<is_final> and C<finish_reason> - set on the chunk that ends the
+reply (C<stop>, C<length>, C<tool_calls>, ...); provider values are kept as
+sent
+
+=item * C<model> - the model the provider named, when it did
+
+=item * C<thinking> - incremental reasoning text, when the provider streams it
+
+=item * C<tool_calls> - finished L<Langertha::ToolCall> objects, never
+fragments
+
+=item * C<usage>, C<cached_tokens> - token counts, when reported
+
+=item * C<citations> - sources of a search-augmented engine, on the final chunk
+
+=item * C<refusal> - a refusal fragment, where the provider streams one
+
+=item * C<raw> - the parsed event, for fields Langertha does not map
+
+=back
+
+Most are optional: ask with C<has_thinking>, C<has_tool_calls>, C<has_usage>,
+C<has_model>, C<has_finish_reason>.
+
+=head2 Tool calls in a stream
+
+A provider streams a tool call in fragments (a name first, then the
+arguments in pieces). Langertha assembles them per stream, so a chunk's
+C<tool_calls> holds finished calls only, and every call lands on exactly one
+chunk. Where depends on the dialect: on the OpenAI chat wire all calls land on
+the chunk that carries the C<finish_reason>; on the Anthropic wire each call
+lands when its content block ends. The details are in
+L<Langertha::Stream::Chunk/tool_calls>.
+
+You do not need to know that: collect them in order with
+L<Langertha::Role::Chat/aggregate_tool_calls>, which returns the same
+L<Langertha::ToolCall> objects the non-streaming reply carries on
+C<< $response->tool_calls >>.
+
+    my ( $content, $chunks ) = await $engine->chat_stream_realtime_f(
+      messages => [ { role => 'user', content => 'Weather?' } ],
+      tools    => [ $get_weather ],
+    );
+    my $calls = $engine->aggregate_tool_calls($chunks);
+    say $calls->[0]->name, ' ', encode_json( $calls->[0]->arguments );   # get_weather {"city":"Berlin"}
+
+What the chunks of that run looked like on Virtual (the content-less ones in
+the middle are the argument fragments, which carry nothing a caller needs):
+
+    #1 content="Check"  final=0 finish=-          tools=- usage=-
+    #2 content="ing."   final=0 finish=-          tools=- usage=-
+    #3 content=""       final=0 finish=-          tools=- usage=-
+      ...
+    #8 content=""       final=1 finish=tool_calls tools=1 usage=-
+    #9 content=""       final=0 finish=-          tools=- usage=yes
+
+Streaming does the same tool-choice gating as C<chat_f>, but not its
+forced-tool rewrite (ADR 0005), and an Anthropic-family engine cannot take
+C<response_format> in a stream: use C<chat_f> for structured output. On a
+C<hermes> engine the C<< <tool_call> >> blocks are held back from the
+streamed text and their calls land on the final chunk. See
+L<Langertha::Manual::Tools>.
+
+=head2 Thinking in a stream
+
+Providers that stream their reasoning (OpenAI-compatible
+C<reasoning_content>, Anthropic C<thinking_delta>, Gemini thought parts,
+Ollama C<message.thinking>) fill C<< $chunk->thinking >>.
+L<Langertha::Role::Chat/aggregate_thinking> joins them, and the fourth value
+of the real-time Future and the second value of C<simple_chat_stream> in list
+context is that result. Models that write C<< <think>...</think> >> inline
+are covered by L<Langertha::Role::ThinkTag>, on every engine by default:
+
+=over 4
+
+=item * the chunk callback and the chunks see the raw text, tags included;
+
+=item * the returned content and thinking of C<simple_chat_stream> and of the
+real-time Future are filtered (tags removed, text moved to C<$thinking>);
+
+=item * C<simple_chat_stream_iterator> is not filtered: C<< $stream->content >>
+is the raw text.
+
+=back
+
+Set C<< think_tag_filter => 0 >> to switch the filter off, or C<think_tag> if
+the model uses another tag name. This was run on Virtual with the reply
+C<< <think>let me see</think>The answer is 42. >>:
+
+    callback saw: <think>let me see</think>The answer is 42.
+    content:      The answer is 42.
+    thinking:     let me see
+    iterator:     <think>let me see</think>The answer is 42.
+
+How to ask for reasoning in the first place is
+L<Langertha::Manual::Reasoning>.
+
+=head1 THE AGGREGATED RESPONSE
+
+No public streaming method returns a L<Langertha::Response>. You get the text
+and the chunks, and the helpers that fold the chunks the way the
+non-streaming reply is built: C<aggregate_tool_calls>, C<aggregate_thinking>
+and C<aggregate_usage>. The finish reason and model are on the final chunk.
+
+A plugin does get one: when a call goes through L<Langertha::Chat>, the
+stream is folded into a single Response (text, thinking, tool calls, model,
+finish reason, usage, timing) and C<plugin_after_llm_response> runs once with
+it, with C<< { stream => 1 } >> as the third argument, however many chunks
+the stream had (ADR 0028). A plugin that rewrites the answer changes the text
+the call returns; the chunks have already gone to the callback.
+
+=head1 TOKEN USAGE
+
+An OpenAI-style stream does not report token usage unless the request asks
+for it. Engines whose provider documents the option claim the C<stream_usage>
+capability, and their stream request then sends C<< stream_options =>
+{ include_usage => true } >> (ADR 0038). The provider answers with one extra
+event after the finish chunk; Langertha turns it into a content-less chunk
+that is B<not> C<is_final> and carries C<usage>. So do not read the usage off
+the final chunk. Ask the engine:
+
+    if ( my $usage = $engine->aggregate_usage($chunks) ) {      # HashRef, or undef
+      my $counts = Langertha::Usage->from_hash($usage);
+      say $counts->input_tokens, ' in, ', $counts->output_tokens, ' out';   # 9 in, 4 out
+    }
+
+C<aggregate_usage> returns the usage of the last chunk that has one (stream
+usage is cumulative), or C<undef> when the provider reported none: the
+stream gave no usage if you got C<undef>, there is nothing to invent. To leave
+the option off for one request, replace the whole C<stream_options>:
+
+    $engine->chat_stream_realtime_f(
+      messages       => \@messages,
+      stream_options => { include_usage => JSON::MaybeXS::false() },
+    );
+
+At the time of writing these engines compose C<stream_usage>: OpenAI,
+DeepSeek, Groq, HuggingFace, LlamaCpp, MiniMax, Moonshot, OllamaOpenAI,
+SGLang, Scaleway, TSystems, vLLM and VLLMHook, XAI, and Virtual/Mock. Ask
+instead of trusting the list: C<< $engine->supports('stream_usage') >>. The
+Anthropic and Gemini wires carry usage in their own stream events and need no
+option; for other OpenAI-compatible engines whether a stream reports usage
+is up to the provider. The flag and its caveats are in
+L<Langertha::Role::StreamUsage> and L<Langertha::Role::Capabilities>.
+
+=head1 SSE AND NDJSON
+
+Providers frame a stream as server-sent events (almost all of them) or as
+newline-delimited JSON (Ollama's native API). The engine knows which
+(C<stream_format>) and L<Langertha::Role::Streaming> parses it; you never
+choose and the chunks look the same.
+
+=head1 ENGINES THAT DO NOT STREAM
+
+Ask before you stream:
+
+    $engine->supports('streaming');
+
+It is false on L<Langertha::Engine::OpenAIResponses> (which has never
+supported streaming here), on L<Langertha::Engine::AKI> (native API) and on
+the transcription-only L<Langertha::Engine::Whisper>. The methods do not all
+refuse on their own. C<AKI> croaks C<... does not support streaming> because
+it has no streaming request builder; C<OpenAIResponses> does have one
+inherited from its Responses envelope, so the call is built and sent and is
+not refused by the flag. Treat C<< supports('streaming') >> as the
+authoritative answer and do not call the streaming methods on an engine that
+says no. L<Langertha::Engine::AKIOpenAI> and the other engines of the same
+provider stream.
+
+=head1 WHEN A STREAM FAILS
+
+A request that the provider rejects (a non-2xx answer: bad key, rate limit)
+fails before any chunk, with a L<Langertha::Error>: the sync methods die with
+it, the C<_f> methods fail their Future with that object alone (ADR 0042).
+It stringifies to the usual text and has C<status>, C<kind>,
+C<is_retryable> and the rest of the structured fields. Copy C<$@> into a
+lexical before you call methods on it; they run evals of their own.
+
+    eval { await $engine->chat_stream_realtime_f( messages => \@messages ) };
+    my $err = $@;
+    if ( ref $err && $err->isa('Langertha::Error') ) {
+      say $err->status, ' ', $err->kind, ' ', $err->is_retryable ? 'retry' : 'give up';
+    }
+
+A failure in the middle of a stream is the same object, and your callback
+has already seen the chunks that arrived. Providers report one as an error
+event or frame inside the stream (OpenRouter's frame, Anthropic's C<event:
+error>, Gemini's chunk with an C<error>, an Open-Responses error event).
+Run with a played-back stream whose third event is an error frame:
+
+    chunks delivered before the failure: [Once upon ][a time]
+    ref:      Langertha::Error
+    category: http
+    what:     stream
+    text:     Langertha::Engine::OpenAI stream carried an error: The server is overloaded (server_error)
+
+C<< $err->what >> is C<stream> for an error inside an open stream and
+C<< $err->category >> is C<http> (the category the event-loop transport gives
+it). The Future fails and returns no tuple, so the content received so far is
+only what your callback collected; keep what you need as you go:
+
+    my @seen;
+    my $f = $engine->chat_stream_realtime_f(
+      messages       => \@messages,
+      chunk_callback => sub { push @seen, $_[0] },
+    );
+
+If the C<chunk_callback> itself dies, or a stream line is not parseable, the
+Future fails with that exception on every backend and no further chunk is
+delivered; the transfer is cancelled. Cancelling the Future cancels the HTTP
+request.
+
+Transport failures use the same class, with C<< $err->category >> naming
+them: C<stall_timeout> for a stream that delivered no byte for
+C<user_agent_timeout> seconds (a long stream that keeps delivering is not
+cut off), C<connect>, C<http> for a stream that was cut off; the blocking LWP
+transport gives these names where its message says so without doubt. Without
+C<user_agent_timeout> the async backend has no timeout at all (LWP has its
+own default of 180 seconds). The timeouts, retries and categories
+belong to L<Langertha::Manual::Async>; see also L<Langertha::Error/category>.
+
+Core never retries. A retry after partial content starts the answer over; that
+is your decision, with C<is_retryable> as a hint.
+
+=head1 WITH AND WITHOUT AN EVENT LOOP
+
+The C<_f> forms run on L<Net::Async::HTTP> (with L<IO::Async>) when it is
+installed, and the chunks then really arrive as the provider sends them. When
+it is not, Langertha falls back to a blocking LWP transport and warns once
+per process: the call still returns a Future and still delivers chunks to the
+callback as they are read, but it blocks the process until the stream is over
+and several streams do not run side by side (ADR 0027). The blocking
+C<simple_chat_stream> and C<simple_chat_stream_iterator> never need a loop.
+L<Langertha::Manual::Async> has the rest.
+
+=head1 SEE ALSO
+
+=over 4
+
+=item * L<Langertha::Manual::Engines> - which engine to use
+
+=item * L<Langertha::Manual::Tools> - tool calls, which also stream
+
+=item * L<Langertha::Manual::Reasoning> - reasoning and thinking
+
+=item * L<Langertha::Manual::Capabilities> - C<supports('streaming')>, C<supports('stream_usage')>
+
+=item * L<Langertha::Manual::Async> - the event loop, the sync fallback, timeouts
+
+=item * L<Langertha::Role::Chat> - the streaming methods and the C<aggregate_*> helpers
+
+=item * L<Langertha::Role::Streaming> - SSE and NDJSON parsing
+
+=item * L<Langertha::Stream> and L<Langertha::Stream::Chunk>
+
+=item * L<Langertha::Role::StreamUsage> - the usage option
+
+=item * L<Langertha::Role::ThinkTag> - C<< <think> >> filtering
+
+=item * L<Langertha::Chat> - plugin hooks around a stream
+
+=item * L<Langertha::Error> - the failure object
+
+=back
+
+=cut

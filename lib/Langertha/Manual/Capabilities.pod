@@ -1,0 +1,489 @@
+# PODNAME: Langertha::Manual::Capabilities
+# ABSTRACT: What an engine and its model can do, and how to ask before you rely on it
+
+=pod
+
+=head1 SYNOPSIS
+
+    use Langertha::Engine::OpenAI;
+
+    my $engine = Langertha::Engine::OpenAI->new(
+      api_key => $ENV{OPENAI_API_KEY},
+      model   => 'gpt-5.6-terra',
+    );
+
+    if ( $engine->supports('image_input') ) {
+      # this engine, with this model, sees images
+    }
+
+    my $caps = $engine->engine_capabilities;     # HashRef, flag => 1
+    print join( ' ', sort keys %$caps ), "\n";   # every flag that is true
+
+=head1 DESCRIPTION
+
+About 40 engine classes sit behind one API, and they do not all do the same
+things. One takes a forced tool call, the next does not. One accepts a
+reasoning level, the next 400s on it. One sees images, and the model beside it
+on the same endpoint does not. Langertha keeps this knowledge in one place, so
+you do not have to learn it from provider error messages.
+
+The question to ask before you rely on a feature is
+
+    $engine->supports('flag_name')
+
+and the whole answer is C<< $engine->engine_capabilities >>, a HashRef of the
+flags that are true. A flag that is absent is false. Both are methods of
+L<Langertha::Role::Capabilities>, which every engine has.
+
+Ask the I<configured> engine, not the class. The answer is worked out for the
+model in C<chat_model>, so the same class answers differently for another
+model:
+
+    use Langertha::Engine::OpenAI;
+
+    for my $model (qw( gpt-5.6-terra gpt-3.5-turbo )) {
+      my $engine = Langertha::Engine::OpenAI->new(
+        api_key => 'dummy',
+        model   => $model,
+      );
+      printf "%-15s image_input=%d\n", $model, $engine->supports('image_input') ? 1 : 0;
+    }
+    # gpt-5.6-terra   image_input=1
+    # gpt-3.5-turbo   image_input=0
+
+C<supports> never sends a request. It reads the engine's class, its model and
+what you have told it, so it is cheap to call before every request.
+
+=head1 WHAT A FLAG MEANS
+
+A flag means B<the wire accepts the field>. It does not promise that every
+model will do something sensible with it. C<reasoning_effort> being true says
+the endpoint takes a reasoning-effort field; whether a given model reasons at
+all is the model's business. (The reference is
+L<Langertha::Role::Capabilities/engine_capabilities>.)
+
+One flag is the exception: C<image_input> means that the selected model
+I<sees> an image. See L</Images>.
+
+=head1 THE FLAGS
+
+These are all of them. The list comes from the registry in
+L<Langertha::Role::Capabilities>; C<thinking_budget> is the one flag that no
+composed role grants and only the per-model rows of Gemini do.
+
+=head2 The call itself
+
+=over 4
+
+=item C<chat>
+
+The engine has C<simple_chat> and C<chat_f>. False on engines that only
+transcribe (L<Langertha::Engine::Whisper>).
+
+=item C<streaming>
+
+The engine can stream a reply (C<simple_chat_stream_realtime_f>).
+
+=item C<stream_usage>
+
+The stream request asks the provider for the token usage of the stream
+(on the OpenAI wire C<stream_options.include_usage>), so it arrives in the last
+chunk. Off where the provider does not document the option; a stream may still
+report usage on its own there. ADR 0038.
+
+=item C<system_prompt>
+
+The engine takes a C<system_prompt> and puts it where the wire wants it.
+
+=back
+
+=head2 Tools
+
+=over 4
+
+=item C<tools_native>
+
+The wire has a native field for tool definitions and tool calls
+(C<tools>, C<functionDeclarations>, ...).
+
+=item C<tools_hermes>
+
+Tools go in the system prompt as C<< <tool_call> >> tags and the engine parses
+the calls out of the text (L<Langertha::Role::HermesTools>). Used by engines
+whose models were trained on that format.
+
+=item C<tool_choice_auto>, C<tool_choice_any>, C<tool_choice_none>, C<tool_choice_named>
+
+The wire accepts that C<tool_choice>: let the model decide, make it call some
+tool, forbid tool calls, or force one named tool. A flag that is false is not an
+error: Langertha drops the C<tool_choice> with a warning, or rewrites the
+request (see L</WHAT THE LIBRARY DOES WITH THE FLAGS>).
+
+=item C<parallel_tool_use>
+
+The wire has a knob for "one tool call per turn or several". Where it is false,
+a value you set is not sent, with a warning.
+
+=item C<server_tools>
+
+The wire accepts provider-native server-side tools (web search, remote MCP,
+...) in C<tools>. See L<Langertha::ServerTool>. One flag on purpose: which
+tool types a model honours changes too fast to be a capability.
+
+=item C<tool_result_images>, C<tool_result_pdf>
+
+An image or PDF that a tool returns reaches the model as an image or a document.
+Without the flag the tool loop sends a text placeholder instead. Both depend on
+the engine's current tool wire format having a native form for it, and, where
+that form is read through the model's vision, on C<image_input>. ADR 0039.
+
+=back
+
+=head2 Structured output
+
+=over 4
+
+=item C<response_format_json_object>, C<response_format_json_schema>
+
+The wire accepts a C<response_format> of that type. C<chat_f> turns a request
+for structured output into whatever the engine can do
+(L<Langertha::Manual::Tools>).
+
+=back
+
+=head2 Input and the other kinds of call
+
+=over 4
+
+=item C<image_input>
+
+The selected model sees an image part (L<Langertha::Content::Image>).
+
+=item C<embedding>, C<transcription>, C<image_generation>
+
+The engine has C<simple_embedding>, C<simple_transcription> or
+C<simple_image> (and their C<_f> forms).
+
+=back
+
+=head2 Sampling and size
+
+=over 4
+
+=item C<temperature>, C<seed>, C<context_size>, C<response_size>
+
+The wire takes that setting. A model that fixes temperature on the server side
+(every current Kimi model) has C<temperature> false, and a temperature you set
+is dropped with a warning.
+
+=back
+
+=head2 Reasoning and caching
+
+=over 4
+
+=item C<reasoning_effort>
+
+The wire takes a reasoning-effort field. Not the same as "this model reasons".
+See L<Langertha::Manual::Reasoning>.
+
+=item C<thinking_budget>
+
+The wire takes an integer thinking budget. Only Gemini 2.5 models have it.
+
+=item C<prompt_cache>, C<prompt_cache_key>
+
+The wire takes an explicit cache breakpoint (Anthropic C<cache_control>), or
+OpenAI's cache routing hint. The two are separate flags because no engine takes
+both; OpenAI-style engines have only the key, Anthropic-style only the
+breakpoint.
+
+=item C<cached_content>
+
+The engine can bind a Gemini C<cachedContent> resource and has its lifecycle
+methods (L<Langertha::Role::CachedContent>). Per model: Gemini 4 has none.
+
+=item C<prefix_caching>
+
+The request body may carry prefix-cache controls (C<cache_salt>,
+C<cache_prompt>, C<n_cache_reuse>, ...). It says the knobs exist, B<not> that
+the server has prefix caching switched on: that is launch state the client
+cannot see. vLLM, SGLang, llama.cpp. ADR 0012.
+
+=back
+
+=head2 Self-hosted engines
+
+=over 4
+
+=item C<keep_alive>
+
+The engine sets how long the server keeps the model loaded (Ollama).
+
+=item C<runtime_metrics>
+
+The engine can scrape the server's C</metrics> endpoint
+(L<Langertha::Role::Runtime::MetricsPoll>). ADR 0014.
+
+=back
+
+=head1 WHERE AN ANSWER COMES FROM
+
+Several layers answer one question, and later layers win:
+
+=over 4
+
+=item 1. The roles the engine composes.
+
+An engine that composes L<Langertha::Role::Tools> gets the C<tools_native> and
+C<tool_choice_*> flags, and so on. This is the starting set.
+
+=item 2. The wire family's corrections.
+
+An engine (or a family base class) takes flags away where the endpoint cannot
+carry them for any model: C<around engine_capabilities>. The OpenAI family has no explicit
+C<prompt_cache> breakpoint, the Anthropic family has no C<prompt_cache_key>,
+native Ollama has no C<reasoning_effort> flag.
+
+=item 3. Rows for the model.
+
+The same endpoint serves models that differ, so an engine lists rows that match
+a model id or a family pattern and set flags for it
+(L<Langertha::Role::Capabilities/model_capability_corrections>). Gemini 2.5
+takes C<thinking_budget> and has no C<reasoning_effort>, Gemini 3 is the other
+way round:
+
+    use Langertha::Engine::Gemini;
+
+    for my $model (qw( gemini-2.5-flash gemini-3.6-flash )) {
+      my $gemini = Langertha::Engine::Gemini->new( api_key => 'dummy', model => $model );
+      printf "%-17s reasoning_effort=%d thinking_budget=%d\n", $model,
+        $gemini->supports('reasoning_effort') ? 1 : 0,
+        $gemini->supports('thinking_budget')  ? 1 : 0;
+    }
+    # gemini-2.5-flash  reasoning_effort=0 thinking_budget=1
+    # gemini-3.6-flash  reasoning_effort=1 thinking_budget=0
+
+=item 4. Your rules from the engine's configuration file.
+
+See L</Correcting a model in the configuration file>.
+
+=item 5. Facts learned from the provider.
+
+Only when you ask. See L</Facts learned from the provider>.
+
+=back
+
+After these, the two tool-result flags are checked against the tool wire (a
+flag the wire cannot carry is removed), and the engine's own corrections still
+have the last word: a fact learned from the provider can switch a flag on only
+where the layers 1 and 2 allow it. ADRs 0002, 0015, 0019.
+
+A change of model changes the answer. If you pass a per-request C<model> to
+C<chat_f> that would flip a decision that was made for the engine's own model,
+the engine warns.
+
+=head2 Facts learned from the provider
+
+Some providers describe their own models: OpenRouter, Mistral, Ollama,
+LM Studio, llama.cpp and T-Systems say, per model, whether it takes images.
+You can ask once and the engine remembers the answer:
+
+    use Future::AsyncAwait;
+
+    my $learned = await $engine->probe_model_capabilities_f;
+    # { 'llava:13b' => { image_input => 1 } }
+
+    $engine->supports('image_input');    # now answers from the provider's own data
+
+The probe is explicit. Nothing in Langertha probes by itself, and
+C<supports> never does. For a model the provider reported, its statement
+beats the static answer in both directions, but it cannot open what the wire
+cannot carry. Today only C<image_input> is learned. One probe can serve
+several engines on the same endpoint (C<< models => 'all' >> and
+C<import_learned_capabilities>); the methods are in
+L<Langertha::Role::Capabilities/probe_model_capabilities_f>. The decision is
+ADR 0032. On an engine without a probe the call resolves to an empty HashRef
+without a request.
+
+=head2 Correcting a model in the configuration file
+
+When the built-in answer for a model is wrong or missing, you do not need to
+change the library. An engine class can have a configuration file, and a
+C<capabilities> rule in it adds a row for one model to layer 3. For example,
+a local Ollama that serves C<llava> models:
+
+    # ~/.config/langertha/engines/ollamaopenai.yaml
+    langertha_engine: 1
+    +capabilities:
+      - match: /^llava/
+        image_input: true
+
+C<match> is an exact model id, or a pattern written as C</regex/> with optional
+flags. The rule is checked like the engine's own rows, after them, so it wins
+on a shared flag. With that file, C<llava:13b> on C<OllamaOpenAI> answers
+C<image_input> true (verified: without the file it is false).
+
+Three things to know:
+
+=over 4
+
+=item * C<+capabilities> adds rules. A bare C<capabilities:> instead replaces
+B<all> the built-in per-model rules of that engine, not only the ones for the
+models you name, and gives no warning. That includes the rules that switch
+features per model generation (Gemini's thinking controls, every
+C<image_input> allowlist). Use the C<+> form unless you mean it.
+
+=item * A rule can clear any flag. It can claim a flag only if the engine's
+wire can carry it: a flag no composed role provides, one the engine clears for
+its whole endpoint, or a tool-result flag the tool wire has no form for, is
+ignored with one warning that names the file and the rule.
+
+=item * A fact learned from the provider still wins over a rule for the model
+it describes.
+
+=back
+
+The complete file format (all sections, the C<+> and C<-> operators, where the
+file is looked for and which files are refused) will be described in
+C<Langertha::Manual::Configuration>. The reference for the capability rules is
+L<Langertha::Role::Configured/Capability and response-size rules>.
+
+=head1 WHAT THE LIBRARY DOES WITH THE FLAGS
+
+Langertha reads the flags itself before it builds a request. There are three
+outcomes, and they are chosen by how sure it is that the provider would reject
+the request.
+
+=head2 Dropped with a warning
+
+A field the wire cannot carry is left out of the request, and Langertha warns
+once (per engine instance for an engine attribute, every time for a
+per-request value). Examples: a C<tool_choice> on an engine without that
+choice, a C<parallel_tool_use> on an engine without the knob, a
+C<temperature> on a model that fixes it, a C<thinking_enabled> switch that has
+no form on the wire, C<systemInstruction> while a Gemini cache is bound. The
+request still goes out. Use C<< supports >> first when a silent difference
+would hurt.
+
+=head2 Croak before the request
+
+A few combinations are known to be rejected by the serving stack with an
+opaque HTTP 400. Langertha stops them locally with a clear message. These are
+the I<pairwise exclusions> (ADR 0021, made per model by ADR 0024): Groq and
+Cerebras reject tools together with a JSON C<response_format> (Groq also
+rejects C<json_schema> with streaming), and SGLang rejects a forced
+C<tool_choice> together with a constraining C<response_format>.
+
+    use Langertha::Engine::Groq;
+
+    my $groq = Langertha::Engine::Groq->new(
+      api_key => 'dummy',
+      model   => 'openai/gpt-oss-120b',
+    );
+    my $f = $groq->chat_f(
+      messages        => [ { role => 'user', content => 'hi' } ],
+      tools           => [ { type => 'function', function => {
+        name => 'lookup', description => 'Look something up',
+        parameters => { type => 'object', properties => {} } } } ],
+      response_format => { type => 'json_object' },
+    );
+    # $f is already failed: "Langertha::Engine::Groq cannot combine tools with a
+    # JSON response_format (json_object or json_schema) in one request: ..."
+
+The way out is two calls: run the tools, then ask for the structured answer in
+a second turn. The failure is a plain exception, not a L<Langertha::Error>:
+it is a mistake in how you called, not a provider failure.
+
+=head2 Rewritten
+
+C<chat_f> turns a request for structured output into what the engine can do.
+A forced tool that the wire cannot force becomes a C<json_schema>
+C<response_format> and a synthetic L<Langertha::ToolCall>, and the other way
+round, and in every case the result is on C<< $response->tool_calls >>. This is
+decided by the flags (ADR 0005) and is the subject of
+L<Langertha::Manual::Tools>.
+
+=head2 Images
+
+C<image_input> is worked out per model. Most providers serve text-only and
+vision models side by side, so the all-vision families (OpenAI, Anthropic,
+Gemini, Hetzner) say true and list the text-only models that are exceptions;
+other cloud engines say false and list the documented vision models.
+
+The flag is advisory and B<never blocks>. Nothing removes or refuses an image because the
+flag is false: the image goes on the wire as usual and the provider decides.
+The flag is there so that I<you> can choose. (It does gate
+C<tool_result_images>, because an image returned by a tool that the model
+cannot see is worse than a placeholder.) ADR 0019.
+
+=head1 GATEWAYS AND SELF-HOSTED ENGINES
+
+For an engine whose model the client does not know, the library cannot know
+what the model sees. An OpenRouter slug, a vLLM server with whatever model you
+loaded, an Ollama tag: the id says little or nothing. So these engines make no
+static claim for C<image_input>: it is false for every model, also for models
+that do see images. The same holds for C<tool_result_images>, which depends
+on it.
+
+What that means in practice:
+
+=over 4
+
+=item * Do not read a false C<image_input> there as "this model is blind".
+Send the image, or probe (L</Facts learned from the provider>), or add a
+C<capabilities> rule for the model you know.
+
+=item * Nothing is blocked on the way, so an image sent to a vision model
+works.
+
+=item * The wire-level flags are still answered: tools, structured output and
+the other wire flags are on or off by the engine, not by the model you
+loaded. The server can still reject a request for a reason the client cannot
+see (a launch flag, a missing chat template).
+
+=back
+
+Check the answer for your configured model with the code of L</SYNOPSIS>
+instead of assuming it from the engine name.
+
+=head1 HOW SURE ARE THE ANSWERS
+
+The flags are written from provider documentation and, where we could, checked
+live. They are not all checked live, and some engines cannot be: the project
+has no developer key for T-Systems (L<Langertha::Engine::TSystems>), so its
+behaviour comes from the T-Systems documentation alone and has never been
+tried against the real service. The error classification
+(L<Langertha::Error/kind>) is derived from documentation in the same way.
+
+For you that means: treat a flag as the best known answer. For an engine
+documented as not live-verified, try your own request before you build on
+it, and if you find a flag that is wrong, tell us, or correct it for yourself
+with a C<capabilities> rule.
+
+The same data can be written down declaratively. The provider manifest
+(L<Langertha::Manifest>, ADR 0029) is a JSON description of a provider's
+endpoints, wire dialects, auth and models, with the capabilities it declares
+per model, in a strict schema. Core defines and validates it and can build one
+from a configured engine (L<Langertha::Manifest::Builder>); fetching and
+publishing it belongs to other distributions.
+
+=head1 SEE ALSO
+
+=over 4
+
+=item * L<Langertha::Role::Capabilities> - the registry, C<model_capability_corrections>, the probe
+
+=item * L<Langertha::Role::ImageInput> - why C<image_input> is per model
+
+=item * L<Langertha::Manual::Engines> - choosing and using an engine
+
+=item * L<Langertha::Manual::Tools> - tool calling and structured output
+
+=item * L<Langertha::Manual::Reasoning> - reasoning effort and prompt caching
+
+=item * L<Langertha::Manual::Async> - the C<_f> methods and failures
+
+=back
+
+=cut

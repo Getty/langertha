@@ -1,0 +1,69 @@
+# PODNAME: Langertha::Manual
+# ABSTRACT: How the parts of Langertha fit together, with working examples
+
+=pod
+
+=head1 DESCRIPTION
+
+The module documentation of Langertha is a reference: every attribute and
+method is described next to the code that implements it. That answers "what
+does this do", and it does not answer "how do I get from here to there". The
+Manual is the second half. Its pages explain how things fit together and show
+examples that run.
+
+The Manual contains no code and no reference. When a page needs the exact
+meaning of an attribute or a method, it links to the module that documents it.
+
+=head1 PAGES
+
+=over 4
+
+=item * L<Langertha::Manual::Engines> - using an engine (picking one, giving it a
+key and a model, the first call, asking what it can do, what failures look
+like), and building your own engine for a provider Langertha does not cover
+
+=item * L<Langertha::Manual::Capabilities> - what an engine and its model can
+do: C<supports>, the flags, where an answer comes from, and what the library
+does with it on its own
+
+=item * L<Langertha::Manual::Tools> - tool calling, the tool loop with MCP
+servers, tool choice, structured output, and what can go wrong
+
+=item * L<Langertha::Manual::Streaming> - the ways to stream, what a chunk
+carries, token usage in a stream, and failures in the middle of one
+
+=item * L<Langertha::Manual::Reasoning> - reasoning effort and thinking per
+provider and per model, reading reasoning back, and prompt caching
+
+=item * L<Langertha::Manual::Async> - the C<_f> methods and their futures, with
+and without an event loop, failures, timeouts and common mistakes
+
+=back
+
+More pages are planned. Configuration (the engine configuration files and the
+C<LANGERTHA_ENGINE_*> environment variables) and Errors (L<Langertha::Error>)
+come next.
+
+=head1 WHERE THE REFERENCE LIVES
+
+=over 4
+
+=item * L<Langertha> - the front door: the catalogue of engines and roles
+shipped in this distribution
+
+=item * The module of the thing itself, for example L<Langertha::Engine::OpenAI>
+or L<Langertha::Role::Chat>. Each documents its attributes and methods.
+
+=item * C<docs/adr/> in the source repository records why the design is the
+way it is. Pages of the Manual name the decision number where it matters
+instead of repeating the reasoning.
+
+=back
+
+=head1 SEE ALSO
+
+L<Langertha>, L<Langertha::Manual::Engines>, L<Langertha::Manual::Capabilities>,
+L<Langertha::Manual::Tools>, L<Langertha::Manual::Streaming>,
+L<Langertha::Manual::Reasoning>, L<Langertha::Manual::Async>
+
+=cut

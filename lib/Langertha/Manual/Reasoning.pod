@@ -1,0 +1,474 @@
+# PODNAME: Langertha::Manual::Reasoning
+# ABSTRACT: Reasoning effort, reading the reasoning back, and prompt caching
+
+=pod
+
+=head1 SYNOPSIS
+
+    use Future::AsyncAwait;
+    use Langertha::Engine::OpenAI;
+
+    my $engine = Langertha::Engine::OpenAI->new(
+      api_key          => $ENV{OPENAI_API_KEY},
+      model            => 'gpt-5.6-terra',
+      reasoning_effort => 'medium',            # the default for every request
+    );
+
+    # one request thinks harder than the engine's default
+    my $response = await $engine->chat_f(
+      messages         => [ { role => 'user', content => 'Prove it.' } ],
+      reasoning_effort => 'high',
+    );
+
+    print $response;                           # the answer
+    print $response->thinking // '(none)';     # the reasoning, if the provider returns it
+    print $response->usage->reasoning_tokens;  # what it cost, if the provider says
+
+=head1 DESCRIPTION
+
+Providers spell "think more" in very different ways: a level string, a nested
+object, a token budget, a boolean in a chat template. Langertha has one
+setting for it, C<reasoning_effort>, and turns it into whatever the engine's
+wire wants. This page says what the levels are, what they become, what
+happens when a model does not have the level you asked for, and how to read
+the reasoning back. The second half is about prompt caching, which is built
+the same way: one setting, serialized per provider.
+
+The reference is in L<Langertha::Role::ReasoningEffort>,
+L<Langertha::Reasoning> and L<Langertha::Reasoning::Profile>
+for reasoning, and L<Langertha::Role::PromptCache> and
+L<Langertha::PromptCache> for caching.
+
+=head1 ONE KNOB: REASONING_EFFORT
+
+The levels, from least to most, are
+
+    none  minimal  low  medium  high  xhigh  max
+
+This is the superset of what the providers take. No provider takes all of
+them; each engine accepts the part that its model has (see
+L</WHAT A MODEL DOES NOT HAVE>).
+
+Where you can set it:
+
+=over 4
+
+=item * On the engine: C<< reasoning_effort => 'medium' >>. It is then the
+default of every request.
+
+=item * Per request, as an argument of C<chat_f> and
+C<chat_stream_realtime_f>: C<< reasoning_effort => 'high' >>. It wins over the
+engine's value.
+
+=back
+
+Not on C<simple_chat>: that method takes messages only, and a trailing
+C<< reasoning_effort => 'high' >> there is sent to the model as user text (and
+Langertha warns). Use C<chat_f>.
+
+An engine only takes the setting where C<< $engine->supports('reasoning_effort') >>
+is true (L<Langertha::Manual::Capabilities>). Where it is false, nothing is
+sent. Native Ollama is the odd one out: it has no engine attribute, only the
+per-request control.
+
+=head2 Related settings
+
+Three settings belong to the same concern:
+
+=over 4
+
+=item C<thinking_enabled>
+
+A switch: true, false or not set. It is for the cases where you want thinking
+on or off without naming a level. C<< thinking_enabled => 0 >> means the same
+as C<< reasoning_effort => 'none' >> on every wire. C<< thinking_enabled => 1 >>
+without a level has a wire form only on the C<chat_template_kwargs> engines, the
+thinking-toggle engines (MiniMax, Kimi), DeepSeek and native Ollama; elsewhere
+nothing is sent and the engine warns once, so give a level there.
+
+=item C<thinking_budget>
+
+An integer number of tokens. Only Gemini 2.5 takes it (see the table below);
+on any other model it croaks before the request is built.
+
+=item C<thinking_display>
+
+Anthropic only: C<summarized>, C<omitted> or C<updates>. The wire default on
+current Claude models is C<omitted>, which returns an empty
+C<< $response->thinking >>. Set C<summarized> to get a readable summary back
+(it costs tokens, so it is not the default).
+
+=back
+
+C<reasoning_effort> and C<thinking_enabled> are B<one> concern, not two, and
+they must agree where you set both in one place. Within one layer, a switch
+that contradicts the level croaks (C<< thinking_enabled => 0 >> with
+C<< reasoning_effort => 'high' >>), on the engine at construction, per request
+when the request is built. Across layers it is simpler: a per-request value
+of either replaces B<both> engine values. So
+
+    my $engine = Langertha::Engine::OpenAI->new(
+      api_key => 'dummy', model => 'gpt-5.6-terra', reasoning_effort => 'high',
+    );
+
+    # this request thinks not at all; the engine's 'high' is replaced, no croak
+    $engine->chat_f( messages => \@messages, thinking_enabled => 0 );
+
+Off is level C<none>, so it cannot switch thinking off where C<none> cannot:
+Gemini 3 and 4 raise it to their lowest level, models without C<none> (gpt-6
+and the legacy gpt-5) drop it, GPT-OSS on Ollama raises it to C<low>. On Gemini
+2.5 Flash and Flash-Lite it is a budget of 0; on Gemini 2.5 Pro, which cannot be
+switched off, it is dropped with a warning. This is ADR 0040.
+
+You can see what a setting becomes without sending anything:
+
+    my %engine_default = $engine->reasoning_kwargs;                          # reasoning_effort => 'high'
+    my %per_request    = $engine->reasoning_kwargs_for( effort => 'low' );   # reasoning_effort => 'low'
+    my %off            = $engine->reasoning_kwargs_for( thinking_enabled => 0 );  # reasoning_effort => 'none'
+
+=head1 WHAT IT BECOMES ON THE WIRE
+
+The engine class decides the wire (C<reasoning_wire_format>); the model decides
+which levels pass. The bodies below were built with C<chat_request> and a
+dummy key; only the fields that the reasoning setting adds are shown.
+
+    Engine (model)                      high                                       none
+    ----------------------------------  -----------------------------------------  ---------------------------
+    OpenAI (gpt-5.6-terra)              reasoning_effort: "high"                   reasoning_effort: "none"
+    OpenAIResponses (gpt-5.5-pro)       reasoning: { effort: "high" }              reasoning: { effort: "none" }
+    Anthropic (claude-sonnet-5)         output_config: { effort: "high" },         nothing sent
+                                        thinking: { type: "adaptive" }
+    Gemini 3 (gemini-3.6-flash)         generationConfig.thinkingConfig            thinkingLevel: "minimal"
+                                          .thinkingLevel: "high"
+    Gemini 2.5 (gemini-2.5-flash)       croaks: use thinking_budget                croaks
+    Ollama, per request (llama3.3)      think: true                                think: false
+    Ollama, per request (gpt-oss:20b)   think: "high"                              think: "low"
+    LlamaCpp, SGLang                    chat_template_kwargs:                      chat_template_kwargs:
+                                          { enable_thinking: true },                 { enable_thinking: false }
+                                        reasoning_effort: "high"
+    vLLM                                reasoning_effort: "high"                   reasoning_effort: "none"
+    MiniMax (MiniMax-M3)                thinking: { type: "adaptive" }             thinking: { type: "disabled" }
+
+More about the rows:
+
+=over 4
+
+=item * B<OpenAI and OpenAIResponses> share one list of accepted levels per
+model (below). Neither uses C<minimal> on the gpt-5.6 line.
+
+=item * B<Anthropic> takes C<low> to C<max> as C<output_config.effort> and
+turns thinking on with an adaptive C<thinking> block. C<none> and C<minimal>
+have no Anthropic form and send nothing. C<xhigh> is not accepted by Claude
+4.6 (opus and sonnet), which takes C<low> to C<high> and C<max>. With C<thinking_display> set, the
+block also carries C<display> (C<< { type: "adaptive", display: "summarized" } >>).
+The Anthropic engines also accept C<effort> as a short name.
+
+=item * B<Gemini 3 and 4> take a C<thinkingLevel> of C<minimal>, C<low>,
+C<medium> or C<high>. Langertha maps C<none> and C<minimal> to C<minimal>,
+C<xhigh> and C<max> to C<high>, and then raises or lowers the result to a level
+the model has (C<gemini-3.8-flash> has no C<minimal> and gets C<low>). Exactly
+one of level or budget is sent, never both. C<reasoning_effort> on a 2.5 model
+and C<thinking_budget> on a 3 or 4 model croak when the request is built: a
+model gets the one native control it has.
+
+=item * B<Gemini 2.5> takes an integer: C<< thinking_budget => 1024 >> becomes
+C<generationConfig.thinkingConfig.thinkingBudget: 1024>; C<-1> is dynamic,
+C<0> is off where the model can be switched off.
+
+=item * B<Ollama> takes a boolean C<think> at the top level of the body, and
+the GPT-OSS family takes a level string (C<low>, C<medium>, C<high>, C<max>)
+because it always reasons: C<none> becomes C<low> there, C<xhigh> becomes
+C<max>.
+
+=item * B<llama.cpp and SGLang> switch thinking through the chat template.
+C<enable_thinking> is a real JSON boolean. The level goes through unchanged:
+the OpenAI per-model list is not consulted, since a self-hosted model id says
+nothing about the levels its template takes. C<none> sends no
+C<reasoning_effort>, because some servers reject it. You can opt any
+OpenAI-compatible engine in with C<< reasoning_wire_format =>
+'chat_template_kwargs' >>; a C<chat_template_kwargs> you pass yourself is
+merged in one level deep and your keys win (ADR 0040). vLLM keeps the plain
+C<openai> wire and the server maps the level.
+
+=item * B<MiniMax and Moonshot (Kimi)> and their Anthropic-style faces take a
+C<thinking> toggle and no level: every level other than C<none> is "on".
+
+=back
+
+DeepSeek and a few other engines have their own rules inside the same wire;
+the engine's own POD says which.
+
+=head1 WHAT A MODEL DOES NOT HAVE
+
+The model decides which levels exist. The library knows this as a
+B<profile> per model id (L<Langertha::Reasoning::Profile>, ADR 0023): which
+control the model takes (a level, a budget, a boolean), which levels, and a
+few facts around them. C<for_model> finds it, most specific first: an exact
+id, a family pattern, then the provider default for every id it does not know.
+
+    use Langertha::Reasoning::Profile;
+
+    my $p = Langertha::Reasoning::Profile->for_model('gpt-5.6-terra');
+    $p->control;                          # 'effort'
+    $p->is_reasoning_model;               # 1
+    $p->effort_accepted_on('openai', 'max');   # 0
+
+When you ask for a level that the model does not have, the answer depends on
+the wire. This is what the code does, and none of these croak:
+
+=over 4
+
+=item * B<OpenAI, OpenAIResponses, Anthropic>: the level is B<dropped>, with no
+warning, and the request goes out without the field. So C<minimal> on
+gpt-5.6-terra, C<max> on its chat wire, C<none> on gpt-6 and C<xhigh> on Claude
+4.6 send no reasoning field and the model uses its own default. Check the
+result with C<reasoning_kwargs_for> when it matters.
+
+=item * B<Gemini 3 and 4>: the level is B<clamped> to the nearest one the model
+has (see above).
+
+=item * B<Ollama GPT-OSS>: the level is B<mapped> onto the four it has.
+
+=item * B<llama.cpp and SGLang>: B<nothing is clamped>; the server decides.
+
+=item * B<A switch with no wire form> (C<thinking_enabled> on a wire that has
+none): dropped with a warning, once per engine.
+
+=back
+
+An id that no profile row knows keeps the full vocabulary. That includes a
+model that does not reason at all, so C<gpt-4.1> with a reasoning effort sends
+the field, and the provider answers with its own 400. Langertha does not stop
+you; C<supports('reasoning_effort')> says the wire takes the field, not that
+the model reasons.
+
+=head2 is_reasoning_model and the temperature rule
+
+OpenAI reasoning models reject a C<temperature> other than 1 while reasoning
+is on. Langertha knows this (ADR 0025), by profile:
+C<is_reasoning_model> is true for the o-series, the gpt-5 line (not the
+C<-chat> ids) and gpt-6, and false for C<gpt-4.1>, C<gpt-4o>, the C<-chat> ids
+and any id it does not know. A wrongly dropped temperature is the worse error,
+so an unknown model is never classified as reasoning.
+
+On OpenAI and OpenAIResponses a temperature that is not 1 is B<dropped with a
+warning> when the model is a reasoning model and reasoning is active. Active
+means: an effort other than a C<none> that the model accepts, or no effort set at
+all on a model whose server-side default is to reason (everything except the
+gpt-5.1, 5.2 and 5.4 line, which defaults to off).
+
+    my $engine = Langertha::Engine::OpenAI->new(
+      api_key => 'dummy', model => 'gpt-5.6-terra', temperature => 0.7,
+    );
+    # chat_request:  no temperature in the body, and a warning:
+    #   "dropping temperature=0.7 -- this reasoning model rejects a non-default
+    #    temperature while reasoning is active ... pass reasoning_effort => 'none'
+    #    to keep it"
+
+    # reasoning_effort => 'none' for the request: temperature 0.7 is sent
+    # reasoning_effort => 'high':                 temperature dropped
+    # temperature => 1:                           sent, no warning
+    # model gpt-4.1 or gpt-5.4:                   temperature 0.7 is sent
+
+A model that never takes a temperature (C<supports('temperature')> false, such
+as the Kimi models) never gets the field.
+
+=head2 A profile for a model the library does not know
+
+A user can give an unknown model id a reasoning profile in the engine's
+configuration file, as described in C<Langertha::Manual::Configuration>.
+
+=head1 READING THE REASONING BACK
+
+The reasoning of the model, where the provider returns it, is on the response:
+
+=over 4
+
+=item * C<< $response->thinking >>: the text. C<undef> when there is none
+(C<has_thinking> tells). It is read from DeepSeek's C<reasoning_content> and the
+bare C<reasoning> field of the servers that use it, Anthropic C<thinking>
+blocks, Gemini C<thought> parts and Ollama's C<message.thinking>. Streaming
+chunks carry their part in C<< $chunk->thinking >>, and the stream result
+collects them.
+
+=item * C<< $response->usage->reasoning_tokens >>: how many of the output
+tokens the model spent on thinking, when the provider says. That count is
+B<already part of> C<output_tokens>; never add it again.
+
+=back
+
+    my $response = $engine->chat_response($http_response);
+    print "$response";                    # the answer
+    print $response->thinking;            # "6 times 7 ..."
+    print $response->usage->output_tokens;      # 90
+    print $response->usage->reasoning_tokens;   # 80, of the 90
+
+(Checked with a DeepSeek engine and a hand-built response body.)
+
+Some servers do not return the reasoning in a field but in the text, between
+tags. Every engine has a filter for that (L<Langertha::Role::ThinkTag>): it is on
+by default, takes the C<< <think>...</think> >> block out of the text, and puts
+it in C<< $response->thinking >>:
+
+    # the server answered "<think>hmm</think>\nAnswer."
+    print $response;              # Answer.
+    print $response->thinking;    # hmm
+
+It also handles a closing tag whose opening tag the chat template put into the
+prompt, and an unclosed tag where the model stopped while thinking. Use
+C<< think_tag => 'reasoning' >> for another tag name, and
+C<< think_tag_filter => 0 >> to get the text untouched. A response without tags
+is left exactly as it is.
+
+=head1 PROMPT CACHING
+
+Prompt caching saves money and time when many requests start with the same long
+prefix. Providers differ so much that Langertha has only two request-side
+settings, and which one an engine takes follows from its wire
+(C<cache_wire_format>, L<Langertha::PromptCache>, ADR 0009):
+
+=over 4
+
+=item C<prompt_cache> (and C<prompt_cache_ttl>)
+
+For the Anthropic wire. It sends one automatic C<cache_control> breakpoint:
+
+    use Langertha::Engine::Anthropic;
+
+    my $claude = Langertha::Engine::Anthropic->new(
+      api_key          => 'dummy',
+      prompt_cache     => 1,
+      prompt_cache_ttl => '1h',      # '5m' is the default
+    );
+    # body: { "cache_control": { "type": "ephemeral", "ttl": "1h" } }
+
+=item C<prompt_cache_key>
+
+For the OpenAI chat wire. OpenAI caches by itself; the key is a routing hint
+that sends similar requests to the same cache:
+
+    my $openai = Langertha::Engine::OpenAI->new(
+      api_key => 'dummy', prompt_cache_key => 'tenant-42',
+    );
+    # body: { "prompt_cache_key": "tenant-42" }
+
+=back
+
+Both can also be given per request to C<chat_f>. The other flag is simply
+false on the other family (C<< supports('prompt_cache') >> on OpenAI,
+C<< supports('prompt_cache_key') >> on Anthropic), so a key sent to an engine
+that does not take it is dropped without a warning. The self-hosted engines
+(vLLM, SGLang, llama.cpp, Ollama) take neither. The Responses engine
+C<OpenAIResponses> advertises C<prompt_cache_key> but does not put it into
+the request body today; use the chat-completions C<OpenAI> engine when you
+need the key.
+
+B<Turning it on does not prove that anything was cached.> Every provider has a
+minimum prefix length, and a shorter prompt is processed without caching and
+without an error. Only the usage tells you.
+
+=head2 Reading it back from the usage
+
+    $response->cached_tokens;               # tokens read from the cache
+    $response->usage->cache_write_tokens;   # tokens written to it
+    $response->usage->input_tokens;         # see below
+
+C<undef> means that the provider did not say. The trap is C<input_tokens>,
+which keeps the meaning the wire gives it, and that differs (ADR 0031).
+C<< $usage->input_includes_cache >> tells which:
+
+    use Langertha::Usage;
+
+    my $anthropic = Langertha::Usage->from_hash( {
+      input_tokens => 12, output_tokens => 300,
+      cache_read_input_tokens => 4000, cache_creation_input_tokens => 0,
+    } );
+    # input 12, cached 4000, input_includes_cache 0, uncached_input_tokens 12
+
+    my $openai = Langertha::Usage->from_hash( {
+      prompt_tokens => 4012, completion_tokens => 300,
+      prompt_tokens_details => { cached_tokens => 4000 },
+    } );
+    # input 4012, cached 4000, input_includes_cache 1, uncached_input_tokens 12
+
+On the OpenAI wire (and Open-Responses, Gemini, AKI) the cached tokens are
+B<inside> C<input_tokens>; on the Anthropic wire they are beside it. Do not add
+or subtract by hand: C<uncached_input_tokens> gives the tokens that were neither
+read from nor written to the cache, and L<Langertha::Pricing> prices each token
+once.
+
+=head2 Gemini: explicit cachedContent
+
+Gemini caches implicitly and has no request-side switch for that. For
+explicit caching it has a B<resource> that you create, bind to the engine and
+delete again (L<Langertha::Role::CachedContent>, ADR 0035):
+
+    use Future::AsyncAwait;
+
+    my $cache = await $gemini->create_cached_content_f(
+      model              => 'models/gemini-3.6-flash',
+      system_instruction => 'You are a careful reviewer.',
+      ttl                => '300s',
+      contents           => [ { role => 'user', parts => [ { text => $long_text } ] } ],
+    );
+    $gemini->cached_content($cache);          # every request now uses it
+    # ... later
+    await $gemini->update_cached_content_f( $cache->name, ttl => '600s' );
+    await $gemini->delete_cached_content_f( $cache->name );
+
+Also C<get_cached_content_f> and C<list_cached_contents_f>. Two rules to know:
+
+=over 4
+
+=item * A bound cache B<owns> the system instruction, the tools and the tool
+configuration. Gemini rejects a request that names a cache and also sets
+them, so while a cache is bound Langertha does not send them, also when your
+C<system_prompt>, a system message or C<tools> would set them, and warns once.
+Put them into the cache when you create it.
+
+=item * Gemini 4 has no explicit caching: a request for a C<gemini-4*> model
+croaks while a cache is bound. Call C<< $gemini->clear_cached_content >> first.
+
+=back
+
+    my $gemini = Langertha::Engine::Gemini->new(
+      api_key => 'dummy', model => 'gemini-3.6-flash', system_prompt => 'Be brief.',
+    );
+    $gemini->cached_content( Langertha::CachedContent->new( name => 'cachedContents/abc123' ) );
+    # request body: { "cachedContent": "cachedContents/abc123", ... }
+    # no systemInstruction, and the warning "not sending systemInstruction -- cached_content
+    # cachedContents/abc123 is bound ..."
+
+=head2 Self-hosted prefix caches
+
+vLLM, SGLang and llama.cpp cache prefixes on the server, and each has its own
+request knobs (C<prefix_cache_salt>, C<cache_prompt>, C<n_cache_reuse>,
+C<id_slot>, ...). They are in L<Langertha::Runtime::Knobs> and
+L<Langertha::Role::RuntimeKnobs> (ADR 0012). The flag C<prefix_caching> says
+that the request can carry them, not that the server has the cache switched on.
+
+=head1 SEE ALSO
+
+=over 4
+
+=item * L<Langertha::Role::ReasoningEffort> - the attributes and C<reasoning_kwargs_for>
+
+=item * L<Langertha::Reasoning> - the value object and the per-wire serializers
+
+=item * L<Langertha::Reasoning::Profile> - the per-model profile
+
+=item * L<Langertha::Role::PromptCache>, L<Langertha::PromptCache>
+
+=item * L<Langertha::Role::CachedContent>, L<Langertha::CachedContent>
+
+=item * L<Langertha::Usage>, L<Langertha::Response>
+
+=item * L<Langertha::Manual::Capabilities> - C<supports('reasoning_effort')> and its limits
+
+=item * L<Langertha::Manual::Streaming> - thinking in streamed chunks
+
+=item * L<Langertha::Manual::Engines>
+
+=back
+
+=cut
