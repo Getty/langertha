@@ -1,0 +1,38 @@
+---
+claimed_at: 2026-12-10T01:10:00Z
+claimed_by: claude
+class: standard
+completed: 2026-12-10T01:09:50Z
+created: 2026-12-09T23:54:08Z
+id: 454
+priority: high
+started: 2026-12-10T00:19:03Z
+status: done
+tags:
+- '0.600'
+- errors
+- async
+title: '0.600: Langertha::Error phase 2 - transport errors, mid-stream failures, remaining
+  in-body croaks'
+updated: 2026-12-10T01:10:00Z
+---
+
+Follow-up to k389 phase 1 (review 2026-12-09). 0.600 must not ship without it (maintainer: every path throws the error object).
+1. chat_stream_realtime_f: an error that arrives mid-stream fails the Future with category http, so ->get throws a Future::Exception whose ->message is the Langertha::Error; $err->isa(Langertha::Error) is false for the caller. Decide and implement one behavior for every _f path (the object itself is what the caller catches), without silently breaking callers that read the failure category; test it.
+2. Transport failures in Role::AsyncHTTP (Future->fail categories connect, connect_address, timeout, stall_timeout) and the sync LWP synthetic 500 with Client-Warning: Internal response: build Langertha::Error->new(message, kind => transport, is_retryable => ..., engine_class) without a response; text unchanged.
+3. Remaining plain croaks for provider-reported failures inside a 200 body: embedding / image "contained no vector / no image (error: ...)", AKI "API error"; decide for "response is not valid JSON", the decode-limit croaks, "contained no choices", the model probe and /metrics.
+Lane: langertha-async-worker (1, 2), wire-worker or worker for 3. Phase 1 interface: Langertha::Error->throw / ->throw_at, kind transport is never derived, the builder passes it.
+
+From the ADR 0042 audit (2026-12-10): the POD of Langertha::Error says it is thrown by every failed provider call; until this card is done that over-promises (embedding/image/AKI in-body croaks, transport failures, the Future::Exception wrapping mid-stream). Fix the wording with this card (pod-writer). Also: body is capped by response_max_bytes, so not literally never shortened.
+
+2026-12-10 00:36 Progress (async-worker): Future 0.52 (Future/PP.pm result(), line ~405): a failure list of >1 element is rethrown by ->get / await (FAA calls get) as Future::Exception->new(@failure); a single element is rethrown as is (Carp::croak passes a ref through). Future->fail of a Future::Exception (ref eq exact) unpacks it, which is why an async sub that awaited a categorised failure re-fails with (msg, category, details). So 'object caught' and 'category in ->failure list' cannot both hold. Chosen (mine): every engine _f path fails with the Langertha::Error alone; the category moves to a new Error attribute 'category'; details dropped (they held the request with the API key). Transport: eval{await} at each provider await site (keeps Carp's 'at FILE line N' of the await line byte-identical), _rethrow_transport builds kind transport; sync LWP 'Internal response' 500 -> kind transport, status undef, no response. Mid-stream: _rethrow_stream_error, category http. Part 3 converted (no vector/no image/count/missing data/no choices/no candidates/AKI API error/not valid JSON/probe/decode-limit). Before/after strings identical modulo shifted line numbers at the same statements. Break: 4 tests read the category from ->failure list -> moved to ->category; knarr reads ($err,$category) in on_fail for 504 -> needs a knarr card (read $err->category for a Langertha::Error).
+
+Phase 2 done, commit-ready. The _f methods fail with the Langertha::Error alone; the category is on the new Error->category. Transport failures (NaHTTP and sync LWP Internal response) are kind transport, status undef, is_retryable per cause. Part 3: not-JSON, no choices/candidates, no vector/image, AKI API error, probe and CachedContent/CallResult now throw the object; decode limits are kind transport retry 0; MetricsPoll stays plain. Texts byte-identical: before/after captures differ only in shifted line numbers. New tests t/44_error_transport.t, t/44_error_stream_failure.t, t/44_error_in_body.t; t/44_error_no_secrets.t extended; all red against HEAD lib. Four tests changed only their category/details asserts (t/45_async_http_timeout, t/45_cached_content_transport, t/45_embed_transcribe_image_transport, t/46_chat_llm_call_failed_hook). maint/test: PASS 269 files, 11941 tests; 14 live t/8x skipped (TEST_LANGERTHA_LIVE unset), t/00_minimum_perl 2 skips. perlcritic clean. FOR THE DISPATCHER, a card on the knarr board: Knarr on_fail reads ($err, $category) from the failure list; it must read $err->category when the error isa Langertha::Error, otherwise the timeout-to-504 mapping breaks (knarr t/87_handler_timeouts.t goes red against this core). Drift: LWP does not notice a body shorter than its Content-Length (sync gives 'not valid JSON', a stream resolves) — pre-existing. Follow-ups: ADR 0042 update (record the trade-off of the single-element failure vs category-in-list); POD polish of Chat.pm plugin_llm_call_failed and AsyncHTTP category sentences. New test files are untracked: git add before dzil build.
+
+2026-12-10 00:44 Phase 2 ready for review: see the last note
+
+2026-12-10 01:03 Review fixes done. (1) A response counts as LWP-made only with Client-Warning: Internal response AND no protocol AND no Client-Peer. Checked against the installed LWP: _new_response builds HTTP::Response->new(code,msg) with no protocol, and http.pm _get_sock_info sets Client-Peer on real responses; Net::Async::HTTP responses carry HTTP/1.1. A real 500 with the header is now status 500 with its body, kind by the rules, on both backends. (2) MetricsPoll stays plain: a refused /metrics body is rethrown as the Error's text, unchanged (my choice: a monitoring scrape, ADR 0014, consistent with its other failures). (3) Chat.pm comment fixed. (4) A foreign object inside a Future::Exception keeps its category but loses its details (response and request); without a category the object goes on alone. Tested: no key in the failure. (5) On sync, LWP 'read timeout' and IO::Socket '(timeout)' map to timeout on a request and stall_timeout on a stream; X-Died 'read timeout' mid-stream maps to stall_timeout (SyncHTTP); 'Connection timed out' stays undef because it is ambiguous. Parity tests pass for refused, timeout, stall before the stream, stall inside it, stream cut off and TLS. New tests are git-added. maint/test: PASS 269 files, 11965 tests; 14 live t/8x skipped, t/00 2 skips. perlcritic clean.
+
+2026-12-10 01:03 Review fixes 1-5 done, see the last note
+
+Committed as 3aef210 (Langertha::Error phase 2). Knarr on_fail needs a card on the knarr board: read $err->category.
