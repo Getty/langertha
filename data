@@ -1,0 +1,15 @@
+---
+class: standard
+created: 2026-12-10T07:12:21Z
+id: 467
+priority: medium
+status: backlog
+tags:
+- security
+- config
+title: Hand-written subclass of a shipped engine with its own default url sends the
+  base engine's legacy key to its own host
+updated: 2026-12-10T07:12:21Z
+---
+
+Confirmed at HEAD by the k446 phase 7 worker and reviewer (2026-12-10): LangerthaX::Engine::Foo extending Langertha::Engine::OpenAI with its own default url inherits the key builder and sends Bearer <LANGERTHA_OPENAI_API_KEY> to its own host. Released behavior, deliberately not changed in k446 (config-only engines via Langertha->engine are isolated; ENV- and file-moved urls drop the legacy key). Proposal (worker, supported by the reviewer), waiting for the maintainer (Q51): in 0.600 warn once when a named subclass whose built-in url differs from the built-in url of the ancestor that owns the legacy variable falls back to that variable, naming LANGERTHA_ENGINE_<NAME>_API_KEY as the replacement, and keep sending; isolate in the release after. Subclasses that keep the vendor url are untouched. Who is hurt: doing nothing - users who install a third-party gateway subclass with their vendor key exported (the key goes to the gateway); isolating - subclass authors who deliberately reuse the vendor variable for another host (one constructor argument fixes it). Not a security boundary (code can read the environment anyway); it prevents accidents.
