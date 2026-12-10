@@ -20,7 +20,8 @@ meaning of an attribute or a method, it links to the module that documents it.
 
 =item * L<Langertha::Manual::Engines> - using an engine (picking one, giving it a
 key and a model, the first call, asking what it can do, what failures look
-like), and building your own engine for a provider Langertha does not cover
+like), and adding an engine for a provider Langertha does not cover, with a
+file or with a class
 
 =item * L<Langertha::Manual::Capabilities> - what an engine and its model can
 do: C<supports>, the flags, where an answer comes from, and what the library
@@ -40,7 +41,8 @@ and without an event loop, failures, timeouts and common mistakes
 
 =item * L<Langertha::Manual::Configuration> - default models, model lists, what
 a model can do, answer sizes and reasoning profiles without a code change: the
-engine files, the C<LANGERTHA_ENGINE_*> variables, the layers, the safety rules
+engine files, the C<LANGERTHA_ENGINE_*> variables, the layers, the safety rules,
+and an engine of your own name from a file alone
 
 =item * L<Langertha::Manual::Errors> - what a failed provider call throws, how
 to catch it, what it carries, C<kind> and C<is_retryable>, and how to change

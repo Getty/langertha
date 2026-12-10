@@ -80,18 +80,21 @@ in:
 =over
 
 =item * B<required> - C<api_key_env> names a variable and C<api_key_required>
-is true. Cloud providers; building the engine without the key croaks.
+is true. Cloud providers; the key is built lazily, so C<new> succeeds without
+it and the engine croaks at the first use of the key (the first request, or a
+read of C<api_key>).
 
 =item * B<optional> - C<api_key_env> names a variable and C<api_key_required>
 is false. Local-first engines that also serve an authenticated deployment
 (L<Langertha::Engine::Ollama> reaching Ollama Cloud,
-L<Langertha::Engine::LMStudio> reaching a secured LM Studio): the variable
-unlocks that deployment, the engine works without it.
+L<Langertha::Engine::LMStudio> reaching a secured LM Studio, and the
+self-hosted L<Langertha::Engine::vLLM>, L<Langertha::Engine::SGLang> and
+L<Langertha::Engine::LlamaCpp>, which read C<LANGERTHA_VLLM_API_KEY> and so
+on): the variable unlocks that deployment, the engine works without it.
 
 =item * B<none> - C<api_key_env> is C<undef> and C<api_key_required> is
 false. The engine reads no environment variable at all
-(L<Langertha::Engine::vLLM>, L<Langertha::Engine::SGLang>,
-L<Langertha::Engine::LlamaCpp>, L<Langertha::Engine::Whisper>); pass
+(L<Langertha::Engine::Whisper>, L<Langertha::Engine::Virtual>); pass
 C<api_key> explicitly when the server was started with one.
 
 =back

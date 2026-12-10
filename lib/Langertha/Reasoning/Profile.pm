@@ -100,7 +100,7 @@ has control => (
 
 The wire's native reasoning control type: C<effort> (a level string),
 C<budget> (an integer token budget, Gemini 2.5), C<boolean> (Ollama's
-C<options.think>, or a C<thinking> on/off toggle — see L</thinking_on>) or
+top-level C<think>, or a C<thinking> on/off toggle — see L</thinking_on>) or
 C<none>.
 
 =cut
@@ -145,7 +145,7 @@ has ollama_levels => (
 
 =attr ollama_levels
 
-The graded level strings this model accepts on Ollama's C<options.think> knob,
+The graded level strings this model accepts on Ollama's top-level C<think> field,
 in place of the model-agnostic boolean. Set only on the GPT-OSS family, which
 ignores C<think:true>/C<think:false> and instead takes C<low|medium|high|max>
 (live-probed 2026-09-17 via ollama.com gpt-oss:20b). C<has_ollama_levels>
@@ -439,7 +439,7 @@ sub _clamp_gemini_level {
 
     $profile->ollama_level_for('xhigh')   # -> 'max'
 
-Maps the normalized effort onto the GPT-OSS C<options.think> level vocabulary
+Maps the normalized effort onto the GPT-OSS C<think> level vocabulary
 (C<low|medium|high|max>): C<none>/C<minimal>/C<low> become C<low>,
 C<xhigh>/C<max> become C<max>, C<medium> and C<high> pass through. GPT-OSS
 always reasons, so C<none> collapses onto the floor C<low> rather than an off

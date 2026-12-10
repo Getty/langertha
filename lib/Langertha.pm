@@ -205,6 +205,33 @@ Ollama, Groq, Mistral, or other providers.
 
 B<THIS API IS WORK IN PROGRESS.>
 
+=head2 Manual
+
+This page and the module pages are the reference. How the parts fit together,
+with examples that run, is in L<Langertha::Manual>:
+
+=over 4
+
+=item * L<Langertha::Manual::Engines> - using an engine, adding one for a
+provider Langertha does not cover
+
+=item * L<Langertha::Manual::Capabilities> - what an engine and its model can do
+
+=item * L<Langertha::Manual::Tools> - tool calling, MCP, structured output
+
+=item * L<Langertha::Manual::Streaming> - streaming and what a chunk carries
+
+=item * L<Langertha::Manual::Reasoning> - reasoning effort, thinking, prompt caching
+
+=item * L<Langertha::Manual::Async> - the C<_f> methods, with and without an event loop
+
+=item * L<Langertha::Manual::Configuration> - engine files and
+C<LANGERTHA_ENGINE_*> variables, engines under your own name
+
+=item * L<Langertha::Manual::Errors> - what a failed call throws and how to catch it
+
+=back
+
 =head2 Key Features
 
 =over 4

@@ -51,6 +51,11 @@ around engine_capabilities => sub {
 
     sub default_model { 'my-model-v1' }
 
+    # This base composes no Langertha::Role::Tools (chat_with_tools_f);
+    # an engine that wants the MCP tool loop adds it, as every engine of
+    # this distribution does:
+    with 'Langertha::Role::Tools';
+
     __PACKAGE__->meta->make_immutable;
 
 =head1 DESCRIPTION
@@ -60,8 +65,14 @@ C</chat/completions> API format. Extends L<Langertha::Engine::Remote> and
 composes the full set of OpenAI-compatible roles:
 L<Langertha::Role::OpenAICompatible>, L<Langertha::Role::OpenAPI>,
 L<Langertha::Role::Models>, L<Langertha::Role::Temperature>,
+L<Langertha::Role::ReasoningEffort>, L<Langertha::Role::PromptCache>,
 L<Langertha::Role::ResponseSize>, L<Langertha::Role::SystemPrompt>,
-L<Langertha::Role::Streaming>, and L<Langertha::Role::Chat>.
+L<Langertha::Role::ResponseFormat>, L<Langertha::Role::Streaming>,
+L<Langertha::Role::Chat>, and L<Langertha::Role::ImageInput>.
+
+It does B<not> compose L<Langertha::Role::Tools>: every concrete engine of
+this distribution adds it itself, and a new subclass that should offer
+C<chat_with_tools_f> must do the same.
 
 Subclasses must override C<default_model> to return their default model name.
 They also typically override C<_build_api_key> to read from an environment
@@ -77,8 +88,7 @@ L<Langertha::Engine::MiniMax>, L<Langertha::Engine::Mistral>,
 L<Langertha::Engine::Moonshot>, L<Langertha::Engine::XAI>,
 L<Langertha::Engine::Cerebras>, L<Langertha::Engine::NousResearch>,
 L<Langertha::Engine::OpenRouter>, L<Langertha::Engine::Replicate>,
-L<Langertha::Engine::HuggingFace>, L<Langertha::Engine::Perplexity>,
-L<Langertha::Engine::AKIOpenAI>, L<Langertha::Engine::TSystems>,
+L<Langertha::Engine::HuggingFace>, L<Langertha::Engine::AKIOpenAI>, L<Langertha::Engine::TSystems>,
 L<Langertha::Engine::Scaleway>
 
 =item * Self-hosted — L<Langertha::Engine::OllamaOpenAI>,
@@ -86,6 +96,9 @@ L<Langertha::Engine::vLLM>, L<Langertha::Engine::SGLang>,
 L<Langertha::Engine::LlamaCpp>, L<Langertha::Engine::LMStudioOpenAI>
 
 =back
+
+L<Langertha::Engine::Perplexity> is not one of them: it speaks the
+Open-Responses envelope and extends L<Langertha::Engine::Remote> directly.
 
 For transcription-only engines (Whisper-style) see
 L<Langertha::Engine::TranscriptionBase>; that base does I<not>

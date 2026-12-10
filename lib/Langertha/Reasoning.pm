@@ -39,8 +39,11 @@ to merge into the request.
 
 The OpenAI clamp is B<model-gated>, not wire-gated: Chat Completions
 (C<to_openai>) and the Responses API (C<to_responses>) C<$ref> the identical
-C<ReasoningEffort> schema, so both share one per-model gate and can never
-diverge for the same model. The accepted set differs per model generation —
+C<ReasoningEffort> schema, so both go through one per-model gate. The two
+wires differ for a model only where its profile says so
+(L<Langertha::Reasoning::Profile/levels_by_wire>): the gpt-6 and gpt-5.6
+generations take C<max> on the Responses wire only. The accepted set differs
+per model generation —
 gpt-6 (astra) accepts neither C<none> nor C<minimal> (C<low>..C<max>); the
 gpt-5.6/gpt-5.5 generation accepts C<none>/C<xhigh>/(C<max>) but not
 C<minimal>; the legacy gpt-5 generation accepts C<minimal> but not
@@ -483,8 +486,12 @@ gate: the accepted value set is per model generation
 gpt-5.6-* / gpt-5.5-*: C<none|low|medium|high|xhigh(|max)>, no C<minimal>;
 gpt-5 legacy: C<minimal|low|medium|high>, no C<none|xhigh|max>), and an
 unrecognized model id keeps the full normalized vocabulary. An effort the
-configured L</model> does not accept yields an empty list on B<both> wires —
-they can never diverge. Empty list when no L</effort> is set.
+configured L</model> does not accept on that wire yields an empty list. The
+wires agree except for C<max>: for the gpt-6 and gpt-5.6 generations
+(C<gpt-5.6-terra>, C<gpt-6-astra>) C<max> is accepted by C<to_responses> and
+yields an empty list from C<to_openai> (the model's
+L<Langertha::Reasoning::Profile/levels_by_wire>). Empty list when no
+L</effort> is set.
 
 A B<thinking-toggle> model (its profile has
 L<Langertha::Reasoning::Profile/thinking_on>: MiniMax-M3 / M2.x, Kimi K2.x),
@@ -581,12 +588,13 @@ sub to_ollama {
 
 =method to_ollama
 
-Serializes to Ollama's C<options.think> knob. For the GPT-OSS family (whose
+Serializes to Ollama's top-level C<think> field of the C</api/chat> body (not
+C<options.think>, which Ollama ignores). For the GPT-OSS family (whose
 resolved L<Langertha::Reasoning::Profile> carries C<ollama_levels>) it emits a
 graded level B<string> — C<low>/C<medium>/C<high>/C<max> — because GPT-OSS
 ignores the boolean and always reasons (C<none> maps to the floor C<low>;
 live-probed 2026-09-17 via ollama.com gpt-oss:20b). For every other model
-it emits the C<options.think> B<boolean>: any effort level other than C<none>
+it emits the C<think> B<boolean>: any effort level other than C<none>
 turns thinking on, C<none> turns it off, and so do L</thinking_enabled> C<1> and
 C<0>. A bare C<thinking_enabled =E<gt> 1> sends nothing on GPT-OSS. Empty list
 when neither is set.

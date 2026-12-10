@@ -631,9 +631,13 @@ sub simple_chat_stream {
         print $chunk->content;
     }, 'Tell me a story');
 
-Sends a synchronous streaming chat request. Calls C<$callback> with each
-L<Langertha::Stream::Chunk> as it arrives (each chunk may carry incremental
-C<thinking>, see L<Langertha::Stream::Chunk/thinking>). In scalar context
+Sends a synchronous streaming chat request. The blocking form delivers
+nothing while the response is on its way: the whole body arrives first and is
+parsed after that, so C<$callback> is called with each
+L<Langertha::Stream::Chunk> in quick succession once the stream is complete,
+not as the provider produces them (for chunks as they arrive use
+L</simple_chat_stream_realtime_f>); each chunk may carry incremental
+C<thinking>, see L<Langertha::Stream::Chunk/thinking>. In scalar context
 returns the complete concatenated content string; in list context returns
 C<($content, $thinking)> where C<$thinking> is the aggregated chain-of-thought
 (C<undef> when the engine surfaced none), as L</aggregate_thinking> assembles
@@ -660,8 +664,9 @@ sub simple_chat_stream_iterator {
     }
 
 Returns a L<Langertha::Stream> iterator. The full response is fetched
-synchronously and buffered; iteration yields each L<Langertha::Stream::Chunk>
-in order.
+synchronously and buffered; the call returns only after the whole body has
+arrived, and iteration then yields each L<Langertha::Stream::Chunk> in order.
+For chunks as they arrive use L</simple_chat_stream_realtime_f>.
 
 =cut
 

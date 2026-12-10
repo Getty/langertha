@@ -3,10 +3,6 @@
 
 =pod
 
-=head1 NAME
-
-Langertha::Runtime::Metrics::EngineContract - Wire contract for self-hosted inference engine /metrics endpoints
-
 =head1 DESCRIPTION
 
 This document captures, per engine, the exact HTTP shape of the

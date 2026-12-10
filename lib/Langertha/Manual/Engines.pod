@@ -255,10 +255,39 @@ retry loop, and L<Langertha::Error> and ADR 0042 for the reference.
 The cases below are ordered by effort. Find the first one that describes the
 provider and stop there.
 
-Whichever you take, an engine is a Moose class: the bases and the roles are
-Moose, so use C<Moose>, end the class with
+Except for the first case, an engine is a Moose class: the bases and the roles
+are Moose, so use C<Moose>, end the class with
 C<< __PACKAGE__->meta->make_immutable >>, and return a true value from the
 file.
+
+=head2 No code at all: a config-only engine
+
+If the provider speaks the wire of an engine Langertha ships (the OpenAI
+C</chat/completions> API, or the Anthropic C</v1/messages> API) and all you
+need is its url, its key, a default model and perhaps a rule or two about what
+its models can do, you do not need a class. This is the simplest way. Write a
+file under the name you want, and ask for the engine by that name:
+
+    # ~/.config/langertha/engines/mygateway.yaml
+    langertha_engine: 1
+    extends: OpenAI
+    engine:
+      base_url: https://llm.example.com/v1
+    defaults:
+      model: my-model
+
+    # LANGERTHA_ENGINE_MYGATEWAY_API_KEY=...
+    my $engine = Langertha->engine( 'OpenAI', 'MyGateway' );
+    print ref $engine;       # Langertha::Engine::Configured::MyGateway
+    $engine->simple_chat('hi');
+
+The engine is a subclass of the base, so everything the base does, it does.
+It reads its own key (never the base's), its own file and its own
+variables, and it is its own provider in traces and manifests. What the file
+can and cannot say, the rules about names and keys, and what it does not
+protect you from are in L<Langertha::Manual::Configuration/AN ENGINE OF YOUR
+OWN NAME>. When the provider needs behavior the file cannot describe (an
+extra header, a different response shape), take one of the cases below.
 
 =head2 The provider speaks the OpenAI API
 

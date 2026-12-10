@@ -610,9 +610,12 @@ model will honor it. For example C<reasoning_effort> being true says the
 engine's API will accept a reasoning-effort field on the request; whether a
 particular model supports reasoning is a separate runtime concern (every
 reasoning field 400s on a non-reasoning model). Engines whose wire never
-accepts the field clear the flag via C<around engine_capabilities>
-(e.g. Perplexity), or per model via L</model_capability_corrections> (e.g.
-MiniMax's OpenAI endpoint, where only C<MiniMax-M3> keeps it).
+accepts the field do not compose the role at all (L<Langertha::Engine::AKI>,
+L<Langertha::Engine::LMStudio>) or clear the flag via
+C<around engine_capabilities>; per model it is cleared via
+L</model_capability_corrections> (e.g. MiniMax's OpenAI endpoint, where only
+C<MiniMax-M3> keeps it). L<Langertha::Engine::Perplexity>, whose Agent API
+takes a reasoning effort, answers true.
 
 Prompt caching is request-side-asymmetric, so it gets B<two> flags rather
 than one: C<prompt_cache> means the wire accepts an explicit cache-enable
@@ -643,7 +646,10 @@ wire-only contract: it means B<the selected model sees an image part>
 (L<Langertha::Content::Image>), not merely that the wire accepts one. It is
 resolved per model; engines whose model is unknown to the client (gateways,
 self-hosted servers, shims) make no claim. The flag is advisory: nothing
-blocks an image on an engine or model without it.
+blocks an image in a message on an engine or model without it. It does gate
+one other flag: C<tool_result_images> (and C<tool_result_pdf> where the PDF
+form needs a model that sees images) holds only while C<image_input> does,
+see below.
 
 C<stream_usage> (from C<Langertha::Role::StreamUsage>) means B<the engine's
 stream request asks the provider for the stream's token usage>, which then

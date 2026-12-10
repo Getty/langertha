@@ -43,6 +43,10 @@ Keys come from the environment or from the constructor.
 
 =back
 
+The same files can also describe a provider that has no engine class of its
+own: an OpenAI- or Anthropic-compatible gateway gets an engine under its own
+name from a file and one call (L</AN ENGINE OF YOUR OWN NAME>).
+
 The reference for the pieces is in L<Langertha::Config> (where files are
 found and which are refused), L<Langertha::Config::Engine> (the schema) and
 L<Langertha::Role::Configured> (how an engine applies it). The decision is
@@ -66,8 +70,9 @@ A setting can come from five places. The later one wins:
 
 =back
 
-The generated file is for tools that write configuration; there is no such
-tool yet (L</WHAT DOES NOT EXIST YET>), so you write the hand file. One
+The generated file is for tools that write configuration; the script that
+would write it is not built (L</WHAT DOES NOT EXIST YET>), so you write the hand
+file. One
 setting at every layer, the default model of C<OpenAI>:
 
     use Langertha::Engine::OpenAI;
@@ -171,6 +176,17 @@ C<LANGERTHA_ENGINE_VLLM_API_KEY>.
 A C<url> you pass to the constructor is your own choice and changes nothing:
 the old key variable is used.
 
+A url that a file sets (C<engine.base_url>, see L</Sections that do nothing yet>
+for what else a file's C<engine> section does) counts like one from the
+environment: when it is not the engine's own url, the old key variable is not
+sent to it. The variable that wins over the file is
+C<LANGERTHA_ENGINE_OPENAI_URL>, and a constructor C<url> wins over both. Only
+the message differs ("the url comes from a configuration file and is not the
+engine's built-in url, so LANGERTHA_OPENAI_API_KEY is not sent to it"). The
+new key variable B<is> sent to a url from a file: that is the point of the
+owner and mode check of L</WHICH FILES ARE REFUSED>, because whoever can edit
+the file can choose where your key goes.
+
 =head1 WHERE THE FILES LIVE
 
 For an engine class whose last name part is C<OpenAI>:
@@ -270,9 +286,11 @@ below. The marker is required, and its value is C<1>:
 
     langertha_engine: 1
 
-The sections are C<defaults>, C<static_models>, C<capabilities> and
-C<reasoning_profiles>, which take effect, and a few that are accepted and do
-nothing yet (L</Sections that do nothing yet>).
+The sections are C<defaults>, C<static_models>, C<capabilities>,
+C<reasoning_profiles> and C<engine> (C<base_url> and C<dialect>), which take
+effect, C<extends> and C<provider_name>, which take effect for an engine of
+your own name only, and a few that are accepted and do nothing yet
+(L</Sections that do nothing yet>).
 
 =head2 Adding, removing, replacing
 
@@ -425,6 +443,15 @@ file (removal first):
 and with a bare C<static_models: [only-this]>:
 
     only-this
+
+A C<-static_models> entry that names no id of the list below it removes
+nothing and warns once, naming the file and listing the ids it could have
+named (C<-models> and C<-learned> do the same; with a file of
+C<-static_models: [no-such-model]> on C<Perplexity>):
+
+    Langertha::Config: $XDG_CONFIG_HOME/langertha/engines/perplexity.yaml: -static_models entry
+    'no-such-model' names nothing of Langertha::Engine::Perplexity and removes nothing; the entries
+    below it are: 'sonar', 'sonar-pro', 'sonar-reasoning-pro', 'sonar-deep-research'
 
 A list you pass to the constructor is taken as it is.
 
@@ -600,26 +627,51 @@ These are checked when the file is loaded and kept, and have no effect:
 
 =over 4
 
-=item * C<extends>, C<provider_name>, C<verification> - for engines described
-by a file alone (L</WHAT DOES NOT EXIST YET>)
-
-=item * C<engine> (C<dialect>, C<base_url>, C<auth>)
-
 =item * C<models> (C<context_window>, C<price>)
 
 =item * C<learned> (the C<image_input> facts a probe finds)
 
+=item * C<verification>
+
+=item * C<engine.auth>
+
+=item * C<extends> and C<provider_name> in the file of an engine that has a
+class of its own (C<openai.yaml>): the class says what it extends and how it
+is named. For an engine of your own name they work, see L</AN ENGINE OF YOUR
+OWN NAME>. C<extends> there is only a check; C<provider_name> only names the
+provider in traces and manifests.
+
 =back
 
-Do not rely on them. A file with all six on a C<vLLM> engine leaves its url, its
-model, its C<image_input> and its sizes as they were (checked).
+Do not rely on them. What B<does> work in the C<engine> section is
+C<base_url> and C<dialect>, in every engine's file:
+
+=over 4
+
+=item * C<engine.base_url> is the engine's url below C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_URL>
+and the constructor C<url>. The key rule of L</API keys and the url rule>
+applies to it. Userinfo (C<user:pw@>), a query or a fragment in it are refused
+when the file is loaded; C<http://> is accepted.
+
+=item * C<engine.dialect> is checked when the engine is built: the wire
+vocabulary of L<Langertha::Manifest> (C<openai-chat>, C<anthropic-compat>, ...) must
+be the one the engine speaks, else C<new> dies. It never switches a dialect.
+
+    Langertha::Config: $XDG_CONFIG_HOME/langertha/engines/openai.yaml:
+    engine.dialect is 'anthropic', but Langertha::Engine::OpenAI speaks 'openai-chat'
+
+An engine that has no such dialect (C<Virtual>, C<Mock>) refuses any
+C<dialect>: C<... speaks no manifest dialect>.
+
+=back
 
 =head2 Sections that are refused
 
 =over 4
 
-=item * C<errors> - how a failure is classified is code, not data. Set
-C<classification_rules> in your own subclass of L<Langertha::Error>; see
+=item * C<errors> - how a failure is classified is code, not data. Override the rules
+in your own subclass of L<Langertha::Error> and construct the engine with
+C<< error_class => 'My::Error' >>; see
 L<Langertha::Manual::Errors/CHANGING THE CLASSIFICATION>.
 
 =item * C<response_sizes> - the rule list is gone. Write the sizes as
@@ -628,6 +680,310 @@ C<defaults.response_size>, a number or a map (L</defaults>).
 =back
 
 Both are refused with a message that says so, with or without a C<+> or C<->.
+
+=head1 AN ENGINE OF YOUR OWN NAME
+
+A provider that speaks the wire of an engine Langertha ships (an OpenAI-style
+C</chat/completions> gateway, an Anthropic-style C</v1/messages> shim) needs no
+C<.pm> file. You write the file, choose a name and ask for the engine:
+
+    my $engine = Langertha->engine( 'OpenAI', 'MyGateway', %args );
+
+The first argument is the base, as for C<< Langertha->new_engine >> (a short
+name or a class name). The second is B<your> name. C<%args> go to the
+constructor. This is the simplest way to add a provider; the other ways, with
+code, are on L<Langertha::Manual::Engines>.
+
+=head2 What you get
+
+    print ref $engine;                                 # Langertha::Engine::Configured::MyGateway
+    print $engine->isa('Langertha::Engine::OpenAI');   # 1
+
+The first call makes the class C<Langertha::Engine::Configured::MyGateway>, an
+immutable subclass of the base. A later call with the same name and base reuses
+it. Everything the base can do, the engine can do; what differs is what it
+reads: the file, the variables and the key of its own name (below), and the
+name it gives the provider in traces and manifests. C<< Langertha->engine >>
+with a base that is not loaded loads it; the class is made by
+L<Langertha::Config/own_engine_class>.
+
+=head2 The file
+
+The file is the file of the own name, lower-cased, in the place of every other
+file (L</WHERE THE FILES LIVE>):
+
+    ~/.config/langertha/engines/mygateway.yaml
+
+One complete example. It uses every key that is special to an engine of your
+own name, and one of each section of L</THE FILE FORMAT>:
+
+    langertha_engine: 1
+    extends: OpenAI
+    provider_name: my-gateway
+    engine:
+      dialect: openai-chat
+      base_url: https://llm.example.com/v1
+    defaults:
+      model: my-model
+      response_size: 1500
+    +capabilities:
+      - match: my-model
+        image_input: false
+    +reasoning_profiles:
+      - match: /^my-/
+        like: gpt-5.6-terra
+
+=over 4
+
+=item * C<extends> names the base. It must be the base you pass (the short name
+or the class name), else the engine dies naming both. It is a check, not a way
+to choose the base.
+
+=item * C<provider_name> is how traces and manifests name the provider; see
+L</The provider name>. Without it, the own name lower-cased (C<mygateway>).
+
+=item * C<engine.base_url> is the url of the provider. Without it, the base's
+own url (here C<https://api.openai.com/v1>: you have not moved anything, but you
+have an engine with its own key).
+
+=item * C<engine.dialect> must be the dialect the base speaks (L</Sections that
+do nothing yet>), else the engine dies. The words are those of
+L<Langertha::Manifest>: C<openai-chat> for an C<OpenAI>-based engine,
+C<anthropic-compat> for C<AnthropicBase>.
+
+=item * C<defaults>, C<+capabilities>, C<+reasoning_profiles>,
+C<+static_models> and the others work as they do for a shipped engine, for this
+class only. The rules above are not the base's: the base keeps claiming
+C<image_input> for C<my-model>, your engine does not, and
+C<my-model> is a reasoning model to your engine and an unknown one to the base.
+
+=back
+
+Run it, with the key in the variable of the own name and a reasoning effort on
+the engine:
+
+    $ENV{LANGERTHA_ENGINE_MYGATEWAY_API_KEY} = 'gw-key';
+    my $engine = Langertha->engine( 'OpenAI', 'MyGateway',
+      reasoning_effort => 'high', temperature => 0.2 );
+    my $request = $engine->chat_request( $engine->chat_messages('hi') );
+
+    print $request->method, ' ', $request->uri, "\n";
+    print 'Authorization: ', $request->header('Authorization'), "\n";
+    print $engine->chat_model, ' ', $engine->supports('image_input') ? 1 : 0, "\n";
+
+    POST https://llm.example.com/v1/chat/completions
+    Authorization: Bearer gw-key
+    my-model 0
+
+The request goes to the url of the file, with the own key and the own default
+model; the body has C<max_tokens> C<1500> (C<defaults.response_size>), the
+C<reasoning_effort> and no C<temperature>, because the profile says
+C<my-model> reasons like C<gpt-5.6-terra>, which takes only the default
+C<temperature> while it reasons. The engine says so once:
+
+    Langertha::Engine::Configured::MyGateway: dropping temperature=0.2 -- this
+    reasoning model rejects a non-default temperature while reasoning is active
+    (only the wire default 1 is accepted); pass reasoning_effort => 'none' to
+    keep it
+
+The same for an Anthropic-style shim: base C<AnthropicBase>, C<dialect:
+anthropic-compat>, and the url without the C</v1>:
+
+    engine:
+      dialect: anthropic-compat
+      base_url: https://shim.example.com
+
+    Langertha->engine( 'AnthropicBase', 'MyShim' )
+    # POST https://shim.example.com/v1/messages    x-api-key: <the key of MYSHIM>
+
+=head2 The key
+
+An engine of your own name reads the key from B<one> variable and one
+argument:
+
+=over 4
+
+=item * C<LANGERTHA_ENGINE_E<lt>OWNNAMEE<gt>_API_KEY> (C<LANGERTHA_ENGINE_MYGATEWAY_API_KEY>)
+
+=item * the constructor argument C<api_key>
+
+=back
+
+It never reads a variable of its base: not C<LANGERTHA_OPENAI_API_KEY>, not
+C<LANGERTHA_ENGINE_OPENAI_API_KEY>, also not when its url is the base's own
+built-in url (no file, or a file without C<base_url>). The reason is that the
+engine is another provider by construction: the key you have for OpenAI is not
+meant for it. The rule does not depend on the url, so a file that loses its
+C<base_url> cannot send the base's key somewhere by accident.
+
+A base whose key is optional or not needed (C<vLLM>, C<Virtual>) stays so.
+Fixed placeholders of a base (LM Studio's C<lmstudio>) stay too. C<< ->whisper >>
+of an C<OpenAI>-based engine carries the own key and url.
+
+Without a key the engine dies at the first use of the key, not in C<new>,
+and names the variable to set. With C<LANGERTHA_OPENAI_API_KEY> and
+C<LANGERTHA_ENGINE_OPENAI_API_KEY> both set:
+
+    my $engine = Langertha->engine( 'OpenAI', 'MyGateway' );   # builds
+    $engine->api_key;                                          # dies
+
+    Langertha::Engine::Configured::MyGateway requires
+    LANGERTHA_ENGINE_MYGATEWAY_API_KEY or api_key set at ...
+
+(An engine of your own name without a file works the same way: the base's
+built-in url and defaults, and the same message with its own name in it.)
+
+=head2 Only the own file applies
+
+The own name decides what the class reads. The base's file is B<not> read for
+it, and the own file is not read for the base:
+
+    # engines/openai.yaml      defaults: { model: gpt-5.6-luna }
+    # engines/mygateway.yaml   defaults: { model: acme-chat }, base_url: https://llm.acme.example/v1
+
+    $ENV{LANGERTHA_OPENAI_API_KEY}           = 'sk-provider-key';
+    $ENV{LANGERTHA_ENGINE_MYGATEWAY_API_KEY} = 'acme-token';
+
+    for my $engine ( Langertha->new_engine('OpenAI'), Langertha->engine( 'OpenAI', 'MyGateway' ) ) {
+      my $request = $engine->chat_request( $engine->chat_messages('hi') );
+      printf "%s  %s  %s  %s\n", ref $engine, $request->uri,
+        $request->header('Authorization'), $engine->chat_model;
+    }
+
+    Langertha::Engine::OpenAI  https://api.openai.com/v1/chat/completions  Bearer sk-provider-key  gpt-5.6-luna
+    Langertha::Engine::Configured::MyGateway  https://llm.acme.example/v1/chat/completions  Bearer acme-token  acme-chat
+
+Without an own file the engine is the base as its code has it: the base's
+built-in model and url, none of the base's file. The environment is the own
+one as well: C<LANGERTHA_ENGINE_MYGATEWAY_MODEL>, C<_URL>, C<_CONFIG> and
+C<_API_KEY>; and C<config_file> in the constructor names the own file. A
+subclass of the engine of your own name (written by hand, or made by a role
+added to an object at run time) is that engine: the same file, variables, key
+and provider name.
+
+=head2 Names and refusals
+
+The own name is a letter followed by letters and digits, at most 64 in all. It
+becomes a package name, a variable name and a file name, and nothing else is
+let through. It may not be the name of an installed engine (Langertha's or a
+C<LangerthaX::Engine::*> one), compared without regard to case, and a name
+means one base and one spelling per process. These die, at your C<engine> line:
+
+    Langertha->engine('OpenAI', 'my_gw')
+    Langertha::Config: the own name must be a letter followed by letters and digits, at most 64
+    characters (it becomes part of a package name, an environment variable and a file name); got 'my_gw'
+
+    Langertha->engine('OpenAI', 'Groq')
+    Langertha::Config: own name 'Groq' is the name of an installed engine (it would share its file
+    and environment variables); choose another
+
+    Langertha->engine('OpenAI')
+    Langertha->engine($base, $own_name, %args) takes an own name after the base, then key/value
+    pairs; to build a shipped engine use Langertha->new_engine($base, %args)
+
+    Langertha->engine('Anthropic', 'MyGateway')       # after MyGateway was made on OpenAI
+    Langertha::Config: own name 'MyGateway' already extends Langertha::Engine::OpenAI, not
+    Langertha::Engine::Anthropic
+
+    Langertha->engine('OpenAI', 'MYGATEWAY')          # after MyGateway
+    Langertha::Config: own name 'MYGATEWAY' is spelled 'MyGateway' already in this process; names
+    that differ only in case share the file and the environment variables
+
+    Langertha->engine('Langertha::Engine::Configured::MyGateway', 'OnTop')
+    Langertha::Config: Langertha::Engine::Configured::MyGateway is itself a config-only engine
+    (extending Langertha::Engine::OpenAI); extend that base instead of 'OnTop'
+
+A base that is not an engine of this library, or is one that reads no
+configuration, dies the same way (C<Engine 'X' not found (tried: ...)>, C<...
+reads no configuration (it does not compose Langertha::Role::Configured) ...>).
+A file that disagrees with the base dies when the engine is built, naming the
+file:
+
+    # extends: Anthropic, and the base is OpenAI
+    Langertha::Config: $XDG_CONFIG_HOME/langertha/engines/mismatch.yaml: extends 'Anthropic', but
+    Langertha::Engine::Configured::Mismatch was made with the base Langertha::Engine::OpenAI
+
+    # engine.dialect: anthropic
+    Langertha::Config: $XDG_CONFIG_HOME/langertha/engines/mismatch.yaml: engine.dialect is
+    'anthropic', but Langertha::Engine::Configured::Mismatch speaks 'openai-chat'
+
+The value of C<extends> is only compared as text. A file never makes Perl load a
+module.
+
+=head2 The provider name
+
+Traces and manifests say which provider answered. For a shipped engine the
+library decides. For an engine of your own name it is the file's
+C<provider_name>, else the own name lower-cased:
+
+    # engines/mygateway.yaml has  provider_name: my-gateway
+    # engines/plain.yaml has no provider_name
+
+    Langertha::Trace::OTLP->provider_name($mygateway)        # my-gateway
+    Langertha::Trace::OTLP->provider_name($plain)            # plain
+    Langertha::Manifest::Builder->from_engine($mygateway)->provider_id   # my-gateway
+
+In a built OTLP payload the span of the engine carries
+C<gen_ai.provider.name=my-gateway> (the attributes of such a span:
+C<gen_ai.operation.name=chat>, C<gen_ai.provider.name=my-gateway>,
+C<gen_ai.request.model>, C<server.address=llm.example.com>, C<server.port=443>).
+The L<Langertha::Plugin::OTel> plugin uses the same name, and so does the
+manifest. A gateway under your own name is therefore its own provider
+in your traces, not C<openai>. (ADR 0041 and ADR 0029 hold the vocabulary.)
+
+C<provider_name> in the file of a shipped engine (C<openai.yaml>) changes
+nothing: the library's own name stays.
+
+=head2 A shipped engine's file can move its url too
+
+C<engine.base_url> is not only for engines of your own name. In
+C<openai.yaml> it moves C<Langertha::Engine::OpenAI>, below
+C<LANGERTHA_ENGINE_OPENAI_URL> and the constructor C<url>. And what moves the url
+takes the legacy key away, as the environment does (L</API keys and the url
+rule>):
+
+    # engines/openai.yaml:  engine: { base_url: https://proxy.example.com/v1 }
+    $ENV{LANGERTHA_OPENAI_API_KEY} = 'legacy-key';
+
+    my $openai = Langertha::Engine::OpenAI->new;
+    print $openai->url, "\n";      # https://proxy.example.com/v1
+    $openai->api_key;              # dies:
+
+    Langertha::Engine::OpenAI: the url comes from a configuration file and is not the engine's
+    built-in url, so LANGERTHA_OPENAI_API_KEY is not sent to it; set LANGERTHA_ENGINE_OPENAI_API_KEY
+    or pass api_key
+
+With C<LANGERTHA_ENGINE_OPENAI_API_KEY> set instead, that key is used. A file
+C<base_url> that is the built-in url (after the usual cleanup: C<https://API.openai.com:443/v1/>)
+keeps the legacy key.
+
+B<This is new on shipped engines.> If you had an C<openai.yaml> with an
+C<engine> section that you wrote while it did nothing, it now takes effect.
+
+=head2 What this does not protect you from
+
+=over 4
+
+=item * B<The key goes to the url of the file.>
+C<LANGERTHA_ENGINE_MYGATEWAY_API_KEY> is sent to the C<base_url> the file sets.
+What keeps that url yours is the check of L</WHICH FILES ARE REFUSED> (owner
+and mode); on Windows nothing is checked. Anyone who can write the file can
+send your key anywhere.
+
+=item * B<C<http://> is accepted> (a self-hosted gateway needs it), so a key
+can travel unencrypted. Userinfo, a query and a fragment in the url are
+refused.
+
+=item * B<A class lives as long as the process.> Every new own name is a new
+class that is never freed, and C<clear_cache> does not remove it (it makes the
+next engine read the file again). Take own names from your own code or
+configuration, never from request data.
+
+=item * B<The class exists after the call.> Another distribution that resolves
+an engine by class name (C<Langertha::Engine::Configured::MyGateway>) finds it
+only after C<< Langertha->engine >> ran in the same process.
+
+=back
 
 =head1 RECIPES
 
@@ -720,6 +1076,43 @@ instead of sending the provider's key to the proxy (see
 L</API keys and the url rule>). The warning about two differing key variables appears here, since both
 are set. Unset the old one to silence it.
 
+=head2 A gateway in front of OpenAI under its own name
+
+Your company runs C<https://llm.acme.example/v1>, which speaks the OpenAI
+wire, with its own models and its own token. You also call OpenAI itself in the
+same program, and must not mix the two keys up.
+
+    # ~/.config/langertha/engines/mygateway.yaml
+    langertha_engine: 1
+    extends: OpenAI
+    provider_name: acme-gateway
+    engine:
+      base_url: https://llm.acme.example/v1
+    defaults:
+      model: acme-chat
+
+    # the environment of the program
+    #   LANGERTHA_OPENAI_API_KEY=sk-provider-key
+    #   LANGERTHA_ENGINE_MYGATEWAY_API_KEY=acme-token
+
+    my $openai  = Langertha->new_engine('OpenAI');
+    my $gateway = Langertha->engine( 'OpenAI', 'MyGateway' );
+
+    for my $engine ( $openai, $gateway ) {
+      my $request = $engine->chat_request( $engine->chat_messages('hi') );
+      printf "%s  %s  %s  %s\n", ref $engine, $request->uri,
+        $request->header('Authorization'), $engine->chat_model;
+    }
+
+    Langertha::Engine::OpenAI  https://api.openai.com/v1/chat/completions  Bearer sk-provider-key  gpt-5.6-terra
+    Langertha::Engine::Configured::MyGateway  https://llm.acme.example/v1/chat/completions  Bearer acme-token  acme-chat
+
+Each engine has its own url, key and default model, and the gateway's traces
+say C<acme-gateway>. Without C<LANGERTHA_ENGINE_MYGATEWAY_API_KEY>, C<<
+$gateway->api_key >> dies naming it, however many OpenAI variables are set
+(L</The key>). Rules for the gateway's models go into the same file
+(L</The file>).
+
 =head1 TROUBLESHOOTING
 
 =head2 A rule has no effect
@@ -736,6 +1129,10 @@ says which of the three reasons applies.
 =item * C<-capabilities entry 'X' names no rule of E and removes nothing; the
 rules below it are named: ...> - the name does not match the way the rule is
 written. Copy one from the list.
+
+=item * C<-static_models entry 'X' names nothing of E and removes nothing; the
+entries below it are: ...> - the same for C<-static_models>, C<-models> and
+C<-learned>.
 
 =item * C<E has no capabilities table> or C<no reasoning_profiles table>, or
 C<E has no response size> - the engine does not read that section.
@@ -797,9 +1194,9 @@ C<maint/test> in the Langertha source does this for the whole suite.
 
 =head1 WHAT DOES NOT EXIST YET
 
-Engines that exist only as a file under an own name, and a script that
-generates the generated files, are planned and have no syntax yet. Do not
-write for them.
+The script that writes the generated files (C<langertha config update>) is
+planned and has no syntax yet. Do not write for it. The sections of
+L</Sections that do nothing yet> are parsed and have no effect.
 
 =head1 SEE ALSO
 

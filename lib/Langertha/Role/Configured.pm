@@ -178,8 +178,9 @@ C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_API_KEY> or a constructor C<api_key>, so a
 url someone else set cannot receive the key meant for the provider. "Not the
 built-in url" means any difference after canonicalization (scheme and host
 case, default port, a trailing slash), the path included. An engine that
-needs a key then croaks naming the variable to set; one whose key is
-optional sends none and warns. A C<url> passed to the constructor is the
+needs a key then croaks naming the variable to set, at the first use of the
+key (the key is built lazily: C<new> succeeds, the first request or the first
+read of C<api_key> croaks); one whose key is optional sends none and warns. A C<url> passed to the constructor is the
 caller's own choice and changes nothing.
 
 A config-only engine (L<Langertha/Config-only engines>) reads only
@@ -486,8 +487,9 @@ sub api_key_from_env {
 The key an engine reads from the environment: C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_API_KEY>,
 else the engine's own variable C<$legacy> (C<undef> for an engine that has
 none) - unless the url came from the environment or a file and differs from
-the built-in one (see L</API keys>): then a required key croaks and an
-optional one is C<undef> with a warning. Returns C<undef> when nothing is set.
+the built-in one (see L</API keys>): then a required key croaks (when the
+key is first used, not in C<new>) and an optional one is C<undef> with a
+warning. Returns C<undef> when nothing is set.
 Every C<_build_api_key> in the distribution goes through it.
 
 =cut
