@@ -401,7 +401,7 @@ sub simple_chat_stream {
   my ( $self, $callback, @messages ) = @_;
   my $engine = $self->_assert_chat_engine;
   croak ref($engine) . " does not support streaming"
-    unless $engine->can('chat_stream_request');
+    unless $engine->_can_stream;
   croak "simple_chat_stream requires a callback as first argument"
     unless ref $callback eq 'CODE';
   $self->_warn_model_override( 'simple_chat_stream', 1 );
@@ -447,7 +447,7 @@ async sub simple_chat_stream_realtime_f {
   my ( $self, $callback, @messages ) = @_;
   my $engine = $self->_assert_chat_engine;
   croak ref($engine) . " does not support streaming"
-    unless $engine->can('chat_stream_request');
+    unless $engine->_can_stream;
   croak "simple_chat_stream_realtime_f takes a callback or undef as first argument"
     if defined $callback && ref $callback ne 'CODE';
   $self->_warn_model_override( 'simple_chat_stream_realtime_f', 1 );

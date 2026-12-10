@@ -577,10 +577,21 @@ C<< <engine class> request failed: ... >> text).
 
 =cut
 
+# The one streaming gate (karr k461, ADR 0002): every streaming entry point,
+# Langertha::Chat's included, refuses before it builds a request unless this
+# is true. The capability registry decides; an engine that clears `streaming`
+# (OpenAIResponses) refuses although it inherits a chat_stream_request from
+# its envelope role. can() stays for a composer of Role::Streaming that has no
+# request builder.
+sub _can_stream {
+  my ( $self ) = @_;
+  return $self->supports('streaming') && $self->can('chat_stream_request');
+}
+
 sub chat_stream {
   my ( $self, @messages ) = @_;
   croak "".(ref $self)." does not support streaming"
-    unless $self->can('chat_stream_request');
+    unless $self->_can_stream;
   return $self->chat_stream_request($self->chat_messages(@messages));
 }
 
@@ -588,9 +599,12 @@ sub chat_stream {
 
     my $request = $engine->chat_stream(@messages);
 
-Builds and returns a streaming chat HTTP request object. Croaks if the engine
-does not implement C<chat_stream_request>. Use L</simple_chat_stream> or
-L</simple_chat_stream_iterator> to execute the request.
+Builds and returns a streaming chat HTTP request object. Croaks
+C<< <engine class> does not support streaming >> when
+C<< $engine->supports('streaming') >> is false (or the engine has no
+C<chat_stream_request>); every streaming method refuses the same way before it
+sends anything. Use L</simple_chat_stream> or L</simple_chat_stream_iterator>
+to execute the request.
 
 =cut
 
@@ -598,8 +612,8 @@ sub simple_chat_stream {
   my ( $self, $callback, @messages ) = @_;
   croak "simple_chat_stream requires a callback as first argument"
     unless ref $callback eq 'CODE';
-  $log->debugf("[%s] simple_chat_stream (%s format)", ref $self, $self->stream_format);
   my $request = $self->chat_stream(@messages);
+  $log->debugf("[%s] simple_chat_stream (%s format)", ref $self, $self->stream_format);
   my ( $chunks, $timing ) = $self->execute_streaming_request($request, $callback);
   $log->debugf("[%s] Stream completed: %d chunks (%.3fs)",
     ref $self, scalar @$chunks, $timing->{total_seconds} // 0);
@@ -1417,7 +1431,7 @@ async sub chat_stream_realtime_f {
   my @messages = ref $messages eq 'ARRAY' ? @$messages : ($messages);
 
   croak "".(ref $self)." does not support streaming"
-    unless $self->can('chat_stream_request');
+    unless $self->_can_stream;
 
   # Before any decision is taken for chat_model (karr k352).
   $self->_warn_model_override( 'chat_stream_realtime_f', \%opts, 1 );
@@ -1461,6 +1475,10 @@ async sub chat_stream_realtime_f {
 # before the call can fail on it.
 async sub _stream_request_realtime_f {
   my ( $self, $request, %args ) = @_;
+  # The async counterpart of Role::HTTP's _execute_streaming_request gate
+  # (karr k461): no stream goes out for an engine that clears `streaming`.
+  croak "".(ref $self)." does not support streaming"
+    unless $self->supports('streaming');
   my $chunk_callback  = $args{chunk_callback};
   my $hermes_prompted = $args{hermes_prompted};
   my @all_chunks;
@@ -1964,6 +1982,11 @@ per-chunk C<thinking> deltas by L</aggregate_thinking> so it matches the native
 L<Langertha::Response/thinking> of the non-streaming L</chat_f> on the same
 engine and prompt. The trailing element is additive: callers destructuring only
 the first three keep working.
+
+On an engine where C<< supports('streaming') >> is false the returned future
+fails with the plain message C<< <engine class> does not support streaming >>
+before any request is built or sent; the streaming methods of
+L<Langertha::Chat> refuse the same way.
 
 If C<chunk_callback> dies, or a stream line cannot be parsed, the returned
 future B<fails> with that exception on every HTTP backend, and no further

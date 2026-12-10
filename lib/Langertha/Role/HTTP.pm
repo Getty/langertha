@@ -851,6 +851,11 @@ sub _execute_streaming_request {
 
   croak "execute_streaming_request requires Langertha::Role::Streaming"
     unless $self->does('Langertha::Role::Streaming');
+  # The capability registry decides here too (karr k461): a request built by
+  # hand with chat_stream_request is not sent for an engine that clears
+  # `streaming` (OpenAIResponses).
+  croak "".(ref $self)." does not support streaming"
+    if $self->can('supports') && !$self->supports('streaming');
 
   my $t0 = [gettimeofday];
   my $response = $self->user_agent->request($request);
@@ -881,7 +886,9 @@ sub _execute_streaming_request {
 
 Executes a streaming HTTP request synchronously using L<LWP::UserAgent> and
 delegates stream parsing to L<Langertha::Role::Streaming/process_stream_data>.
-Requires the engine to also compose L<Langertha::Role::Streaming>. The
+Requires the engine to also compose L<Langertha::Role::Streaming>, and croaks
+C<< <engine class> does not support streaming >> without sending when
+C<< $engine->supports('streaming') >> is false. The
 response's rate limit headers replace the engine's rate limit first, as in
 L</parse_response>. On a non-success response throws a L<Langertha::Error> whose text is the HTTP
 status line and the provider's response body (whitespace-collapsed and

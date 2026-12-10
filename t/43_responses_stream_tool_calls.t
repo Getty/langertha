@@ -48,6 +48,12 @@ my ($ws_item)   = grep { $_->{type} eq 'web_search_call' } @{ $capture->{output}
     use Moose;
     extends q{Langertha::Engine::OpenAIResponses};
     sub stream_format { q{sse} }
+    # The streaming entry points ask the registry (karr k461), so a consumer
+    # that streams says so.
+    around engine_capabilities => sub {
+        my ( $orig, $self, @rest ) = @_;
+        return { %{ $self->$orig(@rest) }, streaming => 1 };
+    };
     __PACKAGE__->meta->make_immutable;
 }
 

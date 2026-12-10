@@ -809,7 +809,10 @@ sub chat_stream_request {
     my $request = $engine->chat_stream_request($messages, %extra);
 
 Builds a streaming (C<stream => true>) Open-Responses request. Returns an HTTP
-request object for streaming execution.
+request object for streaming execution. On an engine that clears the
+C<streaming> capability (L<Langertha::Engine::OpenAIResponses>) the request
+still builds, but L<Langertha::Role::HTTP/execute_streaming_request> and the
+streaming chat methods refuse to send it.
 
 =cut
 

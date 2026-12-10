@@ -40,6 +40,13 @@ Revision history for Langertha
     - Still plain errors: the /metrics scrape, Langfuse delivery, the
       Content::Image URL fetch, and argument and usage errors.
 
+    - Every streaming method (simple_chat_stream*, chat_stream*,
+      execute_streaming_request, and those of Langertha::Chat) refuses
+      with "... does not support streaming" when supports('streaming') is
+      false, before any request goes out. OpenAIResponses used to send
+      the request anyway, and AKI's simple_chat_stream died with an
+      unrelated error.
+
     - Engine configuration as data, first part: a file
       ~/.config/langertha/engines/<name>.yaml (or under $XDG_CONFIG_HOME;
       a generated file under generated/<name>.yaml below it; or an
