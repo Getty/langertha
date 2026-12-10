@@ -1,0 +1,15 @@
+---
+class: standard
+created: 2026-12-10T06:16:10Z
+id: 465
+priority: low
+status: backlog
+tags:
+- docs
+- pod
+title: 'lib/Langertha.pm is very long: move its prose into Langertha::Manual pages
+  and keep the catalogue'
+updated: 2026-12-10T06:16:10Z
+---
+
+Follow-up to k459 (2026-12-10). The Manual now holds Engines, Capabilities, Tools, Streaming, Reasoning, Async. lib/Langertha.pm still carries the long-form explanations; decide page by page what moves, keep the engine/role catalogue (t/79_pod_catalogue.t guards it) and link the Manual from the top. Candidates for further pages, not decided: Multimodal, SelfHosted, Testing, Observability, Security, Upgrading, Cookbook.
