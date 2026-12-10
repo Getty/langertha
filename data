@@ -1,0 +1,16 @@
+---
+class: standard
+created: 2026-12-10T08:54:21Z
+id: 471
+priority: medium
+status: backlog
+tags:
+- llm
+- risk
+- wire
+- tools
+title: 'Perplexity Agent API schema now lists tool_choice: re-check the k213 clearing'
+updated: 2026-12-10T08:54:21Z
+---
+
+From the llm-advisor check for k462 (2026-12-10, docs.perplexity.ai/api-reference/agent-post, documentation-derived). The Agent schema lists `tool_choice` (and `prompt_cache_key`). `Engine::Perplexity` clears `tool_choice` (k213, ~Perplexity.pm:314) because the API rejected it then. Verify live (needs approval) and either restore the capability or record that the schema and the server disagree.
