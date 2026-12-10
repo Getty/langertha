@@ -1,0 +1,30 @@
+---
+claimed_at: 2026-12-10T08:48:50Z
+claimed_by: claude
+class: standard
+completed: 2026-12-10T08:48:50Z
+created: 2026-12-10T06:16:02Z
+id: 464
+priority: medium
+started: 2026-12-10T07:54:57Z
+status: done
+tags:
+- tests
+- config
+- '0.600'
+title: A plain prove / dzil test reads the developer's own ~/.config/langertha and
+  LANGERTHA_ENGINE_* variables; only maint/test isolates
+updated: 2026-12-10T08:48:50Z
+---
+
+From the k446 phase 1-3 review (2026-12-10). maint/test points XDG_CONFIG_HOME at an empty directory and refuses while LANGERTHA_ENGINE_* is set. prove -lr t/ and dzil test (and so dzil release on the maintainer machine) do neither: with an engines/<name>.yaml in place the existing tests run against it and can fail or pass for the wrong reason. No cheap guard was found that covers the ~260 existing test files (.proverc -M loads into prove itself, a t/lib helper only protects files that load it). Options to weigh: a dist.ini / dzil test hook that sets XDG_CONFIG_HOME, an environment switch the lookup honours first (e.g. LANGERTHA_CONFIG_DIR, or LANGERTHA_NO_CONFIG=1) set in a .proverc-loaded way or by the CI workflow, or a guard test that fails loudly when a real config directory or LANGERTHA_ENGINE_* is visible. The min-perl CI job is unaffected (fresh container).
+
+2026-12-10 08:01 Repro (plain prove -lr -j8 t/, network-less namespace, scratch XDG_CONFIG_HOME): hostile files (openai/anthropic/gemini/ollama/vllm yaml) + 5 LANGERTHA_ENGINE_* vars -> 26 of 285 files fail (incl. 47_reasoning_capability_gate 268 subtests, config tests 15_config_*/97_config_*). Clean: 285 files PASS. Plan: t/lib/Test/ConfigIsolation.pm (load-time: XDG_CONFIG_HOME -> fresh empty tempdir, delete LANGERTHA_ENGINE_*), one line inserted in every t/*.t, guard t/00_config_isolation.t.
+
+2026-12-10 08:12 Baseline failing files (excl. the new guard): files+env 25, files only 20, env only 12, unsafe-perm file 114, YAML syntax error 64, legacy LANGERTHA_<NAME>_API_KEY (25 dummies) 4 (15_config_api_key, 10_engine_hierarchy, 11_basic_auth, 65_tool_calling_vllm). Also found: 'delete local $ENV{$_} for grep {...} keys %ENV;' is a no-op in 13 config test files (the local is undone per iteration) - their own isolation never worked; the helper makes it moot. Helper now also deletes legacy LANGERTHA_<NAME>_API_KEY. Line inserted in all 285 t/*.t by script.
+
+2026-12-10 08:25 Done, commit-ready (not committed). New t/lib/Test/ConfigIsolation.pm (on load: XDG_CONFIG_HOME -> fresh empty 0700 tempdir, deletes LANGERTHA_ENGINE_* and legacy LANGERTHA_<NAME>_API_KEY; TEST_LANGERTHA_* untouched) + guard t/00_config_isolation.t (recursive scan, line before any Langertha module, plus functional checks). One identical line inserted by script after 'use warnings;' in all 285 t/*.t. Verified: plain prove -lr -j8 t/ under hostile files+env / unsafe-perm file / YAML syntax error / legacy keys: 0 failing, 286 files 14105 tests (= maint/test); before 25/114/64/4 failing files. maint/test PASS 286/14105, 14 live files skipped + 2 partial skips. Guard red shown (missing, commented, after use Langertha, new subdir file). Dist-like copy (lib+t+bin) passes; dzil build not run. Helper checked on perl 5.24.4. perlcritic clean. maint/test refusal kept. Drift: 'delete local $ENV{$_} for ...' no-op in 13 config tests (moot now).
+
+2026-12-10 08:45 Review fixes done, commit-ready. (1) Guard scan runs only in a git checkout (-e t/../.git, file or dir), else skip with reason; built-layout repro with fake t/author-pod-syntax.t and no .git: red before, 2 skips + PASS after; .git-as-file case scans. dzil test not runnable here. (2) Guard starts a child perl with dummy LANGERTHA_ENGINE_X_*, LANGERTHA_FOO_API_KEY, LANGFUSE_* and near-miss/unrelated vars, foreign XDG; sabotage (deletion commented, XDG line commented, LANGFUSE_ dropped) each red. (3) Helper deletes LANGFUSE_* prefix; 72_langfuse (8) and 94_plugin_langfuse (2) red with dummies before, green after. OTEL_ left, noted. (4) 13 no-op delete-local lines removed (all file-scope headers, nothing set before them). maint/test PASS 286/14109, 14 live skips + 2 partial. Combined hostile plain prove in namespace: 0 failing, 286/14109. 97_config_files 54-55 only fail under root-mapped unshare -rn (artifact), pass mapped to uid 1001. perlcritic clean.
+
+2026-12-10 08:48 Committed 8983e0d. Open point: built-distribution path only simulated; the maintainer's dzil test before the release is the real check - if t/00_config_isolation.t is red there, the scan guard (-e t/../.git) is the place
