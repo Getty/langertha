@@ -1,0 +1,28 @@
+---
+claimed_at: 2026-12-10T06:31:38Z
+claimed_by: claude
+class: standard
+completed: 2026-12-10T06:31:38Z
+created: 2026-12-10T05:19:44Z
+id: 461
+priority: medium
+started: 2026-12-10T05:42:37Z
+status: done
+tags:
+- bug
+- streaming
+- '0.600'
+title: 'OpenAIResponses: supports(''streaming'') is false, but chat_stream_realtime_f
+  and simple_chat_stream do not refuse and send a request'
+updated: 2026-12-10T06:31:38Z
+---
+
+Found while writing Langertha::Manual::Streaming (k459, 2026-12-10). The croak "does not support streaming" is gated on can(chat_stream_request); OpenAIResponses inherits that method from Role::ResponsesCompatible, so the call goes out (observed: a dummy-key call reached the provider and came back 401). AKI refuses as intended. Decide: gate the refusal on supports(streaming) instead of can(), or make Responses streaming real. Check Perplexity (same role) and every other engine whose streaming flag is false. Regression test per engine with the flag off.
+
+2026-12-10 05:46 Inventory (stub transport, all Chat engines x 8 streaming entry points): only AKI and OpenAIResponses report supports(streaming)=0. AKI refuses everywhere (but simple_chat_stream dies with 'Can't locate object method stream_format' from the debug log before the refusal). OpenAIResponses (flag 0, can(chat_stream_request)=1 via ResponsesCompatible) SENDS on every entry point. Perplexity flag 1, streams via /v1/agent, consistent. No flag-true-but-refuses row. Fix: one predicate _can_stream in Role::Chat = supports(streaming) && can(chat_stream_request), used by chat_stream, chat_stream_realtime_f and Langertha::Chat's two entry points; message text unchanged. Red test t/44_streaming_capability_gate.t written and failing for the stated reason.
+
+2026-12-10 06:02 Done: Role::Chat gains private _can_stream = supports('streaming') && can('chat_stream_request'); chat_stream, chat_stream_realtime_f and Langertha::Chat simple_chat_stream / simple_chat_stream_realtime_f refuse through it (message text unchanged: '<ref> does not support streaming'; sync croak on sync methods, failed Future with the plain string on _f — as before, no Langertha::Error). simple_chat_stream now builds the request before its debug log, so AKI refuses with the message instead of dying on stream_format. Test t/44_streaming_capability_gate.t (new, staged): every Chat engine x 8 entry points against recording transports (sync UA + MockAsyncHTTP, closed port) — flag false refuses with no request, flag true reaches the transport; runtime role clearing streaming makes OpenAI refuse. Red before the fix on OpenAIResponses (all 8 sent), the runtime-role case and AKI simple_chat_stream. t/43_responses_stream_tool_calls.t fixture subclass now also claims streaming (it restores the stream on purpose). maint/test: PASS 281 files, 14 live t/8x skipped. perlcritic clean. Manual/Streaming.pod lines 80 and 258-266 need revisiting (not edited, per brief).
+
+2026-12-10 06:25 Review follow-ups done: (1) execute_streaming_request (Role::HTTP::_execute_streaming_request) and the async runner Role::Chat::_stream_request_realtime_f refuse with '<ref> does not support streaming' unless supports(streaming) (sync croak / failed Future); no other in-lib or sibling caller of the low-level methods (knarr only checks can(chat_stream_request) as a fallback when supports is missing). POD of execute_streaming_request and ResponsesCompatible chat_stream_request updated. (2) t/44 now covers a flag-on engine with no builder (AKI subclass + Role::Streaming): refusal, not Can't locate. Red first: both new subtests failed before the change (low-level path sent 1 request; builderless gave Can't locate object method with _can_stream reduced to supports). maint/test: 2 t/15_config_* failures in a full run, green on rerun (other agent's files mid-edit); my files green. perlcritic clean.
+
+Committed bdc90d5
