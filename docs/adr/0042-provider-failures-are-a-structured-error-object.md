@@ -4,7 +4,7 @@
 - Date: 2026-12-10
 - Tags: errors, http, observability, public-api, siblings, security
 - Cross-links: ADR 0022, ADR 0028, ADR 0029, ADR 0036, ADR 0041
-- karr: k389 (from langertha-holmgang k16, k9; phase 2 k454; rule configuration k446)
+- karr: k389 (from langertha-holmgang k16, k9; phase 2 k454; rule configuration k446; public `error_class` k466)
 
 ## Context
 
@@ -39,6 +39,8 @@ The text is pinned: about 236 test assertions in core and holmgang's regexes mat
    `choices[0].error` or `finish_reason` `error`, an Ollama NDJSON `error` line). Caller-usage
    croaks stay plain croaks. The engine picks the class through an overridable `_error_class`
    on `Role::HTTP`; a sibling builds its own subclass rather than a parallel hierarchy.
+   *(Since k466 the public way is the constructor argument `error_class`; `_error_class`
+   returns it. See the Update (k466) below.)*
 
 2. **It stringifies byte-identically to the old text, location included.** The object holds
    `message` (the old text without location) and `location`. `throw` replaces a former
@@ -137,7 +139,8 @@ The text is pinned: about 236 test assertions in core and holmgang's regexes mat
   rules can be loaded from user configuration (k446) without a release, merged ahead of the
   built-in ones, and validated before use. Codes before prose before status puts the most
   reliable signal first. *(The configuration half was dropped on 2026-12-10: see the k460
-  Update. The rules stay data inside code, and a subclass changes them.)*
+  Update. The rules stay data inside code, and a subclass changes them; an engine is told to
+throw the subclass through `error_class`, see the Update (k466).)*
 - **Why prose is fenced in.** A body can echo the user's input; matching prose against it
   would classify a prompt that mentions "maximum context length" as `context_exceeded`.
   Restricting prose to the provider's message field, anchoring it on words and gating it on
@@ -339,7 +342,81 @@ Landed in `a332a21`, 2026-12-10, before any release.
    phase 6 of k446 (per-engine error rules) is dropped. The rules stay the plain data of
    `default_rules`, compiled once per class. To classify differently, subclass
    `Langertha::Error` and override `classification_rules` or `default_rules`; the engine picks
-   the class through `_error_class` (Decision 1). The POD of `default_rules` says that the
+   the class through `_error_class` (Decision 1). *(That hook was private and undocumented, so
+   there was no public way yet; see the Update (k466) below.)* The POD of `default_rules` says that the
    configuration file has no section for them. This withdraws the configuration half of
    Decision 8's rationale and the k446 Future-work bullet. The rules are still data, so the
    matching stays validated and free of code references, but they ship with a release.
+
+## Update (k466 — `error_class` is the public way to make an engine throw a subclass)
+
+2026-12-10, landed in `d58e548`, before any release.
+
+The k460 Update made "subclass `Langertha::Error`" the only way to change the classification,
+and `Config::Engine` told users so when it refused an `errors` section. But the only way to
+make an engine throw that subclass was the private, undocumented, untested `_error_class`
+hook of Decision 1. The advice had no public mechanism behind it. Found while writing
+`Langertha::Manual::Errors` (k459).
+
+1. **`error_class` is a public constructor argument on `Role::HTTP`.** A `Str`, default
+   `Langertha::Error`. `_error_class` stays the one internal accessor that every builder calls
+   (the HTTP non-2xx, transport, in-body, stream and parse paths, and the model probe in
+   `Role::Capabilities`); it now returns the attribute. An engine subclass that overrides
+   `_error_class`, as before the attribute existed, still wins. *Why:* every builder already
+   went through `_error_class`, so the attribute only had to feed that one method. No call
+   site changed. Keeping the override working costs nothing. A sibling search found no caller
+   of `_error_class` in raider, holmgang, knarr or skeid, so the compatibility is a precaution
+   (the implementer's finding, k466 card).
+
+2. **Constructor only, and the class must already be loaded.** No engine-file key and no
+   environment variable (ADR 0043: no `errors` section, and the ENV layer reads only named
+   parameters such as `MODEL`, `URL`, `API_KEY`). A class name is refused unless the class is
+   loaded. The check looks up the symbol table without creating it, so nothing is ever loaded
+   by name. *Why:* a configuration file must never choose code, and a class name that gets
+   loaded is code chosen by whoever wrote the name. A constructor argument is not always the
+   caller's own literal either. The siblings forward configuration-derived hashes into engine
+   constructors (raider's engine args, holmgang's `--option`). With "loaded only", the worst
+   such a hash can do is pick another `Langertha::Error` subclass the program has already
+   loaded. It cannot pull in a module.
+
+3. **Checked at construction, rules included.** When `error_class` is passed (the default is
+   not checked), the trigger refuses, each with its own message and croaking at the line that
+   called `new` (`Langertha::Config->croak_at_caller`): a value that is not a class name, a
+   class that is not loaded, a class that is not a `Langertha::Error` subclass, and a class
+   whose rules do not compile. The rules are compiled by `_compiled_rules` on the **class**,
+   once per class, and the result is cached for every later error. *Why:* a broken rule should
+   stop the constructor, with the rule's own error, rather than surface at the first failed
+   call, possibly in production, inside a Future. The consequence is a contract on subclasses:
+   `classification_rules` and `default_rules` run without an error instance, so they cannot
+   depend on one error's data. That was already true of the per-class cache of Decision 8; it
+   is now enforced at construction. *(That this only states an existing constraint is my
+   inference from the cache.)*
+
+4. **It follows the engine.** Clones (`clone_object`, which the per-request model probe uses),
+   config-only engines (`Langertha->engine('Base','OwnName',…)`), engines with roles applied
+   at runtime, and the engines an engine builds from itself: `OpenAI->whisper`,
+   `Ollama->openai`, `LMStudio->openai` / `->anthropic`, `AKI->openai` / `->anthropic`. An
+   explicit `error_class` passed to such a builder wins. `t/92_error_class.t` finds every
+   literal `Langertha::Engine::X->new(` inside a sub of `lib/Langertha/Engine/*.pm` (POD
+   stripped), asserts that the list equals its cases, and checks that each carries the
+   attribute. *Why:* a derived engine that drops the attribute would quietly throw the base
+   class. The review found exactly that on `AKI->anthropic`. Finding the builders by
+   enumeration means a new one fails the test instead of being forgotten.
+
+5. **Unchanged.**
+   - A failure without an HTTP answer is still kind `transport`, with `is_retryable` decided
+     from its cause (k454 Update 5). The subclass is thrown there too, but its rules are not
+     asked.
+   - The text stays byte-identical (Decision 2). A subclass changes `kind` and `is_retryable`,
+     not the string, unless it overrides `as_string` itself.
+   - What stays plain stays plain (k454 Update 8): the `/metrics` scrape, Langfuse delivery,
+     the `Content::Image` fetch, the caller's own exception and the caller-usage croaks.
+     `error_class` does not reach them.
+   - There is still no configuration path for the rules (k460 Update 3). The `Config::Engine`
+     refusal of an `errors` section now names `error_class` as the way.
+
+Pinned by `t/92_error_class.t`: the subclass is thrown, with the base class's text, on every
+failure path and on both transports, through `Langertha::Chat`, `Langertha::Embedder`, the
+failure hook and the OTel span. The refusals, their messages and their caller location are
+tested, and so are the `_error_class` override and the derived engines. `t/97_config_engine.t`
+pins the refusal message.
