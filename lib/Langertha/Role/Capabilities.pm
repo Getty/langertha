@@ -87,6 +87,17 @@ my %ROLE_TO_CAPS = (
   'Langertha::Role::ToolResultPDF'    => [qw( tool_result_pdf )],
 );
 
+# Every flag name a configuration file may name (Langertha::Config::Engine
+# validates its capability rules against it, k446): the flags of the role map
+# plus thinking_budget, which only Gemini's layer 2 sets. A plain function,
+# private: the map itself stays lexical to this file (ADR 0002).
+sub _capability_names {
+  my %names = ( thinking_budget => 1 );
+  $names{$_} = 1 for map { @$_ } values %ROLE_TO_CAPS;
+  my @names = sort keys %names;
+  return @names;
+}
+
 sub engine_capabilities {
   my ($self) = @_;
   my %caps;

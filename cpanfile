@@ -29,7 +29,7 @@ requires 'Path::Tiny';
 requires 'Time::HiRes';
 requires 'Time::Moment';
 requires 'URI';
-requires 'YAML::PP';   # boolean => 'JSON::PP' loads JSON::PP: core since perl 5.14, and a JSON::MaybeXS prereq
+requires 'YAML::PP', '0.026';   # duplicate_keys option (0.026; Langertha::Config sets it and cyclic_refs explicitly). boolean => 'JSON::PP' loads JSON::PP: core since perl 5.14, and a JSON::MaybeXS prereq
 
 # The async _f transport is optional: without these Langertha falls back to a
 # synchronous LWP client (Langertha::Role::AsyncHTTP -> Langertha::Request::SyncHTTP),

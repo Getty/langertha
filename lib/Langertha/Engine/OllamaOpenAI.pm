@@ -78,7 +78,8 @@ sub api_key_env { 'LANGERTHA_OLLAMA_API_KEY' }
 sub api_key_required { 0 }
 
 sub _build_api_key {
-  return $ENV{LANGERTHA_OLLAMA_API_KEY};
+  my ( $self ) = @_;
+  return $self->api_key_from_env('LANGERTHA_OLLAMA_API_KEY');
 }
 
 =attr api_key

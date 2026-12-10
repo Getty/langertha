@@ -25,6 +25,8 @@ has embedding_model => (
 sub _build_embedding_model {
   my ( $self ) = @_;
   croak "".(ref $self)." can't handle models!" unless $self->does('Langertha::Role::Models');
+  my $configured = $self->can('config_default') ? $self->config_default('embedding_model') : undef;
+  return $configured if defined $configured;
   return $self->model unless $self->can('default_embedding_model');
   my $default = $self->default_embedding_model;
   return $default if defined $default;
@@ -34,12 +36,17 @@ sub _build_embedding_model {
   my $model = $self->model;
   return undef unless defined $model;
   return undef if $self->can('default_model') && $model eq $self->default_model;
+  # A configured default model is the engine's default too, not the caller's
+  # choice (k446).
+  my $default_model = $self->can('config_default') ? $self->config_default('model') : undef;
+  return undef if defined $default_model && $model eq $default_model;
   return $model;
 }
 
 =attr embedding_model
 
-The model name to use for embedding requests. Lazily defaults to
+The model name to use for embedding requests. Lazily defaults to the
+configured C<defaults.embedding_model> (L<Langertha::Role::Configured>), else
 C<default_embedding_model> if the engine provides it, otherwise falls back
 to the general C<model> attribute from L<Langertha::Role::Models>.
 

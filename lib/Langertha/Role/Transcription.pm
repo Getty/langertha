@@ -25,14 +25,17 @@ has transcription_model => (
 sub _build_transcription_model {
   my ( $self ) = @_;
   croak "".(ref $self)." can't handle models!" unless $self->does('Langertha::Role::Models');
+  my $configured = $self->can('config_default') ? $self->config_default('transcription_model') : undef;
+  return $configured if defined $configured;
   return $self->default_transcription_model if $self->can('default_transcription_model');
   return $self->model;
 }
 
 =attr transcription_model
 
-The model name to use for transcription requests. Lazily defaults to
-C<default_transcription_model> if the engine provides it, otherwise falls back
+The model name to use for transcription requests. Lazily defaults to the
+configured C<defaults.transcription_model> (L<Langertha::Role::Configured>),
+else C<default_transcription_model> if the engine provides it, otherwise falls back
 to the general C<model> attribute from L<Langertha::Role::Models>.
 
 =cut

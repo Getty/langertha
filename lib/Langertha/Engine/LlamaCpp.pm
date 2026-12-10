@@ -105,7 +105,8 @@ sub _embedding_dimensions_field { undef }
 sub api_key_required { 0 }
 
 sub _build_api_key {
-  return $ENV{LANGERTHA_LLAMACPP_API_KEY};
+  my ( $self ) = @_;
+  return $self->api_key_from_env('LANGERTHA_LLAMACPP_API_KEY');
 }
 
 sub _build_supported_operations {[qw(

@@ -34,7 +34,7 @@ has '+url' => (
 
 sub _build_api_key {
   my ( $self ) = @_;
-  return $ENV{LANGERTHA_ANTHROPIC_API_KEY}
+  return $self->api_key_from_env('LANGERTHA_ANTHROPIC_API_KEY')
     || croak "".(ref $self)." requires LANGERTHA_ANTHROPIC_API_KEY or api_key set";
 }
 

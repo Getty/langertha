@@ -20,6 +20,10 @@ parameter from the request.
 sub get_response_size {
   my ( $self ) = @_;
   return $self->response_size if $self->has_response_size;
+  # defaults.response_size of the configuration files (k446): a later layer
+  # than every default in the engine code, the per-model ones included.
+  my $configured = $self->can('config_default') ? $self->config_default('response_size') : undef;
+  return $configured if defined $configured;
   my $model_default = $self->_model_response_size_default;
   return $model_default if defined $model_default;
   return $self->default_response_size if $self->can('default_response_size');
@@ -31,7 +35,8 @@ sub get_response_size {
     my $size = $engine->get_response_size;
 
 Returns the effective response size: the explicit C<response_size> if set,
-otherwise the per-model default from L</model_response_size_defaults> for the
+otherwise the configured C<defaults.response_size>
+(L<Langertha::Role::Configured>), otherwise the per-model default from L</model_response_size_defaults> for the
 current C<chat_model>, otherwise the engine's C<default_response_size>,
 otherwise C<undef>.
 

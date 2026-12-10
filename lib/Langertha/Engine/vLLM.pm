@@ -220,7 +220,8 @@ sub default_embedding_model { undef }
 sub api_key_required { 0 }
 
 sub _build_api_key {
-  return $ENV{LANGERTHA_VLLM_API_KEY};
+  my ( $self ) = @_;
+  return $self->api_key_from_env('LANGERTHA_VLLM_API_KEY');
 }
 
 sub _build_supported_operations {[qw(

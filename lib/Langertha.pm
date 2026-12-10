@@ -476,6 +476,9 @@ for self-hosted engines
 =item * L<Langertha::Role::Runtime::MetricsPoll> - Async Prometheus C</metrics>
 scraper for self-hosted engines
 
+=item * L<Langertha::Role::Configured> - Engine configuration from files
+(L<Langertha::Config>) and C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_*> variables
+
 =item * L<Langertha::Role::PluginHost> - Plugin system for the wrapper classes
 (and for L<Langertha::Raider> from the langertha-raider distribution)
 

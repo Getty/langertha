@@ -149,7 +149,7 @@ has api_key => (
 );
 sub _build_api_key {
   my ( $self ) = @_;
-  return $ENV{LANGERTHA_PERPLEXITY_API_KEY}
+  return $self->api_key_from_env('LANGERTHA_PERPLEXITY_API_KEY')
     || croak "".(ref $self)." requires LANGERTHA_PERPLEXITY_API_KEY or api_key set";
 }
 
@@ -211,7 +211,7 @@ my %MODEL_TO_EFFORT = (
 # Agent model by name.
 sub _responses_model_kwargs {
   my ( $self ) = @_;
-  my $model = $self->chat_model // $self->default_model;
+  my $model = $self->chat_model // $self->config_default('model') // $self->default_model;
   if ( my $effort = $MODEL_TO_EFFORT{$model} ) {
     return ( effort => $effort );
   }

@@ -33,13 +33,19 @@ has model => (
 );
 sub _build_model {
   my ( $self ) = @_;
-  return $self->default_model;
+  # LANGERTHA_ENGINE_<NAME>_MODEL, then defaults.model of the configuration
+  # files, then the engine's own default (Role::Configured, k446).
+  my $configured = $self->can('config_default') ? $self->config_default('model') : undef;
+  return $configured // $self->default_model;
 }
 
 =attr model
 
-The model name to use for requests. Defaults to the engine's C<default_model>.
-Engines that require this role must implement C<default_model>.
+The model name to use for requests. Unset, it is the configured default
+(C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_MODEL>, else C<defaults.model> of the
+engine's configuration file, see L<Langertha::Role::Configured>), else the
+engine's C<default_model>. Engines that require this role must implement
+C<default_model>.
 
 =cut
 

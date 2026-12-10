@@ -84,7 +84,11 @@ has api_key => (
   is => 'ro',
   lazy_build => 1,
 );
-sub _build_api_key { undef }
+sub _build_api_key {
+  my ( $self ) = @_;
+  # LANGERTHA_ENGINE_<NAME>_API_KEY (k446); the engine has no variable of its own.
+  return $self->can('api_key_from_env') ? $self->api_key_from_env(undef) : undef;
+}
 
 =attr api_key
 

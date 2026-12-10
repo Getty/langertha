@@ -31,13 +31,16 @@ has image_model => (
 sub _build_image_model {
   my ( $self ) = @_;
   croak "".(ref $self)." can't handle models!" unless $self->does('Langertha::Role::Models');
+  my $configured = $self->can('config_default') ? $self->config_default('image_model') : undef;
+  return $configured if defined $configured;
   return $self->default_image_model if $self->can('default_image_model');
   return $self->model;
 }
 
 =attr image_model
 
-The model name to use for image generation requests. Lazily defaults to
+The model name to use for image generation requests. Lazily defaults to the
+configured C<defaults.image_model> (L<Langertha::Role::Configured>), else
 C<default_image_model> if the engine provides it, otherwise falls back
 to the general C<model> attribute from L<Langertha::Role::Models>.
 

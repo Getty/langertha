@@ -31,15 +31,31 @@ ArrayRef of HashRefs, each with at least an C<id> key.
 =cut
 
 has static_models => (
-  is => 'ro',
-  isa => 'ArrayRef[HashRef]',
-  lazy_build => 1,
+  is        => 'ro',
+  isa       => 'ArrayRef[HashRef]',
+  lazy      => 1,
+  builder   => '_build_configured_static_models',
+  predicate => 'has_static_models',
+  clearer   => 'clear_static_models',
 );
+
+# The engine's own list (_build_static_models) with the static_models section
+# of its configuration files folded over it (Role::Configured, k446).
+sub _build_configured_static_models {
+  my ( $self ) = @_;
+  my $builtin = $self->_build_static_models;
+  return $builtin unless $self->can('engine_config');
+  return $self->engine_config->merge_list( static_models => $builtin );
+}
 
 =attr static_models
 
 ArrayRef of model HashRefs (each with at least an C<id> key). Built by
 C<_build_static_models> which the consuming engine must implement.
+The C<static_models> section of the engine's configuration files is folded
+over that list (C<+static_models> adds ids, C<-static_models> removes them, a
+bare C<static_models> replaces the list; see L<Langertha::Config::Engine>).
+A list passed to the constructor is taken as it is.
 
 =cut
 

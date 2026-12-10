@@ -1,0 +1,812 @@
+package Langertha::Config::Engine;
+# ABSTRACT: The validated, immutable configuration of one engine class
+our $VERSION = '0.507';
+use Moose;
+use Carp qw( croak );
+use Moose::Util::TypeConstraints qw( find_type_constraint );
+use JSON::MaybeXS ();
+use Langertha::Error;
+use Langertha::Reasoning::Profile;
+use Langertha::Role::Capabilities ();
+
+with 'Langertha::Manifest::Validation';
+
+=head1 SYNOPSIS
+
+    use Langertha::Config;
+
+    # Normally built for you: every engine carries its own as engine_config
+    my $config = $engine->engine_config;
+
+    my $model  = $config->default('model');                  # undef when no file sets it
+    my $models = $config->merge_list( static_models => $builtin_list );
+
+    # Validate one parsed file by hand (croaks naming the source and the key)
+    my $layer = Langertha::Config::Engine->validate_layer( $data, '/path/x.yaml' );
+
+=head1 DESCRIPTION
+
+The configuration of one engine B<class> (never of an instance), read from
+the files L<Langertha::Config> finds for it and merged in layer order:
+the generated file below the hand-written one. Built-in data in the engine
+code lies below both, the environment and the constructor above both; those
+layers are applied where the value is used, not here.
+
+A file is plain data and is validated strictly, like the provider manifest
+(L<Langertha::Manifest>) and L<Langertha::Error/compile_rules>:
+
+=over
+
+=item * the schema marker C<langertha_engine: 1> is required; any other
+version croaks before anything else is checked;
+
+=item * an unknown key at any level croaks naming the file and the key; a
+secret-shaped key (C<api_key>, C<token>, C<password>, ...) croaks saying that
+secrets never go into a configuration file;
+
+=item * every value has a fixed type; URLs carry no credentials, query or
+fragment.
+
+=back
+
+=head2 The schema
+
+    langertha_engine: 1
+    extends: OpenAI                   # inert in this release
+    provider_name: my-gateway         # inert in this release
+    verification: unverified          # live | documentation-derived | unverified; inert
+    engine:                           # inert in this release
+      dialect: openai-chat
+      base_url: https://llm.example.com/v1
+      auth: api_key
+    defaults:
+      model: my-model
+      embedding_model: my-embedder
+      transcription_model: my-whisper
+      image_model: my-painter
+      response_size: 4096
+    +static_models:
+      - id: my-model
+      - my-other-model                # a plain string is an id
+    models:                           # inert in this release
+      my-model:
+        context_window: 131072
+        price: { input_per_million: 1, output_per_million: 2 }
+    +capabilities:                    # inert in this release
+      - match: /^my-model/i
+        image_input: true
+    +response_sizes:                  # inert in this release
+      - { match: my-model, size: 8192 }
+    +reasoning_profiles:              # inert in this release
+      - { match: my-model, like: gpt-5.6-terra }
+    +errors:                          # inert in this release
+      kind:
+        - { match: { code: my_quota_code }, kind: quota }
+    learned:                          # inert in this release
+      my-model: { image_input: true }
+
+Only C<defaults> and C<static_models> have an effect in this release (see
+L<Langertha::Role::Configured>). C<extends>, C<provider_name>,
+C<verification>, C<engine>, C<models>, C<capabilities>, C<response_sizes>,
+C<reasoning_profiles>, C<errors> and C<learned> are parsed, validated and
+stored, and do B<nothing> yet.
+
+=head2 Merge operators
+
+Every list and map section (C<defaults>, C<engine>, C<static_models>,
+C<models>, C<capabilities>, C<response_sizes>, C<reasoning_profiles>,
+C<errors>, C<learned>) takes three forms of its key:
+
+=over
+
+=item * C<+key> adds to the value of the layer below. This is the normal case.
+
+=item * C<-key> removes entries from the value of the layer below: a list of
+names. An entry's name is its C<id> (C<static_models>, C<models>,
+C<learned>), its C<match> string as written (the rule lists) or the key
+(C<defaults>, C<engine>). C<-errors> is not available: error rules have no
+name.
+
+=item * a bare C<key> replaces the whole value of the layer below. For the
+rule lists and C<static_models> that includes the built-in data of the
+engine. C<defaults> and C<engine> hold single values: a key they leave out
+falls through to the engine's own value.
+
+=back
+
+C<+key> and C<-key> may stand together (removal first, then addition); a bare
+C<key> together with C<+key> or C<-key> croaks. A list item written as
+C<- models:> where the key C<-models:> was meant gets a message saying so.
+
+=head2 match
+
+A rule's C<match> is an exact model id, or C</re/> for a regular expression
+(C</re/i> case-insensitive; C<i> is the only flag, and inline flag groups
+such as C<(?i)>, C<(?x:...)> or C<(?^...)> are refused). At most 256
+characters; code blocks such as C<(?{ ... })> are refused.
+
+The owner of a configuration file is trusted: a pattern is length-capped and
+can never run code, but it is not protected against catastrophic
+backtracking - a pattern written to be slow is slow on every model id it is
+matched against.
+
+=cut
+
+use constant SCHEMA_VERSION => 1;
+use constant MATCH_MAX      => 256;
+
+# The closed key set, in the order errors and dumps name them.
+my @SECTIONS = qw(
+  langertha_engine extends provider_name verification engine defaults
+  static_models models capabilities response_sizes reasoning_profiles errors learned
+);
+my %SCALAR_SECTION = map { $_ => 1 } qw( langertha_engine extends provider_name verification );
+my %VALUE_MAP_SECTION = (
+  defaults => [qw( model embedding_model transcription_model image_model response_size )],
+  engine   => [qw( dialect base_url auth )],
+);
+my %LIST_SECTION = (
+  static_models      => 'id',
+  capabilities       => 'match',
+  response_sizes     => 'match',
+  reasoning_profiles => 'match',
+);
+my %MAP_SECTION = map { $_ => 1 } qw( models learned );
+my %KNOWN_SECTION = map { $_ => 1 } @SECTIONS;
+my %VERIFICATION = map { $_ => 1 } qw( live documentation-derived unverified );
+my @PRICE_KEYS = qw( input_per_million output_per_million cached_input_per_million cache_write_per_million );
+my @LEARNED_CAPS = qw( image_input );
+
+# Unknown keys whose words look like a secret get their own message: no
+# configuration file carries credentials, they come from the environment or
+# the constructor.
+my %SECRET_WORD = map { $_ => 1 } qw(
+  key keys apikey secret secrets token password passwd passphrase
+  credential credentials bearer
+);
+
+my %PROFILE_TYPE = (
+  like                  => 'string',
+  source                => 'string',
+  control               => 'Langertha::Reasoning::Control',
+  disable_form          => 'Langertha::Reasoning::DisableForm',
+  thinking_on           => 'Langertha::Reasoning::ThinkingOn',
+  wire_format           => 'Langertha::Reasoning::Wire',
+  levels                => 'levels',
+  ollama_levels         => 'levels',
+  levels_by_wire        => 'levels_by_wire',
+  can_disable           => 'bool',
+  default_reasoning_off => 'bool',
+  is_reasoning_model    => 'bool',
+  is_gemini3            => 'bool',
+  budget_min            => 'int',
+  budget_max            => 'int',
+  off_value             => 'int',
+  dynamic_value         => 'int',
+);
+
+has engine_class => ( is => 'ro', isa => 'Str', required => 1 );
+
+=attr engine_class
+
+The engine class this configuration describes.
+
+=cut
+
+has sources => ( is => 'ro', isa => 'ArrayRef[Str]', default => sub { [] } );
+
+=attr sources
+
+The files this configuration was read from, lowest layer first (the
+generated file before the hand-written one). Empty when no file exists.
+
+=cut
+
+has _layers => ( is => 'ro', isa => 'ArrayRef[HashRef]', init_arg => 'layers', default => sub { [] } );
+
+around BUILDARGS => sub {
+  my ( $orig, $class, @args ) = @_;
+  my $args = $class->$orig(@args);
+  # Detached from the caller: nothing outside can change a built config.
+  $args->{layers} = $class->_json_clone( 'layers', $args->{layers} ) if exists $args->{layers};
+  return $args;
+};
+
+sub _error {
+  my ( $class, $message ) = @_;
+  die "$message\n";
+}
+
+#### Validation
+
+sub validate_layer {
+  my ( $class, $data, $source ) = @_;
+  $source //= 'configuration';
+  my $layer = eval { $class->_validate_layer($data) };
+  return $layer if $layer;
+  ( my $message = "$@" ) =~ s/\s+\z//;
+  croak "Langertha::Config: $source: $message";
+}
+
+=method validate_layer
+
+    my $layer = Langertha::Config::Engine->validate_layer( $data, $source );
+
+Validates one parsed file (C<$data>, a HashRef) and returns it in the
+normalized form the constructor's C<layers> takes. Croaks with
+C<Langertha::Config: $source: E<lt>keyE<gt>: E<lt>reasonE<gt>> on the first
+violation.
+
+=cut
+
+sub _validate_layer {
+  my ( $class, $data ) = @_;
+  if ( ref $data eq 'ARRAY' ) {
+    $class->_error( 'the document is a list, not a mapping'
+      . ( grep( { ref $_ eq 'HASH' && grep { /\A[+-]?\w+\z/ } keys %$_ } @$data )
+        ? q{ -- a line like '- models:' is a list item; to remove entries write the key '-models:' (no space)}
+        : '' ) );
+  }
+  $class->_error('the document must be a mapping') unless ref $data eq 'HASH';
+
+  # The version first: a file of another schema version may carry keys this
+  # one does not know, and the useful error is then the version.
+  my $version = $data->{langertha_engine};
+  $class->_error(q{the schema marker 'langertha_engine: 1' is missing}) unless defined $version;
+  $class->_error('langertha_engine: must be the number 1')
+    unless $class->_is_whole_number($version);
+  $class->_error( "langertha_engine: unsupported version $version (this Langertha reads "
+    . SCHEMA_VERSION . ')' )
+    unless $version == SCHEMA_VERSION;
+
+  my ( %scalar, %ops, %form );
+  for my $key ( sort keys %$data ) {
+    my $shown = $class->_display($key);
+    $class->_error( "key '$shown': write '$1$2' without the space (a '- $2:' line is a list item)" )
+      if $key =~ /\A([+-])\s+(\w+)\z/;
+    my ( $op, $name ) = $key =~ /\A([+-]?)(.*)\z/s;
+    unless ( $KNOWN_SECTION{$name} ) {
+      $class->_error( "key '$shown': secrets never go into a configuration file; "
+        . 'set LANGERTHA_ENGINE_<NAME>_API_KEY or pass api_key to the constructor' )
+        if $class->_is_secret_key($name);
+      $class->_error("unknown key '$shown'");
+    }
+    if ( $SCALAR_SECTION{$name} ) {
+      $class->_error("key '$shown': $name is a single value and takes no + or - operator") if $op;
+      $scalar{$name} = $class->_scalar_value( $name, $data->{$key} );
+      next;
+    }
+    $form{$name}{ $op eq '' ? 'bare' : $op } = 1;
+    $ops{$name}{ $op eq '' ? 'bare' : $op } = $data->{$key};
+  }
+
+  my %sections;
+  for my $name ( grep { $ops{$_} } @SECTIONS ) {
+    $class->_error("$name: a bare '$name' replaces the layer below and cannot stand with '+$name' or '-$name'")
+      if $form{$name}{bare} && ( $form{$name}{'+'} || $form{$name}{'-'} );
+    my %section = ( replace => $form{$name}{bare} ? 1 : 0 );
+    if ( exists $ops{$name}{'-'} ) {
+      $section{remove} = $class->_remove_names( $name, $ops{$name}{'-'} );
+    }
+    my $add = exists $ops{$name}{bare} ? $ops{$name}{bare} : $ops{$name}{'+'};
+    my $what = exists $ops{$name}{bare} ? $name : "+$name";
+    $section{add} = $class->_section_value( $name, $what, $add ) if exists $ops{$name}{bare} || exists $ops{$name}{'+'};
+    $sections{$name} = \%section;
+  }
+  delete $scalar{langertha_engine};
+  return { scalars => \%scalar, sections => \%sections };
+}
+
+sub _is_secret_key {
+  my ( $class, $name ) = @_;
+  ( my $split = $name ) =~ s/([a-z0-9])([A-Z])/$1_$2/g;
+  return scalar grep { $SECRET_WORD{$_} } grep { length } split /[_\-.\s]+/, lc $split;
+}
+
+sub _scalar_value {
+  my ( $class, $name, $value ) = @_;
+  return $value if $name eq 'langertha_engine';
+  my $text = $class->_text( $name, $value );
+  if ( $name eq 'extends' ) {
+    $class->_error( "extends: must be an engine class name, got '" . $class->_display($text) . q{'} )
+      unless $text =~ /\A[A-Za-z_]\w*(?:::\w+)*\z/;
+  }
+  elsif ( $name eq 'provider_name' ) {
+    $class->_error( "provider_name: must match [a-z][a-z0-9._-]* (max 64), got '" . $class->_display($text) . q{'} )
+      unless $text =~ /\A[a-z][a-z0-9._-]{0,63}\z/;
+  }
+  elsif ( $name eq 'verification' ) {
+    $class->_error( "verification: must be live, documentation-derived or unverified, got '"
+      . $class->_display($text) . q{'} )
+      unless $VERIFICATION{$text};
+  }
+  return $text;
+}
+
+# A non-empty single-line string (a number is taken as its text).
+sub _text {
+  my ( $class, $what, $value ) = @_;
+  $class->_error("$what: must be a string")
+    if !defined $value || ref $value || JSON::MaybeXS::is_bool($value);
+  $class->_error("$what: must not be empty") unless length $value;
+  $class->_error("$what: must not contain control characters") if $value =~ /[\x00-\x1f\x7f]/;
+  return "$value";
+}
+
+sub _positive_int {
+  my ( $class, $what, $value ) = @_;
+  $class->_error("$what: must be a positive whole number")
+    unless $class->_is_whole_number($value) && $value > 0;
+  return 0 + $value;
+}
+
+sub _hash {
+  my ( $class, $what, $value ) = @_;
+  $class->_error("$what: must be a mapping") unless ref $value eq 'HASH';
+  return $value;
+}
+
+sub _list {
+  my ( $class, $what, $value ) = @_;
+  $class->_error("$what: must be a list") unless ref $value eq 'ARRAY';
+  return $value;
+}
+
+sub _check_keys {
+  my ( $class, $what, $hash, @allowed ) = @_;
+  my %allowed = map { $_ => 1 } @allowed;
+  for my $key ( sort keys %$hash ) {
+    next if $allowed{$key};
+    my $shown = $class->_display($key);
+    $class->_error( "$what: key '$shown': secrets never go into a configuration file" )
+      if $class->_is_secret_key($key);
+    $class->_error("$what: unknown key '$shown'");
+  }
+  return;
+}
+
+sub _remove_names {
+  my ( $class, $name, $value ) = @_;
+  my $what = "-$name";
+  $class->_error("$what: error rules have no name to remove them by; a bare 'errors' replaces them")
+    if $name eq 'errors';
+  my @names = @{ $class->_list( $what, $value ) };
+  for my $i ( 0 .. $#names ) {
+    my $item = $class->_text( "$what\[$i]", $names[$i] );
+    if ( $VALUE_MAP_SECTION{$name} ) {
+      $class->_check_keys( $what, { $item => 1 }, @{ $VALUE_MAP_SECTION{$name} } );
+    }
+    elsif ( ( $LIST_SECTION{$name} // '' ) eq 'match' ) {
+      $class->_match_or_error( "$what\[$i]", $item );
+    }
+    $names[$i] = $item;
+  }
+  return \@names;
+}
+
+sub _section_value {
+  my ( $class, $name, $what, $value ) = @_;
+  my $method = '_section_' . $name;
+  return $class->$method( $what, $value );
+}
+
+sub _section_defaults {
+  my ( $class, $what, $value ) = @_;
+  my $hash = $class->_hash( $what, $value );
+  $class->_check_keys( $what, $hash, @{ $VALUE_MAP_SECTION{defaults} } );
+  my %out;
+  for my $key ( sort keys %$hash ) {
+    $out{$key} = $key eq 'response_size'
+      ? $class->_positive_int( "$what.$key", $hash->{$key} )
+      : $class->_text( "$what.$key", $hash->{$key} );
+  }
+  return \%out;
+}
+
+sub _section_engine {
+  my ( $class, $what, $value ) = @_;
+  my $hash = $class->_hash( $what, $value );
+  $class->_check_keys( $what, $hash, @{ $VALUE_MAP_SECTION{engine} } );
+  my %out;
+  for my $key ( sort keys %$hash ) {
+    my $text = $class->_text( "$what.$key", $hash->{$key} );
+    if   ( $key eq 'base_url' ) { $class->_check_url( "$what.base_url", $text ) }
+    else                        { $class->_check_token( "$what.$key", $text ) }
+    $out{$key} = $text;
+  }
+  return \%out;
+}
+
+sub _section_static_models {
+  my ( $class, $what, $value ) = @_;
+  my @entries = @{ $class->_list( $what, $value ) };
+  my ( @out, %seen );
+  for my $i ( 0 .. $#entries ) {
+    my $entry = $entries[$i];
+    my $id;
+    if ( ref $entry eq 'HASH' ) {
+      $class->_check_keys( "$what\[$i]", $entry, 'id' );
+      $id = $class->_text( "$what\[$i].id", $entry->{id} );
+    }
+    else {
+      $id = $class->_text( "$what\[$i]", $entry );
+    }
+    $class->_error( "$what: duplicate id '" . $class->_display($id) . q{'} ) if $seen{$id}++;
+    push @out, { id => $id };
+  }
+  return \@out;
+}
+
+sub _section_models {
+  my ( $class, $what, $value ) = @_;
+  my $hash = $class->_hash( $what, $value );
+  my %out;
+  for my $id ( sort keys %$hash ) {
+    my $path = "$what." . $class->_display($id);
+    $class->_text( $path, $id );
+    my $entry = $class->_hash( $path, $hash->{$id} );
+    $class->_check_keys( $path, $entry, qw( context_window price ) );
+    my %model;
+    $model{context_window} = $class->_positive_int( "$path.context_window", $entry->{context_window} )
+      if exists $entry->{context_window};
+    if ( exists $entry->{price} ) {
+      my $price = $class->_hash( "$path.price", $entry->{price} );
+      $class->_check_keys( "$path.price", $price, @PRICE_KEYS );
+      for my $key ( sort keys %$price ) {
+        $class->_error("$path.price.$key: must be a number, 0 or more")
+          unless $class->_is_number( $price->{$key} ) && $price->{$key} >= 0;
+        $model{price}{$key} = 0 + $price->{$key};
+      }
+    }
+    $out{$id} = \%model;
+  }
+  return \%out;
+}
+
+sub _section_learned {
+  my ( $class, $what, $value ) = @_;
+  my $hash = $class->_hash( $what, $value );
+  my %out;
+  for my $id ( sort keys %$hash ) {
+    my $path = "$what." . $class->_display($id);
+    $class->_text( $path, $id );
+    my $entry = $class->_hash( $path, $hash->{$id} );
+    $class->_check_keys( $path, $entry, @LEARNED_CAPS );
+    $out{$id}{$_} = $class->_bool( "$path.$_", $entry->{$_} ) ? JSON::MaybeXS::true() : JSON::MaybeXS::false()
+      for sort keys %$entry;
+  }
+  return \%out;
+}
+
+sub _rules {
+  my ( $class, $what, $value, $fields ) = @_;
+  my @rules = @{ $class->_list( $what, $value ) };
+  my @out;
+  for my $i ( 0 .. $#rules ) {
+    my $path = "$what\[$i]";
+    my $rule = $class->_hash( $path, $rules[$i] );
+    $class->_error("$path: match is required") unless exists $rule->{match};
+    my $match = $class->_text( "$path.match", $rule->{match} );
+    $class->_match_or_error( "$path.match", $match );
+    my %out = ( match => $match );
+    $class->$fields( $path, $rule, \%out );
+    push @out, \%out;
+  }
+  return \@out;
+}
+
+sub _section_capabilities {
+  my ( $class, $what, $value ) = @_;
+  my @caps = Langertha::Role::Capabilities::_capability_names();
+  return $class->_rules( $what, $value, sub {
+    my ( $class, $path, $rule, $out ) = @_;
+    $class->_check_keys( $path, $rule, 'match', @caps );
+    my @set = grep { $_ ne 'match' } sort keys %$rule;
+    $class->_error("$path: names no capability") unless @set;
+    $out->{$_} = $class->_bool( "$path.$_", $rule->{$_} ) ? JSON::MaybeXS::true() : JSON::MaybeXS::false()
+      for @set;
+  } );
+}
+
+sub _section_response_sizes {
+  my ( $class, $what, $value ) = @_;
+  return $class->_rules( $what, $value, sub {
+    my ( $class, $path, $rule, $out ) = @_;
+    $class->_check_keys( $path, $rule, qw( match size ) );
+    $out->{size} = $class->_positive_int( "$path.size", $rule->{size} );
+  } );
+}
+
+sub _section_reasoning_profiles {
+  my ( $class, $what, $value ) = @_;
+  return $class->_rules( $what, $value, sub {
+    my ( $class, $path, $rule, $out ) = @_;
+    $class->_check_keys( $path, $rule, 'match', sort keys %PROFILE_TYPE );
+    for my $key ( grep { $_ ne 'match' } sort keys %$rule ) {
+      $out->{$key} = $class->_profile_value( "$path.$key", $PROFILE_TYPE{$key}, $rule->{$key} );
+    }
+  } );
+}
+
+sub _profile_value {
+  my ( $class, $what, $type, $value ) = @_;
+  return $class->_text( $what, $value ) if $type eq 'string';
+  return $class->_bool( $what, $value ) ? JSON::MaybeXS::true() : JSON::MaybeXS::false() if $type eq 'bool';
+  if ( $type eq 'int' ) {
+    $class->_error("$what: must be a whole number") unless $class->_is_whole_number($value);
+    return 0 + $value;
+  }
+  if ( $type eq 'levels' ) {
+    my @levels = @{ $class->_list( $what, $value ) };
+    return [ map { $class->_enum( "$what\[$_]", 'Langertha::Reasoning::Level', $levels[$_] ) } 0 .. $#levels ];
+  }
+  if ( $type eq 'levels_by_wire' ) {
+    my $hash = $class->_hash( $what, $value );
+    my %out;
+    for my $wire ( sort keys %$hash ) {
+      $class->_enum( "$what key", 'Langertha::Reasoning::Wire', $wire );
+      $out{$wire} = $class->_profile_value( "$what.$wire", 'levels', $hash->{$wire} );
+    }
+    return \%out;
+  }
+  return $class->_enum( $what, $type, $value );
+}
+
+sub _enum {
+  my ( $class, $what, $type, $value ) = @_;
+  my $text = $class->_text( $what, $value );
+  my $constraint = find_type_constraint($type);
+  $class->_error( "$what: '" . $class->_display($text) . "' is not one of " . join( ', ', @{ $constraint->values } ) )
+    unless $constraint->check($text);
+  return $text;
+}
+
+sub _section_errors {
+  my ( $class, $what, $value ) = @_;
+  my $hash = $class->_hash( $what, $value );
+  $class->_check_keys( $what, $hash, qw( kind retryable ) );
+  my %rules = map { $_ => $class->_list( "$what.$_", $hash->{$_} ) } sort keys %$hash;
+  # Langertha::Error checks rule structure itself (strict: unknown keys, a
+  # rule with both kind and retryable, a bad pattern all croak).
+  eval { Langertha::Error->compile_rules( \%rules ); 1 } or do {
+    ( my $message = "$@" ) =~ s/\s+at \S+ line \d+\.?\s*\z//s;
+    $message =~ s/\Arules: //;
+    $class->_error("$what: $message");
+  };
+  return $class->_json_clone( $what, \%rules );
+}
+
+#### match
+
+sub compile_match {
+  my ( $self, $match ) = @_;
+  my $compiled = eval { $self->_match_or_error( 'match', $match ) };
+  return $compiled if defined $compiled;
+  ( my $message = "$@" ) =~ s/\s+\z//;
+  croak "Langertha::Config: $message";
+}
+
+=method compile_match
+
+    my $matcher = Langertha::Config::Engine->compile_match('/^gpt-5/i');   # qr//
+    my $exact   = Langertha::Config::Engine->compile_match('gpt-5');       # 'gpt-5'
+
+Turns a C<match> string into what a rule compares against the model id: the
+string itself for an exact id, a C<qr//> for C</re/> or C</re/i>. Croaks on
+anything else: another flag, an inline flag group (C<(?i)>, C<(?x:...)>,
+C<(?^...)>), an empty or over-long pattern (more than 256 characters), a code block (C<(?{ })>, C<(??{ })>, C<(*{ })>) or a pattern that
+does not compile. Patterns are compiled without C<use re 'eval'>.
+
+=cut
+
+sub _match_or_error {
+  my ( $class, $what, $match ) = @_;
+  my $text = $class->_text( $what, $match );
+  $class->_error( "$what: longer than " . MATCH_MAX . ' characters' ) if length $text > MATCH_MAX;
+  return $text unless substr( $text, 0, 1 ) eq '/';
+  my ( $pattern, $flags ) = $text =~ m{\A/(.+)/([A-Za-z]*)\z}s
+    or $class->_error( "$what: '" . $class->_display($text) . q{' starts with '/' but is not /pattern/ or /pattern/i} );
+  $class->_error( "$what: flag '$flags' is not allowed, only i" ) unless $flags eq '' || $flags eq 'i';
+  $class->_error("$what: code blocks are not allowed in a pattern") if $pattern =~ /\(\s*[?*]\s*\??\s*\{/;
+  # Inline flag groups ((?i), (?x:...), (?^...), (?-i)) would get past the
+  # "i is the only flag" rule; /re/i is the one way to set a flag.
+  $class->_error("$what: inline flags such as (?i) or (?x:...) are not allowed; write /pattern/i")
+    if $pattern =~ /(?<!\\)\(\?(?:\^[a-zA-Z]*|[a-zA-Z]+(?:-[a-zA-Z]*)?|-[a-zA-Z]+)[:)]/;
+  my $regex = eval { $flags eq 'i' ? qr/$pattern/i : qr/$pattern/ };
+  unless ($regex) {
+    ( my $reason = "$@" ) =~ s/\s+at \S+ line \d+\.?\s*\z//s;
+    $class->_error( "$what: not a valid pattern: $reason" );
+  }
+  return $regex;
+}
+
+#### Merged view
+
+sub is_empty {
+  my ( $self ) = @_;
+  return @{ $self->_layers } ? 0 : 1;
+}
+
+=method is_empty
+
+True when no file was found for the engine class.
+
+=cut
+
+sub _scalar {
+  my ( $self, $name ) = @_;
+  my $value;
+  for my $layer ( @{ $self->_layers } ) {
+    $value = $layer->{scalars}{$name} if exists $layer->{scalars}{$name};
+  }
+  return $value;
+}
+
+sub extends_class { $_[0]->_scalar(q{extends}) }
+sub provider_name { $_[0]->_scalar('provider_name') }
+sub verification  { $_[0]->_scalar('verification') }
+
+=method extends_class
+
+=method provider_name
+
+=method verification
+
+The single values, the highest layer that sets one wins; C<undef> when no
+file sets it. Parsed and validated, without effect in this release.
+
+=cut
+
+# The per-key maps (defaults, engine): folded over the file layers only; a
+# key no layer leaves set falls through to the engine's own value.
+sub _value_map {
+  my ( $self, $name ) = @_;
+  my %value;
+  for my $layer ( @{ $self->_layers } ) {
+    my $section = $layer->{sections}{$name} or next;
+    %value = () if $section->{replace};
+    delete @value{ @{ $section->{remove} || [] } };
+    %value = ( %value, %{ $section->{add} || {} } );
+  }
+  return \%value;
+}
+
+sub defaults        { $_[0]->_value_map('defaults') }
+sub engine_settings { $_[0]->_value_map('engine') }
+
+=method defaults
+
+    my $defaults = $config->defaults;   # { model => ..., response_size => ... }
+
+The merged C<defaults> section, a fresh HashRef: only the keys a file sets.
+
+=method engine_settings
+
+The merged C<engine> section (C<dialect>, C<base_url>, C<auth>), a fresh
+HashRef. Without effect in this release.
+
+=cut
+
+sub default {
+  my ( $self, $key ) = @_;
+  return $self->defaults->{$key};
+}
+
+=method default
+
+    my $model = $config->default('model');
+
+One key of L</defaults>, or C<undef> when no file sets it.
+
+=cut
+
+sub merge_list {
+  my ( $self, $name, $builtin, %opt ) = @_;
+  my $key = $LIST_SECTION{$name} or croak "Langertha::Config::Engine: $name is not a list section";
+  my $order = $opt{order} // 'later_wins';
+  croak "Langertha::Config::Engine: order must be later_wins or first_wins"
+    unless $order eq 'later_wins' || $order eq 'first_wins';
+  # [ entry, layer ] pairs; the built-in data is layer -1.
+  my @state = map { [ $_, -1 ] } @{ $builtin || [] };
+  my $index = 0;
+  for my $layer ( @{ $self->_layers } ) {
+    my $section = $layer->{sections}{$name};
+    if ($section) {
+      @state = () if $section->{replace};
+      my %gone = map { $_ => 1 } @{ $section->{remove} || [] };
+      @state = grep { !$gone{ $_->[0]{$key} // '' } } @state;
+      for my $entry ( @{ $self->_json_clone( $name, $section->{add} || [] ) } ) {
+        if ( $key eq 'id' ) {
+          # An id is unique: a later entry replaces an earlier one in place.
+          my ($same) = grep { ( $state[$_][0]{id} // '' ) eq $entry->{id} } 0 .. $#state;
+          if ( defined $same ) { $state[$same] = [ $entry, $index ]; next }
+        }
+        push @state, [ $entry, $index ];
+      }
+    }
+    $index++;
+  }
+  if ( $order eq 'first_wins' ) {
+    # Highest layer first, each layer in its own order.
+    @state = map { $state[$_] } sort { $state[$b][1] <=> $state[$a][1] || $a <=> $b } 0 .. $#state;
+  }
+  return [ map { $_->[0] } @state ];
+}
+
+=method merge_list
+
+    my $models = $config->merge_list( static_models => \@builtin );
+    my $rules  = $config->merge_list( capabilities => \@builtin, order => 'first_wins' );
+
+Folds a list section over C<\@builtin> (the engine's own data) and returns a
+fresh ArrayRef: per layer, a bare key starts over, C<-key> drops the named
+entries, C<+key> appends (a C<static_models> entry with an id that is
+already there replaces that entry in place). C<order> says how the consumer
+reads the list: C<later_wins> (the default) keeps the order built-in,
+generated, hand; C<first_wins> returns hand, generated, built-in, each in
+its own order, so the rule of the highest layer is met first.
+
+=cut
+
+sub merge_map {
+  my ( $self, $name, $builtin ) = @_;
+  croak "Langertha::Config::Engine: $name is not a map section" unless $MAP_SECTION{$name};
+  my %value = %{ $self->_json_clone( $name, $builtin || {} ) };
+  for my $layer ( @{ $self->_layers } ) {
+    my $section = $layer->{sections}{$name} or next;
+    %value = () if $section->{replace};
+    delete @value{ @{ $section->{remove} || [] } };
+    %value = ( %value, %{ $self->_json_clone( $name, $section->{add} || {} ) } );
+  }
+  return \%value;
+}
+
+=method merge_map
+
+    my $models = $config->merge_map( models => \%builtin );
+
+Folds a map section (C<models>, C<learned>) over C<\%builtin> like
+L</merge_list>: a bare key starts over, C<-key> deletes ids, C<+key> sets
+them (an entry replaces the one below as a whole). Returns a fresh HashRef.
+
+=cut
+
+sub merge_errors {
+  my ( $self, $builtin ) = @_;
+  my %rules = map { $_ => [ @{ ( $builtin || {} )->{$_} || [] } ] } qw( kind retryable );
+  for my $layer ( @{ $self->_layers } ) {
+    my $section = $layer->{sections}{errors} or next;
+    %rules = ( kind => [], retryable => [] ) if $section->{replace};
+    my $add = $self->_json_clone( 'errors', $section->{add} || {} );
+    push @{ $rules{$_} }, @{ $add->{$_} || [] } for qw( kind retryable );
+  }
+  return \%rules;
+}
+
+=method merge_errors
+
+    my $rules = $config->merge_errors( Langertha::Error->default_rules );
+
+The C<errors> section folded over a rule structure of the
+L<Langertha::Error/default_rules> shape: a bare C<errors> starts over,
+C<+errors> appends to each list. Without effect in this release.
+
+=cut
+
+__PACKAGE__->meta->make_immutable;
+
+=seealso
+
+=over
+
+=item * L<Langertha::Config> - finds, loads and caches the files
+
+=item * L<Langertha::Role::Configured> - where an engine applies them
+
+=item * L<Langertha::Manifest> - the provider manifest, whose vocabulary the C<engine> section reuses
+
+=back
+
+=cut
+
+1;

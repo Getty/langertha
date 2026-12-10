@@ -7,8 +7,11 @@
 #
 # It refuses to run while any TEST_LANGERTHA_* variable is set: those switches
 # arm the live t/8x tests, which spend real money at every keyed provider. A
-# deliberate live run stays a hand-typed prove after approval. The rest of the
-# environment is kept as it is, so PERL5LIB / local::lib keep working.
+# deliberate live run stays a hand-typed prove after approval. It also refuses
+# while any LANGERTHA_ENGINE_* variable is set, and points XDG_CONFIG_HOME at
+# an empty temporary directory, so no engine reads the developer's
+# configuration (k446). The rest of the environment is kept as it is, so
+# HOME, PERL5LIB / local::lib keep working.
 #
 # Output: details only for failing files (failing tests at any subtest level
 # with their diagnostics, then the file's STDERR: die messages, warnings), then
@@ -27,6 +30,14 @@ BEGIN {
   if (@live) {
     print STDERR 'maint/test: refusing to run, live-test variables are set: '.join( ' ', @live )
       .' -- unset them first; a deliberate live run is a hand-typed prove after approval.'."\n";
+    exit 2;
+  }
+  # LANGERTHA_ENGINE_* change what an engine does (model, url, api key, the
+  # configuration file it reads, k446): the suite runs without them.
+  my @engine = sort grep { /\ALANGERTHA_ENGINE_/ } keys %ENV;
+  if (@engine) {
+    print STDERR 'maint/test: refusing to run, engine configuration variables are set: '.join( ' ', @engine )
+      .' -- unset them first, the suite must not run against your engine configuration.'."\n";
     exit 2;
   }
 }
@@ -65,6 +76,14 @@ usage_error('-j needs a positive number') unless $jobs > 0;
 my @tests = collect_tests( @ARGV ? @ARGV : ( $root->child('t')->stringify ) );
 
 chdir $root->stringify or usage_error('cannot chdir to '.$root);
+
+# Engines read their configuration from $XDG_CONFIG_HOME/langertha (else
+# ~/.config/langertha) when built (k446): the suite gets an empty one, never
+# the developer's. HOME stays as it is (local::lib and PERL5LIB live there);
+# with an absolute XDG_CONFIG_HOME the lookup never consults it.
+my $config_home = Path::Tiny->tempdir( 'maint-test-config-XXXXXX', TMPDIR => 1 );
+chmod 0700, $config_home->stringify;
+$ENV{XDG_CONFIG_HOME} = $config_home->stringify;
 
 my $lib_dir    = $root->child('lib')->stringify;
 my $stderr_dir = Path::Tiny->tempdir( 'maint-test-XXXXXX', TMPDIR => 1 );

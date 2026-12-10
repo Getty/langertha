@@ -25,6 +25,39 @@ Revision history for Langertha
     - Still plain errors: the /metrics scrape, Langfuse delivery, the
       Content::Image URL fetch, and argument and usage errors.
 
+    - Engine configuration as data, first part: a file
+      ~/.config/langertha/engines/<name>.yaml (or under $XDG_CONFIG_HOME;
+      a generated file under generated/<name>.yaml below it; or an
+      explicit config_file / LANGERTHA_ENGINE_<NAME>_CONFIG) describes an
+      engine class. It is never read from the current directory, refused
+      when group- or world-writable or owned by someone else, and may
+      hold no secrets. It is strict: "langertha_engine: 1", unknown keys
+      are rejected. A bare key replaces, "+key" adds, "-key" removes.
+
+    - In effect so far: "defaults" (model, embedding_model,
+      transcription_model, image_model, response_size) and
+      "static_models". The other sections (capabilities, response_sizes,
+      reasoning_profiles, errors, models, learned, engine) are validated
+      but do nothing yet.
+
+    - New variables LANGERTHA_ENGINE_<NAME>_MODEL, _URL, _API_KEY and
+      _CONFIG (NAME is the last part of the class name).
+      LANGERTHA_ENGINE_<NAME>_API_KEY wins over LANGERTHA_<NAME>_API_KEY,
+      which keeps working. A url set through the environment that is not
+      the engine's own never receives the old key variable: an engine
+      that needs a key dies naming the variable to set, an engine with an
+      optional key sends none and warns.
+
+    - api_key_env uses the last part of the class name
+      (LangerthaX::Engine::Foo gives LANGERTHA_FOO_API_KEY; it was a
+      broken name before).
+
+    - Requires YAML::PP 0.026.
+
+    - For developers: maint/test runs with an empty config directory and
+      refuses while a LANGERTHA_ENGINE_* variable is set; a plain prove
+      or dzil test reads your own ~/.config/langertha.
+
 0.506     2026-12-09 21:50:47Z
 
     - Gemini 2.5: thinking_enabled => 0 is sent as thinkingBudget 0 on

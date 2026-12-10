@@ -81,7 +81,10 @@ has '+url' => (
   required => 1,
 );
 
-sub _build_api_key { 'whisper' }
+sub _build_api_key {
+  my ( $self ) = @_;
+  return $self->api_key_from_env(undef) // 'whisper';
+}
 
 __PACKAGE__->meta->make_immutable;
 

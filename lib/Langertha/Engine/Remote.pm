@@ -3,12 +3,14 @@ package Langertha::Engine::Remote;
 our $VERSION = '0.507';
 use Moose;
 
+use Langertha::Config;
 use Langertha::RateLimit;
 
 with map { 'Langertha::Role::'.$_ } qw(
   JSON
   HTTP
   PluginHost
+  Configured
 );
 
 =head1 SYNOPSIS
@@ -41,8 +43,9 @@ has '+url' => (
 
 sub api_key_env {
   my ( $class ) = @_;
-  (my $name = $class) =~ s/^Langertha::Engine:://;
-  return 'LANGERTHA_'.uc($name).'_API_KEY';
+  # The last segment of the class name, like LANGERTHA_ENGINE_<NAME>_*: a
+  # LangerthaX::Engine::Foo reads LANGERTHA_FOO_API_KEY (k446).
+  return 'LANGERTHA_'.Langertha::Config->env_name($class).'_API_KEY';
 }
 
 =method api_key_env
@@ -51,7 +54,8 @@ sub api_key_env {
 
 Class method returning the name of the environment variable this engine
 reads its API key from (C<LANGERTHA_*_API_KEY>), or C<undef> if the engine
-reads none at all. Derived from the class name by default; engines that
+reads none at all. Derived from the last segment of the class name by
+default (C<LangerthaX::Engine::Foo> reads C<LANGERTHA_FOO_API_KEY>); engines that
 share a vendor key override it (e.g. L<Langertha::Engine::AKIOpenAI> reads
 C<LANGERTHA_AKI_API_KEY>).
 

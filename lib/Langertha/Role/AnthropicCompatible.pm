@@ -64,6 +64,9 @@ has api_key => (
 );
 sub _build_api_key {
   my ( $self ) = @_;
+  # LANGERTHA_ENGINE_<NAME>_API_KEY (k446); the engine has no variable of its own.
+  my $key = $self->can('api_key_from_env') ? $self->api_key_from_env(undef) : undef;
+  return $key if defined $key;
   return croak "".(ref $self)." requires api_key to be set";
 }
 

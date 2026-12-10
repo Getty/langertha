@@ -41,7 +41,8 @@ has '+url' => (
 );
 
 sub _build_api_key {
-  return $ENV{LANGERTHA_LMSTUDIO_API_KEY} || 'lmstudio';
+  my ( $self ) = @_;
+  return $self->api_key_from_env('LANGERTHA_LMSTUDIO_API_KEY') || 'lmstudio';
 }
 
 =attr api_key
