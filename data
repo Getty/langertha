@@ -1,0 +1,15 @@
+---
+class: standard
+created: 2026-12-10T08:54:49Z
+id: 474
+priority: low
+status: backlog
+tags:
+- reasoning
+- dx
+title: 'Reasoning effort dropped by a model-scoped capability row is silent: decide
+  on a one-time carp'
+updated: 2026-12-10T08:54:49Z
+---
+
+From k462 (2026-12-10). When `reasoning_effort` is set and the model row says `reasoning_effort => 0` (MiniMax, Moonshot kimi-k2, Gemini 2.5, and from k462 the OpenAI non-reasoning models), `Role::ReasoningEffort` drops it without a word; the temperature gate (ADR 0025) and `thinking_enabled` without a wire form (ADR 0040) carp. Decide whether a dropped effort carps once per engine too (changes MiniMax / Kimi / Gemini behaviour: a warning where there was none).
