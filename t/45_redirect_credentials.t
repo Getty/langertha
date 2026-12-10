@@ -1,6 +1,7 @@
 #!/usr/bin/env perl
 # ABSTRACT: a redirect to another origin never carries the engine's credential, on every HTTP backend
 use strict; use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 use FindBin;
 use lib "$FindBin::Bin/lib";

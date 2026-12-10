@@ -2,6 +2,7 @@
 # ABSTRACT: Defensive deref guards for content-less / data-less 200 payloads (karr k171)
 use strict;
 use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 use JSON::MaybeXS;
 use HTTP::Response;

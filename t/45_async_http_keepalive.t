@@ -1,6 +1,7 @@
 #!/usr/bin/env perl
 # ABSTRACT: an aborted stream on a keep-alive connection takes no other request down, and the engine reuses its connections
 use strict; use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 use FindBin;
 use lib "$FindBin::Bin/lib";

@@ -2,6 +2,7 @@
 # ABSTRACT: ToolResult carries a tool-result PDF natively on the OpenAI Responses and Gemini 3 wires
 use strict;
 use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 use JSON::MaybeXS;
 

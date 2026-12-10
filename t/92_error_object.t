@@ -2,6 +2,7 @@
 # ABSTRACT: Langertha::Error is the exception of a failed provider call and stringifies exactly like the croak/die text it replaced (karr k389)
 use strict;
 use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 use Future;
 use Future::AsyncAwait;

@@ -1,6 +1,7 @@
 #!/usr/bin/env perl
 # ABSTRACT: Public hooks a sibling agent dist builds on instead of core privates (k190/k192)
 use strict; use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 
 # langertha-raider used to call $engine->_async_http->do_request,

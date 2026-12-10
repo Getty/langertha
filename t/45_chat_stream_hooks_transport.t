@@ -2,6 +2,7 @@
 # ABSTRACT: Langertha::Chat streaming hooks over real transports (LWP, the sync shim, Net::Async::HTTP) against a local HTTP::Daemon: after-hook Response, failure hook with the error body, OTel spans
 use strict;
 use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 
 use Test2::Bundle::More;
 

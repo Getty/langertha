@@ -1,6 +1,7 @@
 #!/usr/bin/env perl
 # ABSTRACT: async subs must not require a module in their own frame while a coderef @INC hook is installed
 use strict; use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 use File::Temp ();
 

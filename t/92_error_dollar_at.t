@@ -2,6 +2,7 @@
 # ABSTRACT: every method of a Langertha::Error works when called on $@ itself, and leaves $@ the same object (karr k460)
 use strict;
 use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 use HTTP::Request;
 use HTTP::Response;

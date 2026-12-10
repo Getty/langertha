@@ -2,6 +2,7 @@
 # ABSTRACT: Gemini and Ollama tool results carry the correlation key their wire offers
 use strict;
 use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 use JSON::MaybeXS;
 

@@ -2,6 +2,7 @@
 # ABSTRACT: ToolResult renders MCP content as a plain string on the OpenAI, Responses, Ollama, Gemini and Hermes wires
 use strict;
 use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 use JSON::MaybeXS;
 use MIME::Base64 qw( encode_base64 );

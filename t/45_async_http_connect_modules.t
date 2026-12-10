@@ -2,6 +2,7 @@
 # ABSTRACT: a connect-time module that fails to load fails the request instead of wedging the host's connection slot
 use strict;
 use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 use lib 't/lib';
 

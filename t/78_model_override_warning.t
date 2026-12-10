@@ -2,6 +2,7 @@
 # ABSTRACT: chat_f / chat_stream_realtime_f / Langertha::Chat warn when a per-request model flips a model-scoped wire decision
 use strict;
 use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 
 use Test2::Bundle::More;
 use lib 't/lib';

@@ -2,6 +2,7 @@
 # ABSTRACT: response_tool_calls, response_text_content and extract_tool_call read a Langertha::Response through its raw body and croak on other objects
 use strict;
 use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::V0;
 use HTTP::Response;
 use JSON::MaybeXS;

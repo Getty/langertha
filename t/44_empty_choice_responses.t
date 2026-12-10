@@ -2,6 +2,7 @@
 # ABSTRACT: A 200 chat body without a choice croaks or reports why; refusals surface on Response.refusal
 use strict;
 use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 use JSON::MaybeXS;
 use HTTP::Response;

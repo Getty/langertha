@@ -1,6 +1,7 @@
 #!/usr/bin/env perl
 # ABSTRACT: the distribution requires perl 5.24, in the cpanfile and in what dzil builds from it
 use strict; use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 use FindBin;
 use CPAN::Meta;

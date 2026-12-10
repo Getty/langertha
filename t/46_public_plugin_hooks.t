@@ -1,6 +1,7 @@
 #!/usr/bin/env perl
 # ABSTRACT: Public plugin-host names a sibling dist builds on instead of core privates (k226)
 use strict; use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 
 # langertha-raider composes Role::PluginHost and runs its own hook chain: it

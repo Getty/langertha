@@ -1,6 +1,7 @@
 #!/usr/bin/env perl
 # ABSTRACT: connect_address pins an engine's connection to a checked address, TLS still names the host
 use strict; use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 use FindBin;
 use lib "$FindBin::Bin/lib";

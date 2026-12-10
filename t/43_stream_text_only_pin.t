@@ -2,6 +2,7 @@
 # ABSTRACT: text-only streams parse to the same chunks, field for field, on every dialect parser
 use strict;
 use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 
 use Test2::Bundle::More;
 use JSON::MaybeXS;

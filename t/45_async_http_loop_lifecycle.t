@@ -1,6 +1,7 @@
 #!/usr/bin/env perl
 # ABSTRACT: an engine takes the Net::Async::HTTP client it built off the loop when it goes away, and leaves an injected one alone
 use strict; use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 use FindBin;
 use lib "$FindBin::Bin/lib";

@@ -2,6 +2,7 @@
 # ABSTRACT: simple_embedding_result / simple_transcription_call / simple_image_result over real LWP and Net::Async::HTTP: sync/async parity of the CallResult
 use strict;
 use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 use lib 't/lib';
 

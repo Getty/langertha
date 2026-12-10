@@ -1,6 +1,7 @@
 #!/usr/bin/env perl
 # ABSTRACT: poll_metrics runs over the sync fallback without IO::Async/Net::Async::HTTP
 use strict; use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 
 BEGIN {

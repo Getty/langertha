@@ -99,6 +99,11 @@ Revision history for Langertha
       mismatch is refused; "extends" must name the base of a config-only
       engine.
 
+    - The test suite no longer reads your own engine configuration
+      (~/.config/langertha, LANGERTHA_ENGINE_*, LANGERTHA_<NAME>_API_KEY,
+      LANGFUSE_*), so installing Langertha does not run its tests against
+      your settings.
+
     - A "-static_models", "-models" or "-learned" entry that removes
       nothing warns, as "-capabilities" and "-reasoning_profiles"
       already do.

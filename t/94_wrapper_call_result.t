@@ -2,6 +2,7 @@
 # ABSTRACT: Embedder / ImageGen simple_*_result(_f) return a CallResult through the plugin hooks; Plugin::Langfuse records its model, usage and timing
 use strict;
 use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 use lib 't/lib';
 

@@ -2,6 +2,7 @@
 # ABSTRACT: Streaming entry points refuse when supports('streaming') is false, before any request
 use strict;
 use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 use lib 't/lib';
 

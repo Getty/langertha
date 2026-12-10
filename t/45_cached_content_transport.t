@@ -2,6 +2,7 @@
 # ABSTRACT: Role::CachedContent _f methods go through the async transport: injected client, sync/async parity over real LWP and Net::Async::HTTP, timeout
 use strict;
 use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 use lib 't/lib';
 

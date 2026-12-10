@@ -2,6 +2,7 @@
 # ABSTRACT: the GPU prose rule of Langertha::Error's built-in retryable rules applies only on a 500, 502, 503 or 504 (karr k460)
 use strict;
 use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 use HTTP::Response;
 use HTTP::Status ();

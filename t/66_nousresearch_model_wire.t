@@ -2,6 +2,7 @@
 # ABSTRACT: NousResearch derives tool_wire_format per model; hermes is the named exception
 use strict;
 use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 
 use Test2::Bundle::More;
 use lib 't/lib';

@@ -2,6 +2,7 @@
 # ABSTRACT: Non-success HTTP responses surface the provider error body in the croak (karr k181)
 use strict;
 use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 use HTTP::Response;
 use HTTP::Request;

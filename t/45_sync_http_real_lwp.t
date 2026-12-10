@@ -1,6 +1,7 @@
 #!/usr/bin/env perl
 # ABSTRACT: SyncHTTP over a real LWP against a local daemon; sync/async parity for streaming + errors
 use strict; use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 use FindBin;
 use lib "$FindBin::Bin/lib";

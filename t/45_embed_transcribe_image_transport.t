@@ -2,6 +2,7 @@
 # ABSTRACT: simple_embedding_f / simple_transcription_f / simple_image_f over real LWP and Net::Async::HTTP: sync/async parity, multipart, timeout
 use strict;
 use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 use lib 't/lib';
 

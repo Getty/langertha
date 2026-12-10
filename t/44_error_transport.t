@@ -2,6 +2,7 @@
 # ABSTRACT: a request that gets no HTTP answer fails as a Langertha::Error of kind transport on both backends, text unchanged (karr k454)
 use strict;
 use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 use lib 't/lib';
 

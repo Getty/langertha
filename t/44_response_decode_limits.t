@@ -2,6 +2,7 @@
 # ABSTRACT: response_max_bytes bounds Content-Encoding decode on the provider/metrics paths
 use strict;
 use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 
 # karr k346 (security, from the k342/k343 review): decoded_content inflates a

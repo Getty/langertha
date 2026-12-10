@@ -2,6 +2,7 @@
 # ABSTRACT: error_class - an engine throws an own Langertha::Error subclass on every failure path, and every engine derived from it does too (karr k466)
 use strict;
 use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 use lib 't/lib';
 
@@ -50,7 +51,6 @@ use Langertha::Virtual::Rules qw( answer error );
 my $home = config_home();
 local $ENV{HOME}            = "$home";
 local $ENV{XDG_CONFIG_HOME} = "$home/.config";
-delete local $ENV{$_} for grep { /\ALANGERTHA_/ } keys %ENV;
 Langertha::Config->clear_cache;
 
 BEGIN {

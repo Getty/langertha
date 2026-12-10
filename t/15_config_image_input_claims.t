@@ -3,6 +3,7 @@
 
 use strict;
 use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 
 use Test2::Bundle::More;
 use lib 't/lib';
@@ -26,7 +27,6 @@ use Langertha::Content::Image;
 my $home = config_home();
 local $ENV{HOME}            = "$home";
 local $ENV{XDG_CONFIG_HOME} = "$home/.config";
-delete local $ENV{$_} for grep { /\ALANGERTHA_ENGINE_/ } keys %ENV;
 my $dir  = "$home/.config/langertha";
 my $json = JSON::MaybeXS->new->canonical(1);
 

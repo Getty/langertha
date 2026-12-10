@@ -2,6 +2,7 @@
 # ABSTRACT: a failure in the middle of chat_stream_realtime_f reaches the caller as the Langertha::Error itself, not inside a Future::Exception (karr k454)
 use strict;
 use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 use lib 't/lib';
 

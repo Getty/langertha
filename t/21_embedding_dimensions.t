@@ -2,6 +2,7 @@
 # ABSTRACT: embedding_dimensions reaches the wire per engine (dimensions / output_dimension / outputDimensionality, or not at all); no translation operation
 use strict;
 use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 use JSON::MaybeXS;
 

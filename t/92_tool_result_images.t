@@ -2,6 +2,7 @@
 # ABSTRACT: ToolResult carries tool-result images natively on the Responses, Gemini 3 and Anthropic wires when the model sees images
 use strict;
 use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 use JSON::MaybeXS;
 

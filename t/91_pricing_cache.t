@@ -2,6 +2,7 @@
 # ABSTRACT: Pricing prices prompt-cache reads and writes once each, per wire
 use strict;
 use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 use JSON::MaybeXS;
 use Path::Tiny;

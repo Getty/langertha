@@ -2,6 +2,7 @@
 # ABSTRACT: ToolResult->to('anthropic') maps MCP content blocks onto Anthropic tool_result blocks
 use strict;
 use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 use JSON::MaybeXS;
 

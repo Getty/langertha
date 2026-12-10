@@ -2,6 +2,7 @@
 # ABSTRACT: Test Future-based streaming method availability and %opts pass-through
 use strict;
 use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 
 # Skip if IO::Async not available

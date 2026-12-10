@@ -2,6 +2,7 @@
 # ABSTRACT: Langertha::Error reads each wire family's error shape (code, type, request id) and classifies kind / is_retryable from data rules (karr k389)
 use strict;
 use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 use Test2::Bundle::More;
 use HTTP::Response;
 use JSON::MaybeXS;

@@ -3,6 +3,7 @@
 
 use strict;
 use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 
 use Test2::Bundle::More;
 use lib 't/lib';
@@ -33,7 +34,6 @@ use Time::HiRes qw( time );
 my $home = config_home();
 local $ENV{HOME}            = "$home";
 local $ENV{XDG_CONFIG_HOME} = "$home/.config";
-delete local $ENV{$_} for grep { /\ALANGERTHA_ENGINE_/ } keys %ENV;
 local $ENV{LANGERTHA_ANTHROPIC_API_KEY} = 'test-anthropic';
 local $ENV{LANGERTHA_DEEPSEEK_API_KEY}  = 'test-deepseek';
 local $ENV{LANGERTHA_GEMINI_API_KEY}    = 'test-gemini';

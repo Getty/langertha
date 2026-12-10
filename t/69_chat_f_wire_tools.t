@@ -2,6 +2,7 @@
 # ABSTRACT: chat_f puts every tools item on the wire in the engine's tool_wire_format
 use strict;
 use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 
 use Test2::Bundle::More;
 use lib 't/lib';

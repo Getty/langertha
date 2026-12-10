@@ -2,6 +2,7 @@
 # ABSTRACT: chat_f's forced-tool rewrite refuses or announces a response_format it would replace
 use strict;
 use warnings;
+use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 
 use Test2::Bundle::More;
 use lib 't/lib';
