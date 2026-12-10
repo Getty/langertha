@@ -1,0 +1,16 @@
+---
+class: standard
+created: 2026-12-10T08:54:31Z
+id: 472
+priority: low
+status: backlog
+tags:
+- llm
+- risk
+- wire
+title: 'seed on the responses wire: not in Perplexity schema, unverified in the OpenAI
+  Responses reference'
+updated: 2026-12-10T08:54:31Z
+---
+
+From the llm-advisor check for k462 (2026-12-10). `Role::ResponsesCompatible` sends `seed`; Perplexity Agent schema does not list it, and the advisor did not find it in the part of the OpenAI Responses reference it read (200k of 553k characters). Check both, then clear the `seed` capability per engine or keep it with evidence.
