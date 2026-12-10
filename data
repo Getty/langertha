@@ -1,0 +1,16 @@
+---
+class: standard
+created: 2026-12-10T06:00:57Z
+id: 463
+priority: low
+status: backlog
+tags:
+- family
+- testing
+- escalated-from:langertha-raider#211
+title: 'Engine::Virtual cannot simulate a Langertha::Error kind: Rules::error gives
+  a text/plain body'
+updated: 2026-12-10T06:00:57Z
+---
+
+From langertha-raider k211 (2026-12-10). Langertha::Virtual::Rules::error answers with a text/plain body, so a test cannot make the Virtual engine fail with a classified kind such as context_exceeded or rate_limit. Raider's t/50_cli_stream_event_catalog.t works around it with a role around virtual_reply. Wanted: a rule that produces a provider-shaped error body (status, code) so the error classifier yields the kind.
