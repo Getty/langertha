@@ -1,0 +1,30 @@
+---
+claimed_at: 2026-12-10T06:31:17Z
+claimed_by: claude
+class: standard
+completed: 2026-12-10T06:31:17Z
+created: 2026-12-10T05:16:35Z
+id: 460
+priority: high
+started: 2026-12-10T05:42:28Z
+status: done
+tags:
+- bug
+- error
+- '0.600'
+title: 'Langertha::Error: methods clobber $@ (an internal eval), so $@->kind followed
+  by $@->is_retryable in one expression breaks'
+updated: 2026-12-10T06:31:17Z
+---
+
+Found while writing Langertha::Manual::Engines (k459, 2026-12-10): a Langertha::Error method such as kind or is_retryable runs an eval internally and resets $@. A caller who works on $@ directly - if ($@->kind eq q{rate_limit} && $@->is_retryable) - loses the object after the first call. Not yet reproduced by a test. Fix: local $@ around every internal eval in lib/Langertha/Error.pm (and check the helpers it calls: read_provider_error, compile_rules, classification, TO_JSON, stringification), regression test calling each public method on $@ itself, twice in one expression. The Manual currently tells users to copy $@ into a lexical first - drop that sentence once fixed. Goes into the k446 follow-up batch.
+
+Reproduced by a second writer (2026-12-10): on a fresh error, $@->kind dies with 'Can't use string ("") as a HASH ref' - the lazy kind builder runs an eval that clears $@ while $@ is the invocant. The second block of the Langertha::Error SYNOPSIS (say $@->kind) shows exactly this trap - fix the code, then the SYNOPSIS is right again.
+
+2026-12-10 05:50 Mechanism: Moose inlines readers on $_[0] (no my $self = shift), so in $@->kind the invocant IS $@ through the whole lazy build; an eval under a builder (_decoded_body JSON decode via _provider, compile_rules qr// on a cold rule cache, _request_model) resets $@, and the reader's final $_[0]{kind} = ... dies with 'Can't use string ("") as a HASH ref'. retry_after copies $self but HTTP::Date (via RateLimit retry_after, HTTP-date Retry-After) evals and empties the caller's $@ for the next call. Fix: local $@ around each internal eval + around the RateLimit call in retry_after. GPU retryable rule gated on status 500/502/503/504 (classification_status). Tests t/92_error_dollar_at.t, t/44_error_gpu_status_gate.t red against HEAD Error.pm, green now.
+
+2026-12-10 05:58 Done. lib/Langertha/Error.pm: local $@ around the evals in _request_model, _decoded_body and compile_rules (qr//), and around the RateLimit->retry_after call in retry_after (HTTP::Date evals). The GPU retryable rule now also matches on status [500,502,503,504], which means classification_status: a 200 or stream error is gated on the provider's 3-digit error.code, and without one (200 or undef) the rule does not fire. New tests t/92_error_dollar_at.t (every public method plus the overloads on $@: from eval-die, Virtual simple_chat and simple_chat_f->get; called once and twice per expression, from a cold rule cache, with a refaddr check; a meta-introspection guard fails on any uncovered public method) and t/44_error_gpu_status_gate.t. Both fail against HEAD's Error.pm and pass with the fix. t/44_error_*.t and t/92_error_object.t are green with no expectation changed. perlcritic is clean on lib/ bin/ maint/. The last full maint/test had 2 files failing in the others' lanes (t/21_embedding_dimensions.t, t/43_responses_stream_tool_calls.t); both are green when rerun alone. Manual to revisit (pod-writer): Streaming.pod 275-279, Tools.pod 485, Engines.pod 237-238.
+
+2026-12-10 06:26 Review fixes done. (1) local $@ at the top of _build_kind, _build_is_retryable, _build__provider: a subclass's classification_rules/default_rules/read_provider_error may eval freely; an exception a hook throws still reaches the caller intact (string and reference; tested on perl 5.40, semantics from 5.14 on; no 5.24 available here). (2) The protection moved into RateLimit::_parse_retry_after (local $@ around HTTP::Date::str2time); Error::retry_after's local was removed; $@->rate_limit->* is tested for every public RateLimit method. (3) _request_model's local is pinned by a test: building an error while $@ holds a caught failure keeps $@. Red when the line is removed. (4) GPU rule status [200,500,502,503,504]; the rules see a mid-stream failure without a 3-digit code as 200 via the private _rule_status. classification_status stays undef there, as t/44_error_provider_families.t pins. 429 + out of memory stays rate_limit/retryable; 400 + CUDA follows the status rules. (5) POD: rules come from a subclass's classification_rules/default_rules, not from a configuration file. Red first for 1/2/3/4. Full maint/test PASS 281 files; 14 live t/8x skipped plus the partial skips in t/00 and t/97. perlcritic clean.
+
+Committed a332a21
