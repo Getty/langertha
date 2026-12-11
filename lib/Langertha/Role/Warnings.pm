@@ -27,6 +27,8 @@ has _warned_drops => (
   default  => sub { {} },
 );
 
+# Keep this list equal to $INTERNAL in Langertha::Config (croak_at_caller,
+# carp_at_caller), k469.
 my $LANGERTHA_INTERNAL = qr/\A(?:Langertha|Moose|Class::MOP|Eval::Closure|Future)(?:::|\z)/;
 
 sub langertha_carp {

@@ -2,6 +2,11 @@ Revision history for Langertha
 
 {{$NEXT}}
 
+    - A missing API key, and the key warnings of api_key_from_env, name the
+      line of your code that first needed the key, not a Moose-generated
+      reader; the text is unchanged. New Langertha::Config->carp_at_caller;
+      croak_at_caller skips Future frames too.
+
     - Role::Chat: langertha_carp, gate_tool_choice,
       parallel_tool_calls_kwarg, url_model, warn_model_override,
       system_messages, normalize_content_blocks, can_stream and

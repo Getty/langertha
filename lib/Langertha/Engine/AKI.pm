@@ -3,6 +3,7 @@ package Langertha::Engine::AKI;
 our $VERSION = '0.507';
 use Moose;
 use Carp qw( croak carp );
+use Langertha::Config ();
 use JSON::MaybeXS;
 
 extends 'Langertha::Engine::Remote';
@@ -88,7 +89,7 @@ has api_key => (
 sub _build_api_key {
   my ( $self ) = @_;
   return $self->api_key_from_env('LANGERTHA_AKI_API_KEY')
-    || croak "".(ref $self)." requires LANGERTHA_AKI_API_KEY or api_key set";
+    || Langertha::Config->croak_at_caller( "".(ref $self)." requires LANGERTHA_AKI_API_KEY or api_key set" );
 }
 
 =attr api_key

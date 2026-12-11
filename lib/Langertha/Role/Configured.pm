@@ -2,7 +2,6 @@ package Langertha::Role::Configured;
 # ABSTRACT: Engine configuration from files and the environment
 our $VERSION = '0.507';
 use Moose::Role;
-use Carp qw( carp croak );
 use URI;
 use Langertha::Config;
 use Langertha::Manifest::Builder;
@@ -461,7 +460,7 @@ sub api_key_from_env {
   my $raw     = defined $legacy && $legacy ne $own_var ? $ENV{$legacy} : undef;
   my $old     = defined $raw && length $raw ? $raw : undef;
   if ( defined $own ) {
-    carp "$class: $own_var and $legacy are both set and differ; $own_var is used"
+    Langertha::Config->carp_at_caller("$class: $own_var and $legacy are both set and differ; $own_var is used")
       if defined $old && $old ne $own;
     return $own;
   }
@@ -471,8 +470,9 @@ sub api_key_from_env {
   my $message = "$class: the url comes from " . $self->_url_source_name
     . " and is not the engine's built-in url, so $legacy is not sent to it;"
     . " set $own_var or pass api_key";
-  croak $message if $self->can('api_key_required') && $self->api_key_required;
-  carp $message;
+  # The key is built lazily, under Moose's reader: name the caller's line (k469).
+  Langertha::Config->croak_at_caller($message) if $self->can('api_key_required') && $self->api_key_required;
+  Langertha::Config->carp_at_caller($message);
   return undef;
 }
 
@@ -481,7 +481,8 @@ sub api_key_from_env {
     sub _build_api_key {
       my ( $self ) = @_;
       return $self->api_key_from_env('LANGERTHA_OPENAI_API_KEY')
-        || croak "".(ref $self)." requires LANGERTHA_OPENAI_API_KEY or api_key set";
+        || Langertha::Config->croak_at_caller(
+          "".(ref $self)." requires LANGERTHA_OPENAI_API_KEY or api_key set" );
     }
 
 The key an engine reads from the environment: C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_API_KEY>,

@@ -2,7 +2,7 @@ package Langertha::Engine::Perplexity;
 # ABSTRACT: Perplexity Agent API (search-augmented)
 our $VERSION = '0.507';
 use Moose;
-use Carp qw( croak );
+use Langertha::Config ();
 
 extends 'Langertha::Engine::Remote';
 
@@ -150,7 +150,7 @@ has api_key => (
 sub _build_api_key {
   my ( $self ) = @_;
   return $self->api_key_from_env('LANGERTHA_PERPLEXITY_API_KEY')
-    || croak "".(ref $self)." requires LANGERTHA_PERPLEXITY_API_KEY or api_key set";
+    || Langertha::Config->croak_at_caller( "".(ref $self)." requires LANGERTHA_PERPLEXITY_API_KEY or api_key set" );
 }
 
 =attr api_key

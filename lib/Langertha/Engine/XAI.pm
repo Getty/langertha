@@ -3,6 +3,7 @@ package Langertha::Engine::XAI;
 our $VERSION = '0.507';
 use Moose;
 use Carp qw( carp croak );
+use Langertha::Config ();
 
 extends 'Langertha::Engine::OpenAIBase';
 
@@ -93,7 +94,7 @@ has '+url' => (
 sub _build_api_key {
   my ( $self ) = @_;
   return $self->api_key_from_env('LANGERTHA_XAI_API_KEY')
-    || croak "".(ref $self)." requires LANGERTHA_XAI_API_KEY or api_key set";
+    || Langertha::Config->croak_at_caller( "".(ref $self)." requires LANGERTHA_XAI_API_KEY or api_key set" );
 }
 
 sub default_model { 'grok-4.7' }

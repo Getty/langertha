@@ -2,7 +2,7 @@ package Langertha::Engine::MiniMaxAnthropic;
 # ABSTRACT: MiniMax API via Anthropic-compatible endpoint (legacy)
 our $VERSION = '0.507';
 use Moose;
-use Carp qw( croak );
+use Langertha::Config ();
 
 extends 'Langertha::Engine::AnthropicBase';
 
@@ -61,7 +61,7 @@ has '+url' => (
 sub _build_api_key {
   my ( $self ) = @_;
   return $self->api_key_from_env('LANGERTHA_MINIMAX_API_KEY')
-    || croak "".(ref $self)." requires LANGERTHA_MINIMAX_API_KEY or api_key set";
+    || Langertha::Config->croak_at_caller( "".(ref $self)." requires LANGERTHA_MINIMAX_API_KEY or api_key set" );
 }
 
 sub default_model { 'MiniMax-M3' }

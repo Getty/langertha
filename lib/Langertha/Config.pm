@@ -2,7 +2,7 @@ package Langertha::Config;
 # ABSTRACT: Finds, checks, loads and caches the configuration files of engine classes
 our $VERSION = '0.507';
 use Moose;
-use Carp qw( croak );
+use Carp qw( carp croak );
 use Encode ();
 use Path::Tiny qw( path );
 use YAML::PP;
@@ -333,18 +333,26 @@ L</clear_cache> does not remove the classes.
 
 =cut
 
-# Langertha frames (and Moose's wrappers around them) are skipped, so a croak
-# from an around, a BUILD hook or a builder names the caller's ->engine /
-# ->new / accessor line, as Role::Warnings::langertha_carp does for warnings.
-my $INTERNAL = qr/\A(?:Langertha|Moose|Class::MOP|Eval::Closure)(?:::|\z)/;
+# Langertha frames (and Moose's wrappers around them, and Future's callback
+# frames) are skipped, so a croak from an around, a BUILD hook or a builder
+# names the caller's ->engine / ->new / accessor line, as
+# Role::Warnings::langertha_carp does for warnings. Keep this list equal to
+# $LANGERTHA_INTERNAL there (k469); not shared, so Role::Warnings need not
+# load this module.
+my $INTERNAL = qr/\A(?:Langertha|Moose|Class::MOP|Eval::Closure|Future)(?:::|\z)/;
 
-sub croak_at_caller {
-  my ( $self, $message ) = @_;
+sub _internal_packages {
   my %internal;
   for ( my $level = 0; my ($package) = caller $level; $level++ ) {
     $internal{$package} = 1 if $package =~ $INTERNAL;
   }
-  local @Carp::Internal{ keys %internal } = (1) x keys %internal;
+  return keys %internal;
+}
+
+sub croak_at_caller {
+  my ( $self, $message ) = @_;
+  my @internal = $self->_internal_packages;
+  local @Carp::Internal{@internal} = (1) x @internal;
   croak $message;
 }
 
@@ -352,8 +360,26 @@ sub croak_at_caller {
 
     Langertha::Config->croak_at_caller($message);
 
-Croaks with C<$message> at the first caller outside Langertha and Moose:
-the line that built the engine or asked for its key.
+Croaks with C<$message> at the first caller outside Langertha, Moose and
+Future: the line that built the engine or asked for its key.
+
+=cut
+
+sub carp_at_caller {
+  my ( $self, $message ) = @_;
+  my @internal = $self->_internal_packages;
+  local @Carp::Internal{@internal} = (1) x @internal;
+  carp $message;
+  return;
+}
+
+=method carp_at_caller
+
+    Langertha::Config->carp_at_caller($message);
+
+Warns with C<$message> at the same line L</croak_at_caller> would name. Every
+call warns; for a warning once per engine use
+L<Langertha::Role::Warnings/langertha_carp>.
 
 =cut
 
