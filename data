@@ -1,0 +1,27 @@
+---
+claimed_at: 2026-12-11T17:18:21Z
+claimed_by: claude
+class: standard
+completed: 2026-12-11T17:18:40Z
+created: 2026-12-10T10:15:20Z
+id: 477
+priority: low
+started: 2026-12-10T10:53:50Z
+status: done
+tags:
+- dx
+- warnings
+title: Control-name warning through simple_chat reports Role/Langfuse.pm line 757,
+  not the caller
+updated: 2026-12-11T17:18:40Z
+---
+
+Confirmed by the reviewer for k447 (2026-12-10), pre-existing. `_warn_control_message_args` (now in `Role::ChatControls`) uses a plain `carp`; through `simple_chat` the `around simple_chat` wrapper of `Role::Langfuse` is the first non-skipped frame. Fix: send it through `langertha_carp` (skips every Langertha frame). Changes the reported location, so test it. Related: `clone_object` copies the reference to `_warned_drops`, so a warning given on the original stays silent on a clone - decide whether a clone warns again.
+
+2026-12-10 10:57 Landed (tree, uncommitted): ChatControls::_warn_control_message_args warns through langertha_carp without a once-key (text byte-identical, fires every call as before; @CARP_NOT + Carp import gone). ContentBlocks' three croaks (Ollama string content, Gemini part type, inline-image fetch failure) go through Langertha::Config->croak_at_caller (@CARP_NOT gone). Chosen over widening @CARP_NOT because the in-between frames vary per entry point: Langfuse around simple_chat, ThinkTag for simple_chat_stream/_stream_f/_stream_realtime_f, Langertha/Chat.pm:176 for Langertha::Chat (all three were wrong at HEAD, not only Langfuse). t/76_chat_message_error_location.t: HEAD red on simple_chat + the three stream entry points (warning) and those + Langertha::Chat simple_chat(_f) (croaks); green on the tree. Found: Langertha::Chat never fires the control-name warning at all (its _build_messages skips chat_messages) - not changed. clone/_warned_drops question left open here.
+
+2026-12-10 11:03 Done in tree: ChatControls warning via langertha_carp (no once-key), ContentBlocks croaks via Langertha::Config->croak_at_caller; t/76_chat_message_error_location.t (new). maint/test PASS, perlcritic clean.
+
+2026-12-11 17:14 Follow-up (review): t/76 +inline-image fetch failure on Gemini (sync entry points; red at HEAD for simple_chat, simple_chat_stream, Langertha::Chat simple_chat); the _f entry points prefetch asynchronously and fail with no location at all - a separate path, unchanged. t/78_content_blocks_role.t comment reworded.
+
+2026-12-11 17:18 Committed 0ba357b. Open remarks (nothing filed): Langertha::Chat never fires the control-name warning; whether a clone repeats a once-warning.
