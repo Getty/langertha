@@ -2,53 +2,22 @@ Revision history for Langertha
 
 {{$NEXT}}
 
-    - A class composing Langertha::Role::Tools without Langertha::Role::Chat
-      does not die when a tool loop drops a truncated tool call or meets a
-      tool that two MCP servers offer; it warns and continues.
-
-    - The warning for a chat_f control name passed as a message, and the
-      croaks for a content part Gemini or Ollama native cannot carry or an
-      inline image that cannot be fetched, name the caller's line from
-      simple_chat, the streaming entry points and Langertha::Chat, not a
-      line inside Langertha.
-
-    - A missing API key, and the key warnings of api_key_from_env, name the
-      line of your code that first needed the key, not a Moose-generated
-      reader; the text is unchanged. New Langertha::Config->carp_at_caller;
-      croak_at_caller skips Future frames too.
-
-    - Role::Chat: langertha_carp, gate_tool_choice,
-      parallel_tool_calls_kwarg, url_model, warn_model_override,
-      system_messages, normalize_content_blocks, can_stream and
-      aggregate_response are public and documented, for engine authors and
-      for code that wraps an engine. They are the former
-      underscore-prefixed helpers (_langertha_carp, ..., _stream_response
-      became aggregate_response); the underscore names are gone.
-
-    - New roles Langertha::Role::Warnings (langertha_carp) and
-      Langertha::Role::ChatControls (per-request controls,
-      gate_tool_choice, parallel_tool_calls_kwarg). Role::Chat composes
-      both, so engines keep the same methods; an engine author who wants
-      langertha_carp without Role::Chat composes Role::Warnings.
-
-    - New Langertha::Stream::Aggregate: tool_calls / thinking / usage of a
-      stream's chunks, and openai_tool_call_deltas, the assembly of
-      Chat-Completions tool-call fragments into Langertha::ToolCall
-      objects. It needs no engine (no HTTP client, no OpenAPI spec), for
-      code that reads a provider stream itself. The engine methods
-      (aggregate_tool_calls, aggregate_thinking, aggregate_usage,
-      parse_stream_chunk) delegate to it; their results are unchanged.
-
-    - New role Langertha::Role::ContentBlocks (normalize_content_blocks,
-      the inline_image_* attributes), composed by Role::Chat; engines keep
-      the same methods and constructor arguments.
-
-    - New Langertha::Manual: pages that explain how the parts fit
-      together, with examples that run. Langertha::Manual::Engines (using
-      an engine and building your own), ::Capabilities, ::Tools,
-      ::Streaming, ::Reasoning (with prompt caching) and ::Async, plus
-      ::Configuration (engine files and LANGERTHA_ENGINE_<NAME>_*
-      variables) and ::Errors (Langertha::Error). Documentation only.
+    - Upgrading from 0.506: a failed provider call throws a
+      Langertha::Error object, not a plain string ("ref $@" is the class,
+      the text is the same), and the _f methods fail with that object
+      alone: code that reads "($err, $category) = $f->failure" reads
+      $err->category. A streaming method on an engine whose
+      supports('streaming') is false croaks "does not support streaming".
+      OpenAI non-reasoning models no longer claim reasoning_effort, and
+      Groq's image_input follows a default model from the configuration.
+      The underscore helpers of Role::Chat are public names now
+      (langertha_carp, gate_tool_choice, parallel_tool_calls_kwarg,
+      url_model, warn_model_override, system_messages,
+      normalize_content_blocks, can_stream, aggregate_response). A url
+      moved by the environment or an engine file does not receive the
+      legacy LANGERTHA_<NAME>_API_KEY. YAML::PP 0.026 is required. Engine
+      files and LANGERTHA_ENGINE_<NAME>_* variables are new and change
+      nothing until you write one.
 
     - New Langertha::Error: a failed provider call throws it. That covers
       a non-2xx answer, an error inside a 200 body or an open stream, a
@@ -56,18 +25,82 @@ Revision history for Langertha
       image, an AKI API error), and a request that got no answer
       (refused, DNS, TLS, timeout, stall, dropped connection: kind
       "transport", on the async and the sync backend). It stringifies to
-      exactly the text the call died with before; "ref $@" is now the
-      class. It carries the status, the provider's code and type,
-      request_id, rate_limit, model and the response with its full body
-      (the request inside is reduced to method and URL, without
-      credentials); "kind" and "is_retryable" are hints, and its methods
-      can be called on $@ directly.
+      the text of the plain error it replaces; "ref $@" is the class. It
+      carries the status, the provider's code and type, request_id,
+      rate_limit, model and the response with its full body (the request
+      inside is reduced to method and URL, without credentials); "kind"
+      and "is_retryable" are hints, and its methods can be called on $@
+      directly.
+
+    - The _f methods fail with the Langertha::Error alone, so ->get and
+      await throw the object itself. The category Net::Async::HTTP
+      reports (timeout, stall_timeout, ...) is on $err->category, not a
+      second failure value, and the failure holds no response or request
+      details of its own. async_request_f is unchanged.
+
+    - Every streaming method (simple_chat_stream*, chat_stream*,
+      execute_streaming_request, and those of Langertha::Chat) refuses
+      with "... does not support streaming" when supports('streaming') is
+      false, before any request goes out. That includes OpenAIResponses
+      and AKI's simple_chat_stream.
+
+    - OpenAI and OpenAIResponses: the non-reasoning chat models (gpt-4.1,
+      the gpt-4o family, gpt-4, gpt-3.5, chatgpt-*, the gpt-5-chat
+      variants) do not claim reasoning_effort. An effort, thinking_enabled
+      or thinking_budget set for them is left out of the request without
+      a warning. A +capabilities rule in the engine file turns it on for
+      a model (a proxy or deployment with such a name). Per the
+      provider's documentation, not live-verified.
+
+    - Groq: image_input follows a default model set through the
+      configuration or LANGERTHA_ENGINE_GROQ_MODEL, as it does for the
+      constructor's model.
+
+    - Role::Chat: langertha_carp, gate_tool_choice,
+      parallel_tool_calls_kwarg, url_model, warn_model_override,
+      system_messages, normalize_content_blocks, can_stream and
+      aggregate_response are public and documented, for engine authors and
+      for code that wraps an engine. They replace the underscore-prefixed
+      helpers of the same names (_stream_response is now
+      aggregate_response); the underscore names are gone.
+
+    - api_key_env uses the last part of the class name
+      (LangerthaX::Engine::Foo gives LANGERTHA_FOO_API_KEY).
+
+    - A url set through the environment or an engine file that is not the
+      engine's own never receives the legacy LANGERTHA_<NAME>_API_KEY: an
+      engine that needs a key dies naming the variable to set, an engine
+      with an optional key sends none and warns.
+      LANGERTHA_ENGINE_<NAME>_API_KEY is sent to such a url, so the
+      file's owner and permission checks are what protects that key.
+
+    - Requires YAML::PP 0.026.
+
+    - A missing API key, and the key warnings of api_key_from_env, name the
+      line of your code that first needed the key, not a Moose-generated
+      reader; the text is unchanged. New Langertha::Config->carp_at_caller;
+      croak_at_caller skips Future frames too.
+
+    - The warning for a chat_f control name passed as a message, and the
+      croaks for a content part Gemini or Ollama native cannot carry or an
+      inline image that cannot be fetched, name the caller's line from
+      simple_chat, the streaming entry points and Langertha::Chat, not a
+      line inside Langertha.
+
+    - A class composing Langertha::Role::Tools without Langertha::Role::Chat
+      does not die when a tool loop drops a truncated tool call or meets a
+      tool that two MCP servers offer; it warns and continues.
+
+    - OpenAIResponses sends prompt_cache_key (engine attribute or
+      per-request) as a top-level field of the /v1/responses body.
+      supports('prompt_cache_key') is true there. Perplexity is
+      unchanged.
 
     - Langertha::Error classification: the built-in rule for GPU failures
       (CUDA, out of memory, device lost: not retryable) applies only to
       server failures, that is status 500, 502, 503 or 504, or a failure
       reported inside a 200 body or an open stream. A 429 or 400 that
-      mentions "out of memory" is no longer counted as not retryable.
+      mentions "out of memory" is not counted as not retryable.
       Classification is customised by subclassing Langertha::Error,
       overriding classification_rules and passing the class as the
       engine's error_class.
@@ -82,25 +115,10 @@ Revision history for Langertha
       loaded for you. A request that got no answer stays kind
       "transport" whatever the subclass's rules say.
 
-    - The _f methods fail with the Langertha::Error alone, so ->get and
-      await throw the object itself. The category Net::Async::HTTP
-      reports (timeout, stall_timeout, ...) is on $err->category and is
-      no longer a second failure value, and the response and request
-      details are gone from the failure: code that reads
-      "($err, $category) = $f->failure" must read $err->category.
-      async_request_f is unchanged.
-
     - Still plain errors: the /metrics scrape, Langfuse delivery, the
       Content::Image URL fetch, and argument and usage errors.
 
-    - Every streaming method (simple_chat_stream*, chat_stream*,
-      execute_streaming_request, and those of Langertha::Chat) refuses
-      with "... does not support streaming" when supports('streaming') is
-      false, before any request goes out. OpenAIResponses used to send
-      the request anyway, and AKI's simple_chat_stream died with an
-      unrelated error.
-
-    - Engine configuration as data, first part: a file
+    - Engine configuration as data: a file
       ~/.config/langertha/engines/<name>.yaml (or under $XDG_CONFIG_HOME;
       a generated file under generated/<name>.yaml below it; or an
       explicit config_file / LANGERTHA_ENGINE_<NAME>_CONFIG) describes an
@@ -108,16 +126,36 @@ Revision history for Langertha
       when group- or world-writable or owned by someone else, and may
       hold no secrets. It is strict: "langertha_engine: 1", unknown keys
       are rejected. For the list sections a bare key replaces, "+key"
-      adds, "-key" removes.
+      adds, "-key" removes; a "-" entry that removes nothing warns.
 
-    - In effect so far: "defaults" (model, embedding_model,
+    - The sections of an engine file: "defaults" (model, embedding_model,
       transcription_model, image_model, response_size), "static_models",
       "capabilities", "reasoning_profiles", "engine.base_url" and
       "engine.dialect", and for a config-only engine "extends" and
       "provider_name". The sections models and learned and the key
-      engine.auth are validated but do nothing yet. There is no
+      engine.auth are validated and have no effect yet. There is no
       "errors" section (classification is code, see Langertha::Error
       above); a file that has one is refused.
+
+    - New variables LANGERTHA_ENGINE_<NAME>_MODEL, _URL, _API_KEY and
+      _CONFIG (NAME is the last part of the class name).
+      LANGERTHA_ENGINE_<NAME>_API_KEY wins over LANGERTHA_<NAME>_API_KEY,
+      which keeps working.
+
+    - "defaults" (and "engine") change only the keys they name, across a
+      generated file, a hand file and code; "-defaults: [key]" removes
+      one key.
+
+    - "defaults.response_size" is a number or a map of model id,
+      "/pattern/" or "default". Order: constructor, exact model id,
+      longest matching pattern (equal length: the lexically smaller key,
+      with a warning), "default", the built-in per-model size, the engine
+      default. Sizes are whole numbers from 1 to 2147483647.
+
+    - "engine.base_url" in an engine file sets the url, for shipped
+      engines too. "engine.dialect" is checked against the engine and a
+      mismatch is refused; "extends" must name the base of a config-only
+      engine.
 
     - Config-only engines: Langertha->engine('OpenAI', 'MyGateway',
       %args) builds an engine class of your own name on top of a shipped
@@ -132,35 +170,25 @@ Revision history for Langertha
       The classes live as long as the process: do not build names from
       request data.
 
-    - "engine.base_url" in an engine file sets the url, for shipped
-      engines too. A url moved this way does not receive the old
-      LANGERTHA_<NAME>_API_KEY; LANGERTHA_ENGINE_<NAME>_API_KEY is sent
-      to it, so the file's owner and permission checks are what protects
-      that key. "engine.dialect" is checked against the engine and a
-      mismatch is refused; "extends" must name the base of a config-only
-      engine.
+    - On Windows an engine file loads without the owner and permission
+      checks, and %APPDATA%\langertha is used when neither
+      XDG_CONFIG_HOME nor HOME is set. Not yet run on a real Windows
+      machine.
 
-    - The test suite no longer reads your own engine configuration
-      (~/.config/langertha, LANGERTHA_ENGINE_*, LANGERTHA_<NAME>_API_KEY,
-      LANGFUSE_*), so installing Langertha does not run its tests against
-      your settings.
-
-    - A "-static_models", "-models" or "-learned" entry that removes
-      nothing warns, as "-capabilities" and "-reasoning_profiles"
-      already do.
-
-    - "defaults" (and "engine") change only the keys they name, across a
-      generated file, a hand file and code; "-defaults: [key]" removes
-      one key.
+    - New Langertha::Manual: pages that explain how the parts fit
+      together, with examples that run. Langertha::Manual::Engines (using
+      an engine and building your own), ::Capabilities, ::Tools,
+      ::Streaming, ::Reasoning (with prompt caching) and ::Async, plus
+      ::Configuration (engine files and LANGERTHA_ENGINE_<NAME>_*
+      variables) and ::Errors (Langertha::Error). Documentation only.
 
     - "capabilities" rules in an engine file correct what a model can
       do. They are checked after the built-in tables, so they win. A bare
       "capabilities:" replaces every built-in per-model rule of that
       engine; to change one model use "+capabilities". A rule that
       claims something the engine's wire cannot carry is ignored with a
-      warning; so is a "-" entry that removes nothing. vLLM, SGLang,
-      HuggingFace, Replicate, NousResearch and AKIAnthropic accept a
-      rule that claims image_input for a model.
+      warning. vLLM, SGLang, HuggingFace, Replicate, NousResearch and
+      AKIAnthropic accept a rule that claims image_input for a model.
 
     - "reasoning_profiles" rules in an engine file give a model a
       reasoning profile on that engine: "like:" a known model id and/or
@@ -175,58 +203,37 @@ Revision history for Langertha
     - New $engine->reasoning_profile_for($model);
       Langertha::Reasoning takes an optional "profile";
       Langertha::Reasoning::Profile->registry returns the built-in rows.
-      Profile->for_model is unchanged and does not see engine files.
+      Profile->for_model does not see engine files.
 
-    - "defaults.response_size" is a number or a map of model id,
-      "/pattern/" or "default". Order: constructor, exact model id,
-      longest matching pattern (equal length: the lexically smaller key,
-      with a warning), "default", the built-in per-model size, the engine
-      default. Sizes are whole numbers from 1 to 2147483647.
+    - Gemini's per-generation capability flags are per-model table rows;
+      the answers are unchanged.
 
-    - On Windows an engine file loads without the owner and permission
-      checks, and %APPDATA%\langertha is used when neither
-      XDG_CONFIG_HOME nor HOME is set. Not yet run on a real Windows
-      machine.
-
-    - Groq: image_input now follows a default model set through the
-      configuration or LANGERTHA_ENGINE_GROQ_MODEL (it was always off
-      without a constructor model).
-
-    - Gemini's per-generation capability flags are per-model table rows
-      now; same answers.
-
-    - New variables LANGERTHA_ENGINE_<NAME>_MODEL, _URL, _API_KEY and
-      _CONFIG (NAME is the last part of the class name).
-      LANGERTHA_ENGINE_<NAME>_API_KEY wins over LANGERTHA_<NAME>_API_KEY,
-      which keeps working. A url set through the environment that is not
-      the engine's own never receives the old key variable: an engine
-      that needs a key dies naming the variable to set, an engine with an
-      optional key sends none and warns.
-
-    - api_key_env uses the last part of the class name
-      (LangerthaX::Engine::Foo gives LANGERTHA_FOO_API_KEY; it was a
-      broken name before).
-
-    - Requires YAML::PP 0.026.
+    - The test suite does not read your own engine configuration
+      (~/.config/langertha, LANGERTHA_ENGINE_*, LANGERTHA_<NAME>_API_KEY,
+      LANGFUSE_*), so installing Langertha does not run its tests against
+      your settings.
 
     - For developers: maint/test runs with an empty config directory and
       refuses while a LANGERTHA_ENGINE_* variable is set; a plain prove
       or dzil test reads your own ~/.config/langertha.
 
-    - OpenAIResponses sends prompt_cache_key (engine attribute or
-      per-request) as a top-level field of the /v1/responses body.
-      supports('prompt_cache_key') was true before, but the key never
-      reached the request. Perplexity is unchanged.
+    - New roles Langertha::Role::Warnings (langertha_carp) and
+      Langertha::Role::ChatControls (per-request controls,
+      gate_tool_choice, parallel_tool_calls_kwarg). Role::Chat composes
+      both, so engines keep the same methods; an engine author who wants
+      langertha_carp without Role::Chat composes Role::Warnings.
 
-    - OpenAI and OpenAIResponses: the non-reasoning chat models (gpt-4.1,
-      the gpt-4o family, gpt-4, gpt-3.5, chatgpt-*, the gpt-5-chat
-      variants) no longer claim reasoning_effort. An effort,
-      thinking_enabled or thinking_budget set for them is left out of the
-      request without a warning; before, the effort reached the provider
-      and earned a 400, and thinking_budget croaked. A +capabilities rule
-      in the engine file turns it back on for a model (a proxy or
-      deployment with such a name). Per the provider's documentation, not
-      live-verified.
+    - New role Langertha::Role::ContentBlocks (normalize_content_blocks,
+      the inline_image_* attributes), composed by Role::Chat; engines keep
+      the same methods and constructor arguments.
+
+    - New Langertha::Stream::Aggregate: tool_calls / thinking / usage of a
+      stream's chunks, and openai_tool_call_deltas, the assembly of
+      Chat-Completions tool-call fragments into Langertha::ToolCall
+      objects. It needs no engine (no HTTP client, no OpenAPI spec), for
+      code that reads a provider stream itself. The engine methods
+      (aggregate_tool_calls, aggregate_thinking, aggregate_usage,
+      parse_stream_chunk) delegate to it; their results are unchanged.
 
 0.506     2026-12-09 21:50:47Z
 
