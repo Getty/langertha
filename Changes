@@ -2,6 +2,10 @@ Revision history for Langertha
 
 {{$NEXT}}
 
+    - A class composing Langertha::Role::Tools without Langertha::Role::Chat
+      does not die when a tool loop drops a truncated tool call or meets a
+      tool that two MCP servers offer; it warns and continues.
+
     - The warning for a chat_f control name passed as a message, and the
       croaks for a content part Gemini or Ollama native cannot carry or an
       inline image that cannot be fetched, name the caller's line from

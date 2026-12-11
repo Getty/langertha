@@ -3,7 +3,7 @@ package Langertha::Role::Tools;
 our $VERSION = '0.507';
 use Moose::Role;
 use Future::AsyncAwait;
-use Carp qw( croak );
+use Carp qw( carp croak );
 use JSON::MaybeXS;
 use Scalar::Util qw( blessed refaddr );
 use Log::Any qw( $log );
@@ -944,9 +944,12 @@ sub tool_loop_calls {
   my $class = ref $self;
   croak "$class tool call arguments truncated (finish_reason $reason); raise response_size"
     if @dropped == @calls;
-  $self->langertha_carp( "$class: dropped " . scalar(@dropped)
+  my $message = "$class: dropped " . scalar(@dropped)
     . " tool call(s) with truncated arguments (finish_reason $reason): "
-    . join( ', ', map { $_->name } @dropped ) . "; raise response_size" );
+    . join( ', ', map { $_->name } @dropped ) . "; raise response_size";
+  # langertha_carp comes with Role::Chat; a class composing Role::Tools alone
+  # gets a plain carp -- karr k476.
+  $self->can('langertha_carp') ? $self->langertha_carp($message) : carp $message;
   return ( [ grep { !$_->arguments_undecodable } @calls ],
     $self->_echo_without_undecodable_calls($data) );
 }
@@ -1013,8 +1016,9 @@ sub _tool_loop_tools {
     for my $tool (@$tools) {
       my $name = $tool->{name};
       if ( my $first = $tool_server_map{$name} ) {
-        $self->langertha_carp( "" . ( ref $self ) . ": tool '$name' is offered by "
-          . $label->($first) . " and " . $label->($mcp) . "; using the first" );
+        my $message = "" . ( ref $self ) . ": tool '$name' is offered by "
+          . $label->($first) . " and " . $label->($mcp) . "; using the first";
+        $self->can('langertha_carp') ? $self->langertha_carp($message) : carp $message;
         next;
       }
       $tool_server_map{$name} = $mcp;
