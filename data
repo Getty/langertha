@@ -1,0 +1,22 @@
+---
+class: standard
+created: 2026-12-10T10:15:11Z
+id: 476
+priority: medium
+started: 2026-12-10T10:53:40Z
+status: backlog
+tags:
+- tools
+- bug
+title: 'Role::Tools calls langertha_carp without a guard in two places: a class composing
+  Role::Tools alone dies'
+updated: 2026-12-11T17:18:11Z
+---
+
+Confirmed by the reviewer for k447 (2026-12-10), pre-existing. `Role/Tools.pm` ~:1016 (`_tool_loop_tools`, two MCP servers offering a tool of the same name) and ~:947 (`tool_loop_calls`, a call whose arguments were truncated, finish_reason length) call `$self->langertha_carp` directly; elsewhere the role guards with `can`. A class that composes `Role::Tools` without `Role::Chat` (raider test engines t/46, t/47, t/86, t/88, t/100; core mocks) dies with "Can't locate object method langertha_carp". Fix: guard like the other sites, or let `Role::Tools` compose `Role::Warnings` (k447 step 2 made it a role of its own) - the second is a behaviour change (once-only dedup starts applying, a silent degraded-source warning starts firing) and wants a decision. Same question for `Role::ReasoningEffort`.
+
+2026-12-10 10:55 Guard landed (tree, uncommitted): Role/Tools.pm tool_loop_calls + _tool_loop_tools fall back to plain carp when the class has no langertha_carp (the Role::ReasoningEffort::_warn_thinking_enabled_dropped pattern; my choice over the silent skip of _carp_degraded_source_blocks, since a dropped call / duplicate tool must be visible). Text unchanged; chat engines unchanged (no once-key, caller line). Red: t/60_tool_warnings_without_chat.t died at Tools.pm 949/1018. Sweep: no other unguarded langertha_carp in roles composable without Role::Chat; the envelope roles' carps (OpenAICompatible 268/428/439, AnthropicCompatible 407, ResponsesCompatible 139/150) are unguarded but sit in chat/embedding request builders, and the only shipped class composing an envelope without Role::Chat (TranscriptionBase/Whisper) cannot reach them. Role::Warnings composition decision left open on this card.
+
+2026-12-10 11:03 Done in tree: Role/Tools.pm guard (plain carp fallback) at tool_loop_calls + _tool_loop_tools; t/60_tool_warnings_without_chat.t (new). maint/test PASS 293 files (14 live t/8x skipped), perlcritic clean.
+
+2026-12-11 17:18 Committed c170cda: the two call sites fall back to carp. Open: decide whether Role::Tools / Role::ReasoningEffort compose Role::Warnings directly (once-dedup and new warnings would start applying).
