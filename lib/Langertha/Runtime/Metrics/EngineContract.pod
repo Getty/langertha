@@ -132,7 +132,7 @@ into L<Langertha::Runtime::Metrics> would require a JSON-to-Prometheus
 adapter (one synthetic metric per loaded model, e.g.
 C<ollama_model_size_bytes{model="..."}>) that lives outside the
 current Prometheus-only parser. The MetricsPoll role therefore does
-B<not> compose onto L<Langertha::Engine::Ollama> for now — see the
+B<not> compose onto L<Langertha::Engine::Ollama> for now: see the
 follow-up karr ticket tracked alongside this contract for the adapter
 work.
 
