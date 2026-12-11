@@ -21,7 +21,8 @@ use Langertha::Engine::LMStudio;
 # default 0, k267); the inline_image_* attributes stay constructor arguments
 # of every chat engine (k279, k337); and a part the wire cannot carry croaks
 # at the caller's line, not inside Role::Chat::chat_messages -- the croak now
-# comes from another package, so ContentBlocks trusts Role::Chat (@CARP_NOT).
+# comes from another package and goes through Langertha::Config->croak_at_caller,
+# which skips every Langertha frame (k477).
 
 my %args = ( api_key => 'k', url => 'http://127.0.0.1:1' );
 

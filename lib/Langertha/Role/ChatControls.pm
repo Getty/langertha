@@ -2,7 +2,6 @@ package Langertha::Role::ChatControls;
 # ABSTRACT: Per-request chat controls and the tool_choice / parallel_tool_calls gates
 our $VERSION = '0.507';
 use Moose::Role;
-use Carp qw( carp );
 use JSON::MaybeXS;
 use Langertha::ToolChoice;
 
@@ -11,12 +10,6 @@ use Langertha::ToolChoice;
 requires 'supports';
 
 with 'Langertha::Role::Warnings';
-
-# _warn_control_message_args carps from this package but is called by
-# Langertha::Role::Chat::chat_messages: trusting that package keeps the
-# warning at the caller of chat_messages, where it was reported while this
-# code lived in Role::Chat (k447).
-our @CARP_NOT = ('Langertha::Role::Chat');
 
 # Canonical per-request controls (karr #46). chat_f normalizes these like
 # messages/tools instead of spreading them as raw target-wire kwargs: each
@@ -79,7 +72,10 @@ sub _warn_control_message_args {
     grep { !$seen{$_}++ }
     grep { defined $_ && !ref $_ && $CANONICAL_CONTROLS{$_} } @messages;
   return unless @hits;
-  carp sprintf(
+  # langertha_carp, no once-key: the warning names the caller's line through
+  # every entry point (an around simple_chat, the stream wrappers), and still
+  # fires on every call -- karr k477.
+  $self->langertha_carp( sprintf(
     "%s: message argument(s) %s match a chat_f control name and are being "
       . "sent as plain user message text. Per-request controls such as "
       . "reasoning_effort, temperature and response_format are named "
@@ -87,7 +83,7 @@ sub _warn_control_message_args {
       . "simple_chat/chat message arguments.",
     ref $self,
     join( ', ', map { "'$_'" } @hits ),
-  );
+  ) );
   return;
 }
 

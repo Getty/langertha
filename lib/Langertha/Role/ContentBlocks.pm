@@ -2,18 +2,16 @@ package Langertha::Role::ContentBlocks;
 # ABSTRACT: A chat message's content parts in the engine's content_format, with the inline-image fetch settings
 our $VERSION = '0.507';
 use Moose::Role;
-use Carp qw( croak );
+use Langertha::Config ();
 use Scalar::Util qw( blessed );
 
 # The wire the parts are serialized for; Role::Chat declares it (default
 # openai), dialect roles and engines override it.
 requires 'content_format';
 
-# The croaks here are raised for Langertha::Role::Chat::chat_messages, which
-# calls normalize_content_blocks: trusting that package keeps them at the
-# caller of chat_messages, where they were reported while this code lived in
-# Role::Chat (k447).
-our @CARP_NOT = ('Langertha::Role::Chat');
+# The croaks here are raised for Langertha::Role::Chat::chat_messages and
+# Langertha::Chat, under wrappers such as an around simple_chat: croak_at_caller
+# skips every Langertha frame, so they name the caller's line -- karr k477.
 
 # Internal wire truth, deliberately not a capability flag (karr k267): true on
 # engines whose endpoint rejects remote image URLs (base64 / data: URLs only).
@@ -64,9 +62,9 @@ sub normalize_content_blocks {
         push @images, $self->_content_block( $img, $method );
       }
       else {
-        croak ref($self).": Ollama native /api/chat takes a string message content; "
+        Langertha::Config->croak_at_caller( ref($self).": Ollama native /api/chat takes a string message content; "
           . "a content part may be a string, a { type => 'text' } or { type => 'image_url' } hash "
-          . "or a Langertha::Content object";
+          . "or a Langertha::Content object" );
       }
     }
     return { %$msg, content => join( "\n", @text ),
@@ -131,9 +129,9 @@ sub _gemini_part {
   if ( my $img = $self->_image_url_part_image($part) ) {
     return $self->_content_block( $img, $method );
   }
-  croak ref($self).": a Gemini message content part may be a string, a native Gemini part, "
+  Langertha::Config->croak_at_caller( ref($self).": a Gemini message content part may be a string, a native Gemini part, "
     . "a { type => 'text' } or { type => 'image_url' } hash or a Langertha::Content object; "
-    . "got type '$type'";
+    . "got type '$type'" );
 }
 
 # The Langertha::Content::Image for an OpenAI-style { type => 'image_url' }
@@ -169,7 +167,7 @@ sub _content_block {
     1;
   };
   my $err = $@;
-  croak $self->_inline_image_error($err)
+  Langertha::Config->croak_at_caller( $self->_inline_image_error($err) )
     if $block->can('has_url') && $block->has_url && !$block->has_base64;
   die $err;
 }

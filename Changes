@@ -2,6 +2,12 @@ Revision history for Langertha
 
 {{$NEXT}}
 
+    - The warning for a chat_f control name passed as a message, and the
+      croaks for a content part Gemini or Ollama native cannot carry or an
+      inline image that cannot be fetched, name the caller's line from
+      simple_chat, the streaming entry points and Langertha::Chat, not a
+      line inside Langertha.
+
     - A missing API key, and the key warnings of api_key_from_env, name the
       line of your code that first needed the key, not a Moose-generated
       reader; the text is unchanged. New Langertha::Config->carp_at_caller;
