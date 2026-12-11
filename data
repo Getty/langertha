@@ -1,0 +1,27 @@
+---
+claimed_at: 2026-12-11T17:18:31Z
+claimed_by: claude
+class: standard
+completed: 2026-12-11T17:18:49Z
+created: 2026-12-10T08:48:32Z
+id: 469
+priority: low
+started: 2026-12-10T10:53:59Z
+status: done
+tags:
+- errors
+- dx
+title: A missing API key on a shipped engine croaks at a Moose-generated reader line,
+  not at the caller
+updated: 2026-12-11T17:18:49Z
+---
+
+From the k459 POD pass (2026-12-10). `Langertha::Engine::OpenAI->new->api_key` without a key croaks with "... at reader Langertha::Engine::OpenAIBase::api_key (defined at lib/Langertha/Role/OpenAICompatible.pm line 83) line 8." Config-only engines (k446 phase 7) and `error_class` (k466) already report the caller's line through `Langertha::Config->croak_at_caller`. Make the lazy key builders of the shipped engines use the same helper (the one seam is `api_key_from_env` / the `_build_api_key` builders routed through it). Text before " at " must stay byte-identical; test the location.
+
+2026-12-10 11:03 Landed (tree, uncommitted): the 23 shipped engine builders (lib/Langertha/Engine/*.pm _build_api_key) and Role::AnthropicCompatible::_build_api_key croak through Langertha::Config->croak_at_caller (+ explicit 'use Langertha::Config ();'; now-unused 'use Carp qw( croak )' dropped in 15 engines). Not one seam: each engine overrides _build_api_key, so an around in a base/role cannot reach the subclass builders, and making api_key_from_env croak would change its documented undef contract. Sweep of every Langertha::Engine::* (no key, closed-port url): text before ' at ' identical HEAD vs tree for all 25 croaking classes, 15 optional/no-key classes unchanged; all 25 now report the caller. Reported line: ->api_key -> that line; chat / simple_chat / chat_f(...)->get / simple_chat_f(...)->get -> the call line (croak_at_caller skips every Langertha/Moose/Eval::Closure frame; in chat_f the build runs before any real await). Red: t/15_api_key_croak_location.t (OpenAI, Anthropic, Gemini x 5 entry points) failed at HEAD with the Moose reader location. Left open: Role::Configured::api_key_from_env:474 (foreign url + legacy key, required key) still plain croak inside the builder -> same Moose location, and its carp at :475 likewise; the api_key_from_env POD example still shows '|| croak'.
+
+2026-12-10 11:04 Done in tree: builder croaks via croak_at_caller in 23 engines + AnthropicCompatible; t/15_api_key_croak_location.t (new). maint/test PASS, perlcritic clean.
+
+2026-12-11 17:14 Follow-up (review): Config::croak_at_caller now skips Future frames like langertha_carp (lists aligned with cross-comments, not shared: Role::Warnings would have to load Langertha::Config); new Config::carp_at_caller (same skip, every call); Role::Configured::api_key_from_env: foreign-url croak/carp and the both-set-differ carp go through them (text identical, frequency unchanged), unused Carp import dropped, POD builder example uses croak_at_caller. t/15_api_key_croak_location.t: +AnthropicBase (only class keeping the role's builder), +foreign-url croak/carp, +both-set carp, +Future-frame croak; red at HEAD (OpenAI.pm line 101 / Future/PP.pm), green now. maint/test PASS 293 files (14 live t/8x skipped), perlcritic clean.
+
+2026-12-11 17:18 Committed 863af10.
