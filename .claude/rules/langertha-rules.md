@@ -18,6 +18,9 @@ shared roles; "looks orthogonal" is dangerous, especially across the engine/role
 The lane table and the natural agent chain live in `CLAUDE.md`. Read-only research, audit or
 gap analysis goes to `langertha-worker` ("read-only, change nothing"); a read-only diff review
 to `langertha-reviewer`. The orchestrator's lane here also covers writing and curating ADRs.
+`OWNERS` is the authoritative write map: before assigning and before review, look up every
+touched path in it (`ack-team owner -- <path>...`); a path with an unknown owner is fixed in
+`OWNERS` first.
 
 Behavior-relevant = runtime behavior, public API, engine request/response handling, the tool
 wire-translation seam (`tool_wire_format` + the Tool/ToolCall/ToolResult/ToolChoice value

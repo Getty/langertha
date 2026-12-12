@@ -67,6 +67,8 @@ karr needs --board langertha=../langertha --resolve
   without either, `langertha#57` is reported as an unknown board.
 - Look first (`karr --dir ../langertha list --compact`); a card that already covers the need
   gets a note (`karr --dir ../langertha edit ID -a "…"`), not a twin.
+- Each family repo has an `OWNERS` map (one write owner per path); a card for a sibling names
+  its paths by that sibling's `OWNERS`.
 - Filing is the coordinating main agent's job. A worker writes on its own card what is needed
   and for which board; the agent that dispatched it files the card.
 - Never edit another repo's files from here. Work there is done by an agent started inside

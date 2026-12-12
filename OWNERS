@@ -1,0 +1,69 @@
+# Write ownership: <path><TAB><owner>. Exact path wins, else the longest directory prefix (a path ending in /).
+# `main` is the session Getty talks to. Look up: ack-team owner -- <file>...
+# POD inside a .pm belongs to the file's owner; langertha-pod-writer writes it on a step that names the path.
+# docs/adr/ stays main (repo rules: the orchestrator writes ADRs); langertha-adr-auditor writes there on a step that names the files.
+
+# code: the default worker
+lib/	langertha-worker
+bin/	langertha-worker
+ex/	langertha-worker
+maint/	langertha-worker
+share/	langertha-worker
+.github/	langertha-worker
+.perlcriticrc	langertha-worker
+Dockerfile	langertha-worker
+.dockerignore	langertha-worker
+
+# the wire seam: value objects, capability registry, request-control wire formats, envelopes
+lib/Langertha/Tool.pm	langertha-wire-worker
+lib/Langertha/ToolCall.pm	langertha-wire-worker
+lib/Langertha/ToolResult.pm	langertha-wire-worker
+lib/Langertha/ToolChoice.pm	langertha-wire-worker
+lib/Langertha/ServerTool.pm	langertha-wire-worker
+lib/Langertha/ServerToolCall.pm	langertha-wire-worker
+lib/Langertha/Reasoning.pm	langertha-wire-worker
+lib/Langertha/Reasoning/	langertha-wire-worker
+lib/Langertha/PromptCache.pm	langertha-wire-worker
+lib/Langertha/Runtime/Knobs.pm	langertha-wire-worker
+lib/Langertha/Role/Capabilities.pm	langertha-wire-worker
+lib/Langertha/Role/OpenAICompatible.pm	langertha-wire-worker
+lib/Langertha/Role/AnthropicCompatible.pm	langertha-wire-worker
+lib/Langertha/Role/ResponsesCompatible.pm	langertha-wire-worker
+lib/Langertha/Role/HermesTools.pm	langertha-wire-worker
+lib/Langertha/Role/ReasoningEffort.pm	langertha-wire-worker
+lib/Langertha/Role/PromptCache.pm	langertha-wire-worker
+lib/Langertha/Role/RuntimeKnobs.pm	langertha-wire-worker
+
+# async & transport: HTTP seam, sync fallback, streaming, metrics poll
+lib/Langertha/Role/HTTP.pm	langertha-async-worker
+lib/Langertha/Role/AsyncHTTP.pm	langertha-async-worker
+lib/Langertha/Request/	langertha-async-worker
+lib/Langertha/HTTP/	langertha-async-worker
+lib/Langertha/Role/Streaming.pm	langertha-async-worker
+lib/Langertha/Stream.pm	langertha-async-worker
+lib/Langertha/Stream/	langertha-async-worker
+lib/Langertha/Role/Runtime/	langertha-async-worker
+
+# tests
+t/	langertha-test-writer
+
+# user-facing documentation
+lib/Langertha/Manual.pod	langertha-pod-writer
+lib/Langertha/Manual/	langertha-pod-writer
+README.md	langertha-pod-writer
+
+# release
+Changes	langertha-release-manager
+dist.ini	langertha-release-manager
+cpanfile	langertha-release-manager
+
+# the team's files, decisions and prose
+docs/	main
+CONTEXT.md	main
+assets/	main
+LICENSE	main
+OWNERS	main
+.claude/	main
+CLAUDE.md	main
+.gitignore	main
+.worktreeinclude	main

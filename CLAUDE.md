@@ -36,6 +36,8 @@ reality → `langertha-worker` (or the `langertha-async-worker` / `langertha-wir
 specialist) implements → `langertha-reviewer` reviews → `langertha-adr-auditor` records the
 decision → `langertha-release-manager` audits before a release.
 
+`OWNERS` (repo top) names one write owner per tracked path; look it up before assigning and before review.
+
 The agents carry their skills via `skills:` (see `.claude/agents/`); the main agent
 delegates rather than loading them. Skill sources live under `.claude/skills/`.
 
