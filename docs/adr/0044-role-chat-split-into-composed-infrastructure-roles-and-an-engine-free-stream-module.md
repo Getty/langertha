@@ -99,6 +99,16 @@ the Update at the end says why it was replaced (k477).
 - **`content_format` stays in `Role::Chat`.** `Engine::AnthropicBase` and `Engine::Perplexity`
   exclude it from `Role::Chat` (the `-excludes` canon, ADR 0015) so their envelope role
   supplies it. Moving it would move the exclusion target. `ContentBlocks` only `requires` it.
+- **Step 3 of k447 is dropped from 0.600; `Role::Langfuse` stays on `Role::Chat`.** This is
+  the k447 coordinator's decision for this work wave on 2026-12-12, not a maintainer decision
+  that the role can never move. Current `main` still has no productive light composer that
+  benefits: the direct `Role::Chat` composers are remote engines, and `Engine::Remote` already
+  composes `Role::HTTP`, which loads LWP. `Plugin::Langfuse` and `Plugin::OTel` also continue
+  to call `Role::Langfuse` as a class-method library; moving composition to engines would not
+  remove that dependency (`Role::TracePlugin` itself is independent). The move would therefore
+  add per-engine composition churn while preserving every `langfuse_*` constructor argument
+  and method, for a load reduction that no current process reaches. Revisit only when a real
+  non-Remote composer needs that boundary.
 - **Image prefetch (`_prefetch_inline_images_f`), async streaming, `chat_f` and the
   exclusions stay in `Role::Chat`.** They are the post-0.600 round; `chat_f` and the
   exclusions are bound to `Role::Chat` by ADRs 0005, 0021 and 0024.
@@ -171,15 +181,6 @@ reviewer reproduced this with a `Langertha::Raider::…` caller.
 
 ## Future work
 
-- **Step 3 (k447): assessed, recommended to drop from 0.600, maintainer decision pending.**
-  The step would take `Role::Langfuse` out of `Role::Chat` and compose it on the engines. A
-  read-only assessment (k447 note, 2026-12-10) found nothing that would benefit today. No
-  class in core, its tests or the four sibling distributions composes `Role::Chat` without an
-  `Engine::Remote` base. `Role::HTTP` loads LWP first anyway. The role is also the
-  class-method library that `Plugin::Langfuse` and `Plugin::OTel` use. Raider and knarr rely
-  on the engine's `langfuse_*` surface. The gain, a `Role::Chat` that loads about 20 fewer
-  modules (~0.04 s), reaches no process. If it is done anyway, the `langfuse_*` constructor
-  arguments must stay on every engine.
 - **k476** — whether `Role::Tools` and `Role::ReasoningEffort` compose `Role::Warnings` or keep
   the `can` guards (the two unguarded call sites are fixed, §4).
 - **skeid k155** — skeid switches its Ollama stream to `openai_tool_call_deltas`; k440 closes
@@ -214,3 +215,12 @@ Rationale and the Consequences above were corrected in place. This Update keeps 
   sites now fall back to a plain `carp`, as `Role::ReasoningEffort` does, rather than skip
   silently: a dropped call or a duplicate tool must be visible. Chat engines behave as
   before. Whether to compose `Role::Warnings` directly stays parked on k476.
+
+## Update (k447 — step 3 dropped from 0.600)
+
+2026-12-12. The coordinator closed k447's remaining scope by deciding not to implement step 3
+in this work wave. This records the scope decision only, not a maintainer decision about the
+long-term structure. The current-code check reconfirmed §4: no productive composer benefits,
+while `Plugin::Langfuse` and `Plugin::OTel` retain their direct method-library dependency on
+`Role::Langfuse`; `Role::TracePlugin` remains independent. No runtime, public API or user-facing
+POD changed.
