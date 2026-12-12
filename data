@@ -1,0 +1,25 @@
+---
+class: standard
+completed: 2026-12-12T01:37:40Z
+created: 2026-12-12T01:34:06Z
+id: 480
+priority: medium
+started: 2026-12-12T01:35:08Z
+status: done
+tags:
+- agents
+title: 'Team: clear the remaining ack-team warnings (leaf, guard, ack)'
+updated: 2026-12-12T01:37:46Z
+---
+
+Clear the remaining ack-team warnings (leaf, guard, ack); the maintainer approved the permission changes on 2026-12-12. Run ack-team from the installed kit (user-scope installPath of agent-construction-kit@getty in ~/.claude/plugins/installed_plugins.json, /bin/ack-team), not an arbitrary cache folder.
+- leaf: every agent ending in -release-manager, -test-writer, -reviewer, -doc-writer, -pod-writer is not on the list; the kit lists -scout, -researcher, -reviewer, -test-writer, -doc-writer, -adr-auditor, -release-manager: each gets `disallowedTools: Agent` (merged into an existing disallowedTools line).
+- guard: `.claude/settings.json` gets a top-level `permissions` block: deny Read(.env), Read(.env.*), Read(!.env.example), Read(*.pem), Read(*.key), Read(~/.ssh/**), Read(~/.aws/**), Read(~/.netrc), Read(~/.npmrc); ask Bash(rm -*), Bash(/bin/rm *), Bash(bash -c *), Bash(sh -c *), Bash(find * -delete*), Bash(git push *), Bash(git * push *), Bash(git reset --hard*), Bash(git clean *), Bash(sudo *), Bash(sh), Bash(bash). Everything else in the file stays.
+- ack: `.ack.md` (owner main in OWNERS) with the setup decisions, short, English, like ../unreal-sqlite3/.ack.md: the agents and why this cut, the family (core is the family source; langertha-coordination and the shared langertha-llm-advisor ship from core), CPAN dist, skilletor target claude only. No keys, no home paths.
+Done when ack-team check shows no warn or missing line, every tracked file is owned, fleet-housecheck 0 errors. One commit through the release-manager, not pushed.
+
+2026-12-12 01:36 Erledigt in 5df9964 (Branch worktree-k480-ack, nicht gepusht): permissions-Block in settings.json, .ack.md, OWNERS-Zeile. Leaf-Check war schon ok (Agent bereits gesperrt). ack-team check: 0 warn/missing; fleet-housecheck: 0 Fehler.
+
+Review bitte
+
+Reviewed by the hub with the installed kit: ack-team check without a warn or missing line, every tracked file owned, fleet-housecheck 0 errors. Pushed 5df9964.
