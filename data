@@ -1,0 +1,30 @@
+---
+class: standard
+completed: 2026-12-12T01:28:05Z
+created: 2026-12-12T01:18:11Z
+id: 478
+priority: medium
+started: 2026-12-12T01:21:03Z
+status: done
+tags:
+- agents
+- owners
+title: 'OWNERS: one write owner per path, used before assignment and review'
+updated: 2026-12-12T01:28:12Z
+---
+
+Add an OWNERS map so every tracked path has one write owner, and make the team use it.
+
+1. OWNERS at the top of the repo: `path<TAB>owner`, first line a `#` comment ("exact path wins, else the longest directory prefix"). Owners are this repo's own agent names, or `main` for the main session. Derive the split from the agent descriptions and the lane table in the rules: code, tests, POD/docs, Changes and release files, the special lanes (wire/async/sim/cli/binary/relay/service/protocol, whatever this repo has). Where two agents could both claim a directory, decide by the narrower lane and use a longer prefix or an exact path. `.claude/`, `CLAUDE.md`, `OWNERS`, `.gitignore`, `.worktreeinclude` -> `main`. The shared `langertha-llm-advisor` writes nothing and owns nothing.
+2. The repo rules (`.claude/rules/<repo>-rules.md`, not the `.local.*` bundle rules) get one sentence: OWNERS is the authoritative write map; before assigning and before review, look up every touched path in it; an unknown owner is fixed in OWNERS first. Keep the rules file at 90 lines or fewer.
+3. CLAUDE.md names OWNERS in its delegation part in one line.
+
+Done when: `ack-team check` (agent-construction-kit bin) shows no `owners` warn and nothing missing; `git ls-files | xargs ack-team owner --` reports every file ok; `fleet-housecheck` 0 errors. One commit through the release-manager, staged by path, not pushed.
+
+4. Core only: skill `langertha-coordination` (`.claude/skills/langertha-coordination/SKILL.md`, the family source) says in one line that each family repo has an OWNERS map, and a card for a sibling names the paths by that sibling's OWNERS. Another core session is working in lib/ right now: touch no file under lib/, t/ or docs/ in this card.
+
+Done in worktree branch worktree-k478-owners (not pushed): OWNERS at repo top (lib/ worker; wire seam value objects/registry/envelopes -> langertha-wire-worker; HTTP/Request/Stream/MetricsPoll -> langertha-async-worker; t/ -> langertha-test-writer; Manual + README.md -> langertha-pod-writer; Changes/dist.ini/cpanfile -> langertha-release-manager; docs/, CONTEXT.md, .claude/, CLAUDE.md, OWNERS, .gitignore, .worktreeinclude, assets/, LICENSE -> main). Rules +1 sentence (66 lines), CLAUDE.md +1 line, langertha-coordination +1 bullet. No file under lib/, t/, docs/ touched. Checks: ack-team check exit 0, owners ok, no missing (guard/ack warns pre-existing, unrelated); git ls-files | xargs ack-team owner -- : 737/737 ok; fleet-housecheck: 1 repo, 0 Fehler.
+
+Review: langertha-reviewer verdict fix first (adr-auditor owned no path, pod-writer lane vs OWNERS, request-control roles), fixed: OWNERS header documents POD = file owner and docs/adr/ = main with step-bound auditor/pod-writer writes; Role/ReasoningEffort, Role/PromptCache, Role/RuntimeKnobs -> langertha-wire-worker. Lane-table/description wording -> k479 (maintainer decision). Re-review: ready. Checks rerun (installed kit): ack-team check exit 0, owners ok, nothing missing (guard/ack warns pre-existing); 737/737 files owned; fleet-housecheck 0 Fehler. Commit 894dfda on branch worktree-k478-owners, not pushed. Second step from hub (guard = settings.json permissions, .ack.md) held for the user's go-ahead.
+
+Reviewed by the hub: every tracked file owned, fleet-housecheck 0 errors, nothing under lib/, t/, docs/. Pushed 894dfda. guard and ack wait for the maintainer's go.
