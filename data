@@ -1,0 +1,15 @@
+---
+class: standard
+created: 2026-12-12T01:26:18Z
+id: 479
+priority: low
+status: backlog
+tags:
+- agents
+- owners
+title: 'Lane table and agent descriptions: reconcile pod-writer and adr-auditor with
+  OWNERS'
+updated: 2026-12-12T01:26:18Z
+---
+
+From the k478 review. OWNERS gives lib/ (lib/Langertha.pm included) to langertha-worker and docs/adr/ to main. Two comment lines in OWNERS say that the pod-writer writes POD and the adr-auditor writes ADRs only on a step that names the paths. Still saying otherwise: the CLAUDE.md lane-table rows for langertha-pod-writer ("lib/Langertha.pm catalogues") and langertha-adr-auditor ("record architecture decisions in docs/adr/"), the descriptions of both agents (pod-writer: "inline POD in lib/**/*.pm"; adr-auditor: "in write mode record them"), and the repo-rules sentence that puts writing ADRs in the orchestrator lane. Maintainer decision: (a) keep main as the owner of docs/adr/ and reword the auditor as drafting or step-bound writing, or (b) give docs/adr/ to langertha-adr-auditor and drop that rules sentence. Then align the pod-writer row and description with the step-bound wording.
