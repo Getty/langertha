@@ -1,0 +1,21 @@
+---
+class: standard
+created: 2026-11-08T04:59:09Z
+id: 409
+priority: low
+started: 2026-12-15T12:00:09Z
+status: review
+tags:
+- observability
+- plugins
+title: Move the generic trace sender out of Role::Langfuse into a neutral place
+updated: 2026-12-15T12:24:35Z
+---
+
+Found in the k403 review: Plugin::OTel calls Langertha::Role::Langfuse->_langfuse_send_f (generic transport, private, Langfuse-named) and _send_chunks_f in OTel.pm is a near-copy of _langfuse_send_chunks_f. Move the sender into Role::TracePlugin (or a neutral helper) and have Role::Langfuse call it, so a Langfuse-only change cannot leak into OTLP. Side note: on the Net::Async::HTTP path the request carries the engine client user agent, not the plugin one.
+
+2026-12-15 12:09 Characterization first: new t/94_trace_transport.t pins, through the public flush methods of all three exports (engine langfuse_flush/_f, Plugin::Langfuse flush/_f, Plugin::OTel flush/_f) on both transports, the exact request (as_string), the LWP agent + timeout, the arguments handed to the async client (request + timeout only), the synthetic 500 on an async failure and every warning text. Green on 290d05a. Red structural test: a fresh perl that requires Plugin::OTel must not load Role::Langfuse (fails today: loaded). Plan: a plain internal module Langertha::Trace::Transport (send_f + the chunk loop with per-exporter request/check callbacks); Role::Langfuse, Plugin::Langfuse and Plugin::OTel call it. Not in Role::TracePlugin because Role::Langfuse is an engine role and cannot compose it (it requires host etc.).
+
+2026-12-15 12:24 Done. New internal Langertha::Trace::Transport (send_f = the old _langfuse_send_f verbatim, send_chunks_f = the shared chunk loop); Role::Langfuse::_langfuse_send_chunks_f and Plugin::OTel::_send_chunks_f delegate with their own request builder / check / label / unit; _langfuse_send_f removed; Plugin::OTel no longer loads Role::Langfuse. Characterization t/94_trace_transport.t green on the old code (exact requests, agents, timeouts, async args = request+timeout only, synthetic 500, every warning text), structural subtest red before / green after. Sabotage: User-Agent on the async path fails 3 subtests; dropping the unreachable 'last' fails 6. HEAD + this card alone: 16 files / 401 tests pass. Side note, not fixed: on the Net::Async::HTTP path the request goes out with the engine client's user agent, not the plugin's (pinned as current behaviour in the test). Plugin::Langfuse still calls Role::Langfuse's Langfuse-specific _langfuse_send_chunks_f (request/check are Langfuse wire, so it stays there). ADR 0041 Update for the orchestrator: shared transport is Langertha::Trace::Transport.
+
+Ready for review; commit-ready in worktree plugins-batch, one commit per card (k409 before k415, both touch Plugin/OTel.pm).
