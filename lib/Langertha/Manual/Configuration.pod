@@ -189,6 +189,29 @@ new key variable B<is> sent to a url from a file: that is the point of the
 owner and mode check of L</WHICH FILES ARE REFUSED>, because whoever can edit
 the file can choose where your key goes.
 
+=head2 Asking whether the url moved
+
+A program that builds engines from user arguments and reads the engine's own
+key variable itself (C<LANGERTHA_OPENAI_API_KEY>) must apply the same rule, or
+it hands the provider's key to a url someone else chose. L<Langertha::Role::Configured/url_is_moved>
+answers it before the engine exists, with the constructor arguments you are about
+to pass:
+
+    my %args = ( model => 'gpt-5.6-terra' );
+    $args{api_key} = $ENV{LANGERTHA_OPENAI_API_KEY}
+      unless Langertha::Engine::OpenAI->url_is_moved(%args);
+    my $openai = Langertha::Engine::OpenAI->new(%args);
+
+It is C<1> when C<new> with those arguments would take the url from the
+environment or a file and it is not the built-in one, else C<0>. A C<url> among
+the arguments never counts as moved; a C<config_file> names the file that is read;
+a file that C<new> refuses makes the question croak too. On an engine,
+C<$openai-E<gt>url_is_moved> answers for the url it was built with. For an engine
+of your own name ask its class (L<Langertha::Config/own_engine_class>); it never
+reads its base's variable at any url. C<builtin_url> works on the class as well
+(C<Langertha::Engine::OpenAI-E<gt>builtin_url> is C<https://api.openai.com/v1>,
+C<undef> for a self-hosted engine).
+
 =head1 WHERE THE FILES LIVE
 
 For an engine class whose last name part is C<OpenAI>:

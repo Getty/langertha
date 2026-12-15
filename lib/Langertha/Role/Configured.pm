@@ -182,7 +182,9 @@ case, default port, a trailing slash), the path included. An engine that
 needs a key then croaks naming the variable to set, at the first use of the
 key (the key is built lazily: C<new> succeeds, the first request or the first
 read of C<api_key> croaks); one whose key is optional sends none and warns. A C<url> passed to the constructor is the
-caller's own choice and changes nothing.
+caller's own choice and changes nothing. A program that reads the engine's
+own variable itself asks L</url_is_moved> on the class before it builds the
+engine, and then leaves that key out.
 
 A config-only engine (L<Langertha/Config-only engines>) reads only
 C<LANGERTHA_ENGINE_E<lt>OWNNAMEE<gt>_API_KEY> or a constructor C<api_key>,
@@ -236,24 +238,26 @@ has _url_source => (
 around BUILDARGS => sub {
   my ( $orig, $class, @args ) = @_;
   my $args = $class->$orig(@args);
-  unless ( exists $args->{url} ) {
-    my $url = $ENV{ Langertha::Config->env_var( $class, 'URL' ) };
-    if ( defined $url && length $url ) {
-      $args->{url} = $url;
-      $args->{_url_source} = 'env';
-    }
-    # engine.base_url of the class's files, below the environment (k446
-    # phase 7). The file is loaded here only when neither the constructor nor
-    # the environment set the url; a url from a file counts as moved for the
-    # key rule (api_key_from_env), like one from the environment.
-    elsif ( defined( my $base_url = Langertha::Config->instance->engine_config( $class,
-        config_file => $args->{config_file} )->engine_settings->{base_url} ) ) {
-      $args->{url} = $base_url;
-      $args->{_url_source} = 'file';
-    }
-  }
+  my ( $url, $source ) = $class->_configured_url($args);
+  @{$args}{qw( url _url_source )} = ( $url, $source ) if defined $source;
   return $args;
 };
+
+# The url the configuration gives when the constructor arguments $args set
+# none, and where it comes from: LANGERTHA_ENGINE_<NAME>_URL ('env'), else
+# engine.base_url of the class's files ('file', below the environment, k446
+# phase 7); an empty list when neither does. The file is loaded here only
+# when neither the constructor nor the environment set the url. Read by
+# BUILDARGS and by url_is_moved on the class (k483): one place decides.
+sub _configured_url {
+  my ( $self, $args ) = @_;
+  return if exists $args->{url};
+  my $url = $self->_engine_env('URL');
+  return ( $url, 'env' ) if defined $url;
+  my $base_url = Langertha::Config->instance->engine_config( ref $self || $self,
+    config_file => $args->{config_file} )->engine_settings->{base_url};
+  return defined $base_url ? ( $base_url, 'file' ) : ();
+}
 
 sub BUILD {}
 
@@ -578,12 +582,66 @@ sub _url_source_name {
 sub _url_is_foreign {
   my ( $self ) = @_;
   return 0 unless $self->_has_url_source;
-  my $source = $self->_url_source;
-  return 0 unless $source eq 'env' || $source eq 'file';
+  return $self->_moved_url( $self->url, $self->_url_source );
+}
+
+# The key isolation rule (ADR 0043 decision 5): a url from the environment or
+# a file that is not the built-in one after canonicalization. Shared by the
+# instance (_url_is_foreign) and the class (url_is_moved), k483.
+sub _moved_url {
+  my ( $self, $url, $source ) = @_;
+  return 0 unless defined $source && ( $source eq 'env' || $source eq 'file' );
   my $builtin = $self->builtin_url;
   return 1 unless defined $builtin;
-  return $self->_canonical_url( $self->url ) eq $self->_canonical_url($builtin) ? 0 : 1;
+  return $self->_canonical_url($url) eq $self->_canonical_url($builtin) ? 0 : 1;
 }
+
+sub url_is_moved {
+  my ( $self, @args ) = @_;
+  if ( ref $self ) {
+    Langertha::Config->croak_at_caller( ref($self) . '->url_is_moved takes no arguments on an instance;'
+      . ' it answers for the url the engine was built with' ) if @args;
+    return $self->_url_is_foreign;
+  }
+  Langertha::Config->croak_at_caller("$self->url_is_moved takes the constructor arguments as key/value pairs or a hash reference")
+    unless ( @args == 1 && ref $args[0] eq 'HASH' ) || !( @args % 2 );
+  my $args = @args == 1 ? $args[0] : {@args};
+  # new loads the class's configuration whatever sets the url, and croaks on
+  # a refused file: so does the question, rather than answer as without it.
+  Langertha::Config->instance->engine_config( $self, config_file => $args->{config_file} );
+  return $self->_moved_url( $self->_configured_url($args) );
+}
+
+=method url_is_moved
+
+    # Before construction: would core move the url of this engine?
+    my $moved = Langertha::Engine::OpenAI->url_is_moved(%args);
+    my $moved = Langertha::Engine::OpenAI->url_is_moved(\%args);
+
+    # After it: was the url of this engine moved?
+    my $moved = $engine->url_is_moved;
+
+C<1> when the engine's url comes from C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_URL>
+or from C<engine.base_url> in its configuration file and is not its
+L</builtin_url> after canonicalization (see L</API keys>), else C<0>. That is
+the case in which L</api_key_from_env> does not read the engine's own
+variable (C<LANGERTHA_OPENAI_API_KEY>, ...): a program that reads that
+variable itself must then not pass its value as C<api_key> either.
+
+Called on the class, C<%args> are the constructor arguments the caller is
+about to pass, and the answer is the one C<new> with them would give, for
+the environment and files as they are now: a C<url> among them is the
+caller's choice and never moved, a C<config_file> names the file that is
+read. The other arguments are ignored. A configuration file that would make
+C<new> croak (refused, unreadable, invalid) makes this croak too. Called on
+an instance, it answers for the url the engine was built with, and takes no
+arguments.
+
+For a config-only engine (L<Langertha/Config-only engines>) ask its class
+(L<Langertha::Config/own_engine_class>): its own variable and file count,
+never its base's. Such an engine reads no variable of its base at any url.
+
+=cut
 
 sub _canonical_url {
   my ( $self, $url ) = @_;
@@ -595,8 +653,10 @@ sub _canonical_url {
 sub builtin_url {
   my ( $self ) = @_;
   my $attribute = $self->meta->find_attribute_by_name('url') or return undef;
-  return $attribute->default( ref $self ? $self : undef ) if $attribute->has_default;
-  if ( $attribute->has_builder && ref $self ) {
+  # A code default or a builder is called on the invocant, the class name
+  # on a class call (k483: a class call returned the CODE ref).
+  return $attribute->default($self) if $attribute->has_default;
+  if ( $attribute->has_builder ) {
     my $builder = $attribute->builder;
     return $self->$builder;
   }
@@ -605,8 +665,14 @@ sub builtin_url {
 
 =method builtin_url
 
+    Langertha::Engine::OpenAI->builtin_url;   # https://api.openai.com/v1
+    $engine->builtin_url;                      # the same, whatever url it has
+
 The url the engine class itself defaults to, C<undef> for an engine whose
-url is always given (the self-hosted ones).
+url is always given (the self-hosted ones). The same string on the class
+and on an instance, whatever url the instance has: a code default or a
+builder of the C<url> attribute is called with the class name on a class
+call, so one that needs an instance cannot answer there.
 
 =cut
 

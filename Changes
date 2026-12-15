@@ -101,6 +101,10 @@ Revision history for Langertha
       with an optional key sends none and warns.
       LANGERTHA_ENGINE_<NAME>_API_KEY is sent to such a url, so the
       file's owner and permission checks are what protects that key.
+      Langertha::Engine::OpenAI->url_is_moved(%args) says before
+      construction whether new(%args) would take such a url (on an
+      instance: for the url it was built with); builtin_url answers on the
+      class and on an instance.
 
     - Requires YAML::PP 0.026.
 
