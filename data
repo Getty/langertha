@@ -1,0 +1,14 @@
+---
+class: standard
+created: 2026-12-15T14:20:35Z
+id: 515
+priority: low
+status: backlog
+tags:
+- transport
+- images
+title: Content::Image inline fetch fails on a server-sent X-Died header
+updated: 2026-12-15T14:20:35Z
+---
+
+Found in the k502 fix (2026-12-15): Content::Image::_inline_fetched croaks on any X-Died header since k337, on every backend, so a server that sends X-Died itself fails a whole, valid image fetch. k502 introduced Langertha::HTTP::BodyCheck watch(), which tells an X-Died LWP added while reading from one the server sent, for the agents Langertha builds itself. Done: the inline fetch trusts only an LWP-added X-Died where the agent is watched, keeps catching a chunked cut through an unwatched injected LWP client where it can (or documents that it cannot), with a test that a complete image with a server-sent X-Died is accepted on each backend. Lands after the transport batch (branch fix/post-0600-transport).
