@@ -1,0 +1,26 @@
+---
+claimed_at: 2026-12-15T07:34:38Z
+claimed_by: core-ticketabbau
+class: standard
+completed: 2026-12-15T07:34:27Z
+created: 2026-12-15T07:12:05Z
+id: 498
+priority: critical
+started: 2026-12-15T07:12:35Z
+status: done
+tags:
+- langertha-0.600
+- release
+- tests
+title: 't/93_chat_public_helpers.t fails in every built dist: checks the source for
+  =method, Pod::Weaver made it =head2'
+updated: 2026-12-15T07:34:38Z
+---
+
+Found by bin/smoke --perl 32int langertha (hub, 2026-12-15, log .smoke/logs/20261215-074635): FAIL t/93_chat_public_helpers.t, "can_stream is documented with =method in Langertha::Role::Chat" (line 53) and the same for every renamed helper. The test slurps $INC{file} and expects /^=method NAME$/m. In the built tarball [@Author::GETTY]/Pod::Weaver has turned =method into =head2 and moved the POD, so the check fails on every smoker and every perl, not only 32int. Test is new since 0.506 (k447: 11c4a15, a59f1dc, a519c6a). It passes only in the checkout.
+
+Fix the claim, not the build: either check for the method header in both forms (=method NAME or =head2 NAME), or check the documentation through Pod (e.g. the method name appears as a heading in the parsed POD), or move this POD check to xt/. Red first: run the test against a built dist (dzil build, then prove in the build dir). Check afterwards with bin/smoke langertha (hub) on the default perl.
+
+2026-12-15 07:20 t/93: POD check now accepts =method (checkout) or =head2 (built dist). Red on built dist at line 53, green in checkout and rebuilt dist, sabotage (renamed POD entry) fails in tree. No other test reads lib POD commands.
+
+2026-12-15 07:34 Committed 79977f6 (local main, ff). maint/test PASS 298 files 16756 tests, 14 live files + 3 tests skipped; built dist (DZIL_DOCKER_API_SKIP=1 dzil build) t/93 green, 155 tests; bin/smoke on hub still to be done by maintainer.
