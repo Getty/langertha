@@ -1,0 +1,38 @@
+---
+claimed_at: 2026-12-15T10:52:09Z
+claimed_by: core-ticketabbau
+class: standard
+created: 2026-11-08T05:39:58Z
+id: 412
+priority: medium
+started: 2026-12-15T09:55:04Z
+status: review
+tags:
+- observability
+- usage
+- langfuse
+title: 'Langfuse export: unreported token counts sent as 0 (and priced)'
+updated: 2026-12-15T10:52:09Z
+---
+
+Follow-up to k411: Plugin::Langfuse::_usage_hash and Role::Langfuse (~line 769, total => $response->total_tokens) still send input/output/total = 0 when the provider reported none, and Pricing then computes inputCost/outputCost from those 0s. Usage now has has_input_tokens / has_output_tokens / has_total_tokens. Decide: leave the keys out and skip (or partial) cost when a count is unreported.
+
+Also (from acceptance of k411): in Trace::OTLP usage_attributes a reported cache count of 0 is dropped by the truthiness check ($cached ?), unlike input/output where a reported 0 is sent. Harmless, but inconsistent; align when touching this.
+
+2026-12-15 09:55 Orchestrator choice (not a maintainer decision), following ADR 0041 / k411 for OTel: Langfuse leaves an unreported count out instead of sending 0; cost is computed only from reported counts (no cost for an unreported side), total cost only from what was priced. Trace::OTLP: a reported cache count of 0 is sent like input/output. Lands after the 0.600 release (coordinator), branch fix/k412-langfuse-unreported.
+
+2026-12-15 10:03 Fix in worktree k412 (fix/k412-langfuse-unreported): Plugin::Langfuse _usage_hash and Role::Langfuse simple_chat send input/output/total only per has_*_tokens (reported 0 kept, usage left out when none reported); Plugin pricing: inputCost (incl. cache read/write) only with a reported input, outputCost only with a reported output, totalCost = Cost->total_usd when both, else the one priced side, no cost keys when neither. Trace::OTLP usage_attributes: cache counts on defined (Usage has no cache predicates; cached_tokens/cache_write_tokens are undef when unreported). Not moved to Role::TracePlugin: the logic is Langfuse-key specific and Role::Langfuse (engine role) does not compose TracePlugin; the shared part is just the Usage predicates. Also found (not in scope): usage_attributes still drops a reported reasoning_tokens 0 by truthiness (t/94_trace_otlp.t keeps that claim) - same inconsistency as the cache one, for the dispatcher to decide.
+
+2026-12-15 10:04 To review. Red first: t/94_plugin_langfuse_unreported_usage.t (new) failed for the stated reason, e.g. 'input only: no output, no total' got {output}=0, {total}=7; t/91_usage_reported.t new OTLP cache-zero subtest red. Green: maint/test on 33 targeted files (Langfuse/OTel/OTLP/Usage/Pricing/virtual usage/streamed usage/hooks/to_json/imagegen/00_load/00_config_isolation): PASS 614 tests, 0 skipped. Sabotage x6 (input always sent, totalCost always total_usd, outputCost unconditional, empty usage kept, Role total unconditional, OTLP cache truthy) each red. Replaced claim: t/94_trace_otlp.t 'zero cache / reasoning counts are left out' -> cache zeros sent, reasoning zero still left out. perlcritic clean. Full suite not run (reviewer). ADR: 0041 decision 3 says cache counts go 'only when non-zero' -> needs a k412 Update (adr-auditor); Langfuse rule could go into the 0028 k411 Update or 0041. Lands after 0.600.
+
+2026-12-15 10:07 Orchestrator: ADR 0041 Update (k412) written in the worktree (cache 0 sent; Langfuse leaves unreported counts out, prices only reported ones; reasoning 0 still dropped because Usage has no reported predicate for it - kept as is, my choice) + CLAUDE.md 0041 line. Next: reviewer with the full suite.
+
+2026-12-15 10:19 Review (langertha-reviewer): With fixes. Full suite PASS 305 files / 16981 tests, 14 live files skipped (t/8x), 3 tests skipped (t/00_minimum_perl x2, t/97 x1); perlcritic clean. Important: ADR 0041 k412 Update gives a false reason for keeping the reasoning-0 drop (reasoning_tokens is Maybe[Int], undef when unreported, exactly like the cache counts); either send it on defined or restate the reason. Minor: CLAUDE.md 0041 line says 'a reported 0 sent' without the reasoning exception; the CallResult path has no test for an empty usage or a missing output. Sibling cards proposed: raider (Raider.pm iteration usage sends unreported counts as 0), knarr (usage_counts sends an unreported output as 0).
+
+2026-12-15 10:21 Orchestrator after review (with fixes, 305/16981 PASS): my ADR reason for keeping the reasoning-0 drop was wrong (reasoning_tokens is undef when unreported). Choice (mine): reasoning count also on defined, a reported 0 sent. ADR 0041 k412 Update + CLAUDE.md corrected. Worker: OTLP reasoning defined + t/94_trace_otlp claim + POD + Changes; CallResult path tests (t/94_wrapper_call_result.t). Sibling cards: langertha-raider k251, langertha-knarr k104.
+
+2026-12-15 10:26 Review fixes (worker): Trace::OTLP usage_attributes sends reasoning_tokens on defined (a reported 0 sent, undef left out); comment + POD say 'when the provider reported them' for cache and reasoning, no 'non-zero'. t/94_trace_otlp.t: replaced claim 'a zero reasoning count is still left out' with 'reported zero cache and reasoning counts are sent' + new asserts that unreported (undef) reasoning/cache counts are left out. t/94_wrapper_call_result.t (review Minor 2): embedding generation asserts no usage.output / outputCost; new subtest: CallResult with usage => Usage->new gives no usage key (_call_result_details path). Changes k412 entry: OTLP sends a reported cache read, cache write or reasoning count of 0. Red against old code (lib copies outside the tree, run with perl -I<copy> -Ilib): HEAD Plugin::Langfuse -> 'no output count', 'no output cost', 'no usage key: nothing reported' fail; OTLP with truthy reasoning -> 'reported zero cache and reasoning counts are sent' fails (reasoning.output_tokens DOES NOT EXIST). Green: maint/test on 20 files (Langfuse x8, OTel x7, trace_otlp, otlp_fork, usage_reported, wrapper_call_result, 00_load, 00_config_isolation): PASS 451 tests, 0 skipped. perlcritic clean on OTLP/Plugin::Langfuse/Role::Langfuse. ADR 0041 k412 Update and CLAUDE.md line match the code (not touched). Full suite not run (reviewer). Stays in review.
+
+2026-12-15 10:46 Re-review (langertha-reviewer): Ready to merge: Yes. Important 1 ADDRESSED (Trace::OTLP sends reasoning on defined; ADR 0041 k412 Update and CLAUDE.md match the code; Usage->merge keeps reasoning undef when neither side reported, so no synthetic 0). Minor 1 ADDRESSED (CLAUDE.md line). Minor 2 ADDRESSED (t/94_wrapper_call_result.t: embedding no output/outputCost, nothing-reported CallResult gives no usage key). New: one optional nit, the ADR Update cites ADR 0031 for reasoning being undef when unreported, 0031 only covers cache counts. Full suite on the exact tree: PASS 305 files / 16982 tests, 14 live files skipped (t/80-t/89, TEST_LANGERTHA_LIVE unset), 3 tests skipped (t/00_minimum_perl x2 no META.json, t/97_config_files x1 root only); perlcritic lib/ bin/ maint/ clean.
+
+2026-12-15 10:52 Committed on branch fix/k412-langfuse-unreported as 67a1634; not on main (frozen until the 0.600 release); Changes entry moves under the new {{$NEXT}} on landing.
