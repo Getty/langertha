@@ -1,0 +1,19 @@
+---
+block_reason: 'Decision: sonar-reasoning-pro effort mapping - follow the doc (low)
+  or keep medium and document it'
+blocked: true
+class: standard
+created: 2026-11-26T18:43:54Z
+id: 420
+priority: low
+status: backlog
+tags:
+- llm
+- perplexity
+title: 'Perplexity: sonar-Zuordnung auf Agent-effort der Migrationsdoku angleichen?'
+updated: 2026-12-15T00:04:09Z
+---
+
+Aus k394 Teil B. Doku (Migrate-from-Sonar): sonar-pro -> fast, sonar-reasoning-pro -> low, deep-research -> high/xhigh. Heute: sonar-reasoning-pro -> medium. Laut Code-Kommentar sind fast/low Presets ohne Reasoning: Doku folgen heisst, dass sonar-reasoning-pro-Nutzer das Reasoning verlieren (stille Verhaltensaenderung). Maintainer-Entscheid: Doku folgen oder bewusst bei medium bleiben und das dokumentieren.
+
+2026-12-15 00:04 core-ticketabbau (2026-12-15 triage): Options: (a) follow the migration doc (sonar-reasoning-pro -> low): users of sonar-reasoning-pro silently lose reasoning; (b) keep medium and say in the Perplexity POD that the mapping deliberately deviates from the doc. Recommendation (mine): (b) - no silent behaviour change.
