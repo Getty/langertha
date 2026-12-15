@@ -1,0 +1,24 @@
+---
+claimed_at: 2026-12-15T13:28:20Z
+claimed_by: core-ticketabbau
+class: standard
+created: 2026-11-26T18:43:58Z
+id: 421
+priority: low
+started: 2026-12-15T11:09:36Z
+status: review
+tags:
+- llm
+- risk
+title: 'DeepSeek: minimal/medium/xhigh werden laut Referenz serverseitig gemappt,
+  Langertha verwirft sie still'
+updated: 2026-12-15T13:28:20Z
+---
+
+Aus Analyse k386. API-Referenz akzeptiert minimal (->low), medium/xhigh (->high) aus Kompatibilitaet; DeepSeek.pm:168 verwirft diese Werte ohne Meldung. Durchreichen oder selbst mappen.
+
+2026-12-15 11:16 Docs: api-docs.deepseek.com/api/create-chat-completion, read 2026-12-15 (page banner V4.1-Flash-1214): reasoning_effort enum none|low|high|max; 'For compatibility with existing software, minimal is accepted and mapped to low, and medium / xhigh are accepted and mapped to high.' Confirms the card. Built: Engine::DeepSeek::reasoning_kwargs_for passes the whole normalized vocabulary on the V4 path (value outside it still dropped); V3.x toggle unchanged. Not a profile row: DeepSeek has no Reasoning::Profile row and its reasoning_kwargs_for builds no Langertha::Reasoning, so a row would change nothing on the wire; the fix removes the engine's own clamp instead. Red: t/47_deepseek_reasoning.t 3 failures (minimal/medium/xhigh UNDEF); green after; sabotage (medium out of the set) -> 1 failure. Golden t/data/reasoning_capability_gate_bodies.json regenerated, diff = exactly the 12 DeepSeek default/v4-pro effort_minimal|medium|xhigh rows. Also found: DeepSeek ignores configuration reasoning_profiles (ADR 0043) because its override never consults reasoning_profile_for; ADR 0009 text 'clamps the V4 value set' needs an Update.
+
+2026-12-15 11:25 Done (worktree wire-batch, uncommitted): Engine::DeepSeek V4 path sends the whole normalized effort vocabulary (minimal/medium/xhigh mapped server-side per the API reference, read 2026-12-15). Files: lib/Langertha/Engine/DeepSeek.pm, t/47_deepseek_reasoning.t, DeepSeek rows of t/data/reasoning_capability_gate_bodies.json, Changes entry. Verified: targeted maint/test 54 files PASS; perlcritic clean. ADR 0009 needs an Update (no V4 clamp any more).
+
+2026-12-15 13:28 Review (langertha-reviewer) of candidate E, worktree wire-batch (k421 k424 k427 k458 k506) on 290d05a: ready for commit WITH FIXES (docs only, no code blocker). maint/test: PASS 308 files, 17112 tests, 14 files skipped (t/8x live, no TEST_LANGERTHA_LIVE), 3 tests skipped (t/00_minimum_perl x2 no META.json, t/97_config_files root-only). perlcritic clean; DZIL_DOCKER_API_SKIP=1 dzil build OK, all four new tests ship (git-added), dzil clean done. k421 code matches the DeepSeek reference as quoted. Fixes before commit: ADR 0019 k424 Update says '(ADR 0009's k200 gate)', should be k204, and '(and with it thinking_budget)', but thinking_budget was already false on 1.x/2.0; Reasoning.pm POD claims the 2.5 TTS/image off switch is 'dropped with a carp', reproduced: no carp on the engine path or the direct path. Minor, reproduced: a per-request model override from a V4 id to an unknown deepseek-* id (deepseek-flash -> deepseek-flash-1301, deepseek-v4-pro -> deepseek-chat) now warns 'reasoning profile' although the wire is identical; main is silent there.
