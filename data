@@ -1,0 +1,20 @@
+---
+class: standard
+created: 2026-11-26T18:44:09Z
+id: 424
+priority: low
+started: 2026-12-15T11:09:45Z
+status: review
+tags:
+- llm
+- risk
+- gemini
+title: 'Gemini 2.0-flash: effort none sendet thinkingLevel (Fehler vor Gemini 3)'
+updated: 2026-12-15T11:25:56Z
+---
+
+Aus Analyse k384. Fixture t/47 (Gemini 2.0-flash effort_none) sendet thinkingLevel; laut generateContent-Referenz ein Fehler vor Gemini 3, thinkingConfig auf Nicht-Thinking-Modellen ebenfalls. Vorbestehend. Ob 2.0 noch ausgeliefert wird, nicht geprueft.
+
+2026-12-15 11:20 Docs read 2026-12-15: generateContent reference (ai.google.dev/api/generate-content -> aistudio.google.com/api-reference/generate-content): thinkingConfig 'An error will be returned if this field is set for models that don't support thinking'; thinkingLevel 'Recommended for Gemini 3 or later models. Use with earlier models results in an error.' Model page gemini-2.0-flash: Thinking 'Experimental', shut down 2026-06-01. Built (wider than 'effort none only', my choice): layer-3 row in Engine::Gemini model_capability_corrections, qr/\Agemini-(?:1\.\d|2\.0)(?!\d)/ => { reasoning_effort => 0 }; Role::ReasoningEffort's k204 gate then sends no thinkingConfig for ANY effort on 1.x/2.0 (high would 400 as well per the same sentence), and supports('reasoning_effort') is honest. Side effect: a thinking_budget on 2.0 is now a silent drop instead of the 'only valid on Gemini 2.5' croak (same as every other engine without a reasoning control, cf. k462). Unlisted Gemini ids (e.g. gemini-exp-1206) keep the binary low|high collapse, untouched. Red: new t/46_gemini_pre3_reasoning.t 50 failures; green after; sabotage (row removed) 64 failures. Replaced claims: t/15_config_capabilities.t 'gemini-2.0-flash generation flags as before' now reasoning_effort 0; t/46_gemini_requests.t binary-fallback example moved from gemini-2.0-flash to gemini-exp-1206; golden t/data/reasoning_capability_gate_bodies.json: exactly the 22 Gemini|gemini-2.0-flash rows (effort_*, control_*, budget) now have no thinkingConfig.
+
+2026-12-15 11:25 Done (worktree wire-batch, uncommitted): Engine::Gemini layer-3 row clears reasoning_effort on gemini-1.x / 2.0, so no thinkingConfig goes out for any effort there (generateContent reference read 2026-12-15). Files: lib/Langertha/Engine/Gemini.pm, new t/46_gemini_pre3_reasoning.t, t/15_config_capabilities.t, t/46_gemini_requests.t, Gemini|gemini-2.0-flash rows of t/data/reasoning_capability_gate_bodies.json, Changes entry. Verified: targeted maint/test PASS; perlcritic clean. ADR 0019 Update suggested.
