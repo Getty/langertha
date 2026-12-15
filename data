@@ -1,0 +1,30 @@
+---
+claimed_at: 2026-12-15T12:54:41Z
+claimed_by: core-ticketabbau
+class: standard
+created: 2026-11-26T20:13:20Z
+id: 428
+priority: low
+started: 2026-12-15T10:19:10Z
+status: review
+tags:
+- docs
+- cerebras
+title: 'Cerebras: image_input-Allowlist nennt kimi-k2.7-code ohne Angabe, wo es bedient
+  wird'
+updated: 2026-12-15T12:54:41Z
+---
+
+Aus Review k399. Cerebras.pm:~29-32 (DESCRIPTION, Shared Inference: gpt-oss-120b, qwen-3.8-27b) gegen image_input-Allowlist :~104 mit kimi-k2.7-code. Fuer gemma-4-31b steht jetzt ein Kommentar (Dedicated), fuer kimi nicht. Halbsatz ergaenzen oder llm-advisor fragen.
+
+2026-12-15 10:22 POD + pure code comment. Cerebras.pm DESCRIPTION and the allowlist comment now say kimi-k2.7-code is not on the public Shared Inference list (inference-docs.cerebras.ai/models/overview, 2026-12-15: only gpt-oss-120b and qwen-3.8-27b), and its serving tier is not documented there. UNVERIFIED: whether it is Dedicated; the dedicated-model list page was not reachable (404), so the text says 'presumably' only in the POD. Open: ask llm-advisor/maintainer whether the allowlist row should stay.
+
+POD edits done in docs-batch worktree, uncommitted; see notes
+
+2026-12-15 10:47 docs-batch review (langertha-reviewer), shared for k425/k428/k445/k481: full suite on the exact tree PASS 304 files / 16975 tests (t/79_pod_catalogue incl.), 14 live files skipped (t/80-t/89), 3 tests skipped (t/00_minimum_perl x2, t/97 x1); perlcritic clean; DZIL_DOCKER_API_SKIP=1 dzil build OK, built POD podchecker OK, dzil clean done. Verdict for the batch: With fixes (minor wording only). k428: '(presumably Dedicated Inference)' is an unverified guess in shipped POD, and the code comment already says only 'undocumented'; drop the parenthetical so POD and comment agree. Open question stays: whether the kimi-k2.7-code image_input row should remain (llm-advisor).
+
+2026-12-15 10:54 Review fix: Cerebras POD (Engine/Cerebras.pm:33-34) drops the guess about where kimi-k2.7-code is served; agrees with the code comment (undocumented).
+
+2026-12-15 11:10 docs-batch scoped re-review (langertha-reviewer): the three prior Minors are ADDRESSED (Reasoning.pod gpt-6 none/minimal/max sentence matches Profile.pm, checked by perl -Ilib for gpt-6, -astra, -luna, -sol, 6.1-sol; Cerebras POD drops the guess and matches the code comment; Gemini POD names both shut-down 3.x image-preview ids). No new findings. Full suite on the exact tree: PASS 304 files / 16975 tests, 14 live files skipped (t/80-t/89, TEST_LANGERTHA_LIVE unset), 3 tests skipped (t/00_minimum_perl x2 no META.json, t/97_config_files x1 only as root). perlcritic clean. DZIL_DOCKER_API_SKIP=1 dzil build OK, podchecker OK on the 6 changed files in the build, dzil clean done. Verdict: Ready to merge: Yes.
+
+2026-12-15 12:54 committed on branch docs/post-0600-pod-batch as f24ceac; lands when main thaws
