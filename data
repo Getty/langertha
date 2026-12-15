@@ -1,0 +1,18 @@
+---
+block_reason: 'Needs a live run against Perplexity (paid): approval for one live t/80
+  run'
+blocked: true
+class: standard
+created: 2026-12-15T10:24:56Z
+id: 504
+priority: low
+status: backlog
+tags:
+- tests
+- live
+- perplexity
+title: 't/80: add a live Perplexity tool-calling path (Agent API client function tools)'
+updated: 2026-12-15T10:25:04Z
+---
+
+Since k213 Perplexity does client function tools over the Agent API (/v1/agent), but t/80_live_tool_calling.t has no Perplexity block (the old comment said it could not; corrected in k426). Done: a gated block like the other engines (TEST_LANGERTHA_LIVE=1 + TEST_LANGERTHA_PERPLEXITY_API_KEY), run once live with approval.
