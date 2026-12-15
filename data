@@ -1,0 +1,20 @@
+---
+block_reason: 'Public method surface decision: move simple_image to Role::ImageGeneration
+  (A), guard with a capability croak (B, my recommendation), or document only (C)?'
+blocked: true
+class: standard
+created: 2026-12-15T00:10:38Z
+id: 482
+priority: low
+status: backlog
+tags:
+- wire
+- api
+title: OpenAICompatible defines a sync-only simple_image on every OpenAI-compatible
+  engine, also without image generation
+updated: 2026-12-15T10:10:13Z
+---
+
+From the k459 review (2026-12-15). Role/OpenAICompatible.pm ~:1152 defines simple_image; every engine composing OpenAICompatible gets it, including engines without the image_generation capability (vLLM, Whisper), and it has no _f form there. supports('image_generation') is false on those. Options: move simple_image to Role::ImageGeneration (or guard it on the capability, croak like the streaming entry points per ADR 0002 k461), or document it. Public method surface: check siblings before removing.
+
+2026-12-15 10:10 Measured 2026-12-15: no sibling (holmgang, knarr, raider, skeid) calls simple_image; core defines it on Role/OpenAICompatible.pm:1157 and Langertha::ImageGen. Engines without image_generation (vLLM, Whisper, ...) still inherit a sync-only simple_image. This is a public-method-surface decision, so it is blocked. Options: (A) move simple_image into Role::ImageGeneration (gone from engines without the capability; a breaking change for anyone who calls it on them, who got a provider error anyway); (B) keep it where it is, croak with the ADR 0002 k461 wording when !supports('image_generation') (no surface change, clear error); (C) document only. My recommendation (orchestrator, not the maintainer): B now (non-breaking, matches the streaming entry points), A at the next breaking release.
