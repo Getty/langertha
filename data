@@ -1,0 +1,20 @@
+---
+class: standard
+created: 2026-12-15T13:29:30Z
+id: 510
+priority: low
+started: 2026-12-15T13:38:13Z
+status: review
+tags:
+- config
+- errors
+title: 'Langertha::Config: ''config_dir must be an absolute path'' croaks at Config.pm
+  instead of the caller line'
+updated: 2026-12-15T13:42:15Z
+---
+
+Found in the k500 review (2026-12-15): k500 sends the refused-file croaks through croak_at_caller, but resolved_config_dir still croaks "config_dir must be an absolute path" from inside lib/Langertha/Config.pm. Done: that croak goes through croak_at_caller too, with a test that pins the caller line (like t/15_config_refused_file_location.t). Lands after the config batch (branch fix/post-0600-config-messages).
+
+2026-12-15 13:38 Taken up on branch fix/post-0600-config-messages (worktree config-batch) on top of 862cf2c.
+
+2026-12-15 13:42 Done (uncommitted, worktree config-batch on 862cf2c): resolved_config_dir's 'config_dir must be an absolute path' goes through croak_at_caller, text unchanged (lib/Langertha/Config.pm). Red first: new section in t/15_config_refused_file_location.t (relative config_dir via new, Class->url_is_moved, url_is_moved(\%), plus direct resolved_config_dir/engine_config/hand_file) failed 6/169 - the three engine entry points named lib/Langertha/Role/Configured.pm line 272; green after the fix (169/169). Targeted: maint/test t/15_config_*.t t/97_config_*.t t/76*.t -> PASS 29 files, 4381 tests, 1 test skipped (t/97_config_files.t: only as root). perlcritic OK on both touched files. Changes: widened the existing k500 bullet. Audit of the rest: every other user-facing croak in Config.pm already uses croak_at_caller; Config/Engine.pm validate_layer (via load_file: Carp::Internal set) and compile_match croak at their direct caller, the other plain croaks there (merge_list/merge_map/learned_facts/rule_sources/fold_rules argument checks) are internal API misuse, _error dies inside evals - left as they are. Also found, outside this card: (1) Config::Engine carp_once warnings report Langertha-internal lines (verified: a -static_models entry naming nothing warns at lib/Langertha/Role/StaticModels.pm line 48), also the Capabilities/Configured carp_once sites; (2) Config::Update write_generated calls validate_layer directly, so a probed catalogue the schema refuses croaks at lib/Langertha/Config/Update.pm line 155 (Update.pm's own croaks are plain croak too). Proposed commit: 'Config: a relative config_dir croaks at the caller line (k510)'.
