@@ -1,0 +1,22 @@
+---
+block_reason: 'Make build_tool_chat_request''s %extra/controls a public ADR 0028 hook
+  (A, my recommendation), controls only (B), or keep private (C)? And system-array
+  content: pass through structured (my recommendation) / join / croak?'
+blocked: true
+class: standard
+created: 2026-12-10T01:51:59Z
+id: 456
+priority: medium
+status: backlog
+tags:
+- family
+- llm
+- escalated-from:langertha-raider#206
+title: Make %extra / controls of build_tool_chat_request a public sibling hook (ADR
+  0028)
+updated: 2026-12-15T10:10:28Z
+---
+
+Needed by langertha-raider k206 (prompt caching) and k209 (reasoning effort). Raider owns its raid loop and builds requests with build_tool_chat_request. Passing controls => { prompt_cache => 1, reasoning_effort => ... } and extra body fields works in practice because every chat_request takes controls out of %extra, but the POD documents two arguments and ADR 0028 does not list it — a private handshake. Wanted: document and pin it (ADR 0028 addendum plus a test). Related, smaller: a role=system message whose content is an array of blocks is joined as a string and becomes ARRAY(0x...) in AnthropicCompatible — fix or croak; raider wants structured system blocks later for cache breakpoints.
+
+2026-12-15 10:10 Measured 2026-12-15: langertha-raider calls build_tool_chat_request(conversation, tools) (Raider.pm:2901) with two args today; the %extra/controls path is undocumented. Making it a public hook is an ADR 0028 surface decision, so it is blocked. Options: (A) document a third argument %extra (controls => {...} plus body fields) on build_tool_chat_request, ADR 0028 Update plus a pin test; (B) a named hash arg controls => {...} only, no free body fields; (C) keep it private, raider sets engine attributes instead. Side bug: a role=system message with array content becomes ARRAY(0x...) in AnthropicCompatible. Options: join text blocks / pass the blocks through as structured system (Anthropic accepts system as an array, which is the cache-breakpoint use case) / croak. My recommendation (orchestrator, not the maintainer): A for the hook; for the side bug, pass through as a structured system array on the anthropic wire and join text blocks on wires without one.
