@@ -1,0 +1,19 @@
+---
+class: standard
+created: 2026-12-10T01:52:19Z
+id: 458
+priority: low
+started: 2026-12-15T11:10:03Z
+status: review
+tags:
+- llm
+title: 'Usage: read DeepSeek prompt_cache_hit_tokens; verify the /anthropic shims''
+  prompt_cache claim'
+updated: 2026-12-15T11:26:21Z
+---
+
+Advisor finding of 2026-12-10 while checking prompt caching for langertha-raider k206. DeepSeek reports prompt_cache_hit_tokens / prompt_cache_miss_tokens; Usage reads neither. The /anthropic shims (AKI, LMStudio, MiniMax, Moonshot) inherit supports(prompt_cache) because only prompt_cache_key is cleared in AnthropicBase; whether each accepts a top-level cache_control is not verified.
+
+2026-12-15 11:24 Usage part only. Docs: api-docs.deepseek.com/api/create-chat-completion read 2026-12-15: prompt_tokens 'equals prompt_cache_hit_tokens + prompt_cache_miss_tokens'; prompt_tokens_details.cached_tokens 'Same as prompt_cache_hit_tokens' (prompt_tokens_details required in the schema, its cached_tokens NOT required). So the card's 'Usage reads neither' held only for a block without the nested count; a full block was already read via prompt_tokens_details. Built in Usage::_from_block: prompt_cache_hit_tokens -> cached_tokens (after the OpenAI Chat nesting, before the Responses nesting), input_includes_cache 1 (ADR 0031: the hit is inside prompt_tokens); without prompt_tokens, input_tokens = hit + miss. No write count (DeepSeek reports none). Red: new t/91_usage_deepseek_cache.t (documentation-derived blocks, no capture) 4 of 5 subtests failed; green; sabotage (flat branch disabled) 4 failed. Second part (do the /anthropic shims - AKI, LMStudio, MiniMax, Moonshot - accept a top-level cache_control, i.e. is their supports('prompt_cache') claim honest?) NOT built: needs live calls; orchestrator files it as its own blocked card.
+
+2026-12-15 11:26 Usage part done (worktree wire-batch, uncommitted): Usage reads prompt_cache_hit_tokens -> cached_tokens (input_includes_cache 1), input = hit + miss without prompt_tokens. Files: lib/Langertha/Usage.pm, new t/91_usage_deepseek_cache.t, Changes entry. Verified: targeted maint/test PASS; perlcritic clean. The /anthropic-shim prompt_cache part is NOT done (needs live calls); the orchestrator files it as its own blocked card.
