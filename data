@@ -1,0 +1,20 @@
+---
+class: standard
+created: 2026-12-15T12:26:36Z
+id: 509
+priority: low
+started: 2026-12-15T12:56:15Z
+status: review
+tags:
+- wire
+- tool-loop
+title: ToolCall->extract('openai') and Role::Tools response readers autovivify a choices
+  key on a body without one
+updated: 2026-12-15T13:07:09Z
+---
+
+Found in k415 (2026-12-15): ToolCall->extract(openai) and Role::Tools response_text_content / response_tool_calls write a choices key into a response HashRef that has none (e.g. a 200 {error:{...}} body), mutating the caller data seen by later readers. k415 worked around it in Plugin::Langfuse with a JSON copy. Done: read without autovivification (local lexicals / exists checks), regression test that the body is unchanged after each reader; check langertha-raider which calls the same readers.
+
+2026-12-15 12:56 Taken up in worktree k509 (branch fix/k509-no-autovivify from main 290d05a).
+
+2026-12-15 13:07 Done in worktree k509 (uncommitted). Readers no longer autovivify: ToolCall->locate openai+gemini (so extract/extract_sniff), Role::Tools _raw_text_content openai+gemini (response_text_content fallback), format_tool_results openai+gemini, HermesTools hermes_extract_content, Output::Tools->extract_from_raw. Real bug found: the facade wrote choices into an Anthropic/Gemini/Responses body, then sniffed it as openai and lost its tool calls - fixed. New t/60_readers_no_autovivify.t (staged): red 55/229 against HEAD lib, green 229/229. Targeted maint/test 40 files PASS (968 tests). perlcritic OK. langertha-raider (read-only): calls response_tool_calls/response_text_content only on its fallback path for engines without tool_loop_response, plus format_tool_results; never reads choices itself, does not depend on the autovivified key.
