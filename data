@@ -1,0 +1,22 @@
+---
+class: standard
+completed: 2026-12-15T07:03:33Z
+created: 2026-12-15T06:13:34Z
+id: 495
+priority: medium
+started: 2026-12-15T06:43:50Z
+status: done
+tags:
+- docs
+- security
+- manifest
+title: 'POD: engine_class_for_dialect / manifest example should pass api_key explicitly
+  (value or undef)'
+updated: 2026-12-15T07:03:33Z
+---
+
+From the k485 audit (D2). Langertha::Manifest::Builder (~273, POD example ~283): engine_class_for_dialect(openai-chat)->new(url => $manifest_base_url) with no api_key sends LANGERTHA_OPENAI_API_KEY to the manifest host (a constructor url is the caller choice, so url_is_moved is 0 and the legacy key is used). By design, but the k237 shape. api_key => undef already suppresses the ENV read (verified) and is not documented as the pattern. Do: POD warning in engine_class_for_dialect and the example: when the url comes from data (a manifest, a project file), pass api_key explicitly (a value or undef); point to url_is_moved for siblings. Raider Provider/Activation is the one consumer (raider board, k237).
+
+2026-12-15 06:46 POD done (no code): Builder engine_class_for_dialect warning + example comment, Manifest.pm DESCRIPTION, Endpoint base_url attr, Manual/Configuration.pod url_is_moved section. Verified: OpenAI->new(url=>x) with sentinel LANGERTHA_OPENAI_API_KEY sends 'Bearer SENTINEL'; with api_key=>undef no Authorization header. podchecker counts unchanged (shortcut-command noise).
+
+2026-12-15 07:03 Committed 429d8ac, ff-merged to local main; maint/test PASS, dzil build ok
