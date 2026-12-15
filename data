@@ -1,0 +1,21 @@
+---
+block_reason: 'Decision: change the hook order in the tool loop (B, a public hook-semantics
+  change for sibling plugins and raider) or keep the k415 after-hook reading (A)?
+  My recommendation (orchestrator): B, because it gives every plugin the same signal
+  as simple_chat; land it together with the raider change.'
+blocked: true
+class: standard
+created: 2026-12-15T12:26:19Z
+id: 508
+priority: low
+status: backlog
+tags:
+- plugins
+- tool-loop
+- adr-0028
+title: 'Tool loop: read a 200 error body before the after-hooks so plugin_llm_call_failed
+  fires (k415 option B)'
+updated: 2026-12-15T12:26:27Z
+---
+
+From k415 (2026-12-15). In chat_with_tools_f / the tool loops, tool_loop_response croaks on a 200 {error:{...}} body only after every plugin_after_llm_response ran, so no plugin hears plugin_llm_call_failed. k415 built the smallest ADR-0028-conform fix: the two trace plugins read the body in their after-hook (OTel span ERROR, Langfuse level ERROR). Third-party plugins still see a success. Option B: read the body before the after-hooks and fire plugin_llm_call_failed instead of plugin_after_llm_response, as simple_chat does. Changes ADR 0028, the Chat POD, t/46 and the langertha-raider loop (cross-repo card needed). Option A: keep the k415 state.
