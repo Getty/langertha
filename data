@@ -1,0 +1,25 @@
+---
+claimed_at: 2026-12-15T13:16:21Z
+claimed_by: core-ticketabbau
+class: standard
+created: 2026-12-10T06:00:57Z
+id: 463
+priority: low
+started: 2026-12-15T12:26:51Z
+status: review
+tags:
+- family
+- testing
+- escalated-from:langertha-raider#211
+title: 'Engine::Virtual cannot simulate a Langertha::Error kind: Rules::error gives
+  a text/plain body'
+updated: 2026-12-15T13:16:21Z
+---
+
+From langertha-raider k211 (2026-12-10). Langertha::Virtual::Rules::error answers with a text/plain body, so a test cannot make the Virtual engine fail with a classified kind such as context_exceeded or rate_limit. Raider's t/50_cli_stream_event_catalog.t works around it with a role around virtual_reply. Wanted: a rule that produces a provider-shaped error body (status, code) so the error classifier yields the kind.
+
+2026-12-15 12:31 Red: t/72_virtual_error_kind.t (new) + subtest in t/72_virtual_server.t failed for the stated reason (kind unknown, code undef, retry_after undef: the text/plain body carries no code). Fix: Rules::error takes optional code, type, headers (additive, plain form unchanged); with code or type the engine answers with OpenAI's error object {error:{message,type,param,code}} (type defaults server_error/invalid_request_error by status), headers go on the response in-process and via Virtual::Server. Green; sabotage (body back to text, headers dropped) turns the kind/code/retry_after assertions red.
+
+2026-12-15 12:48 Done: Rules::error(status, message, code =>, type =>, headers =>) (additive; plain form unchanged, still text/plain). With code or type the Virtual engine answers with OpenAI's error object, headers on the response, in-process and via Virtual::Server; virtual_reply's content is then the error body HashRef and it gains headers. POD in Engine::Virtual, Virtual::Rules, Virtual::Server. Files: lib/Langertha/Virtual/Rules.pm, lib/Langertha/Engine/Virtual.pm, lib/Langertha/Virtual/Server.pm, t/72_virtual_error_kind.t (new, untracked: git add), t/72_virtual_server.t, Changes (Virtual::Rules::error bullet). Verified: red first, green, sabotage red; targeted maint/test PASS 31 files.
+
+2026-12-15 13:16 Skill reference perl-ai-langertha/references/testing-without-live-calls.md names the error() options (misc-batch, orchestrator, owner main).
