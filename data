@@ -1,0 +1,32 @@
+---
+claimed_at: 2026-12-15T08:07:38Z
+claimed_by: core-ticketabbau
+class: standard
+completed: 2026-12-15T08:07:38Z
+created: 2026-12-15T06:12:03Z
+id: 490
+priority: high
+started: 2026-12-15T06:15:05Z
+status: done
+tags:
+- security
+- config
+- '0.600'
+title: AKI->openai / AKI->anthropic send the AKI key to a url moved by the derived
+  engine's ENV or file
+updated: 2026-12-15T08:07:38Z
+---
+
+Found by the k485 audit. lib/Langertha/Engine/AKI.pm openai() (~378-391) and anthropic() (~410-423) pass api_key => $self->api_key into AKIOpenAI->new / AKIAnthropic->new but no url, so the derived engine takes its url from LANGERTHA_ENGINE_AKIOPENAI_URL / _AKIANTHROPIC_URL or its engine.base_url file. A constructor api_key bypasses the ADR 0043 decision 5 key isolation, so LANGERTHA_AKI_API_KEY reaches the moved url (repro against a local daemon: Bearer sk-SENTINEL-AKI arrived at the foreign host on /v1/chat/completions and /v1/messages; AKIOpenAI->new alone withholds it and croaks). Fix (auditor recommendation): when %args has no api_key and AKIOpenAI->url_is_moved(\%args) (resp. AKIAnthropic) is true, do not inject the parent key; the derived engine api_key_from_env decides (new-style key or a croak naming it). Red test: ENV-moved url and a hand engines/akiopenai.yaml base_url, both faces: request building croaks naming LANGERTHA_ENGINE_AKIOPENAI_API_KEY / _AKIANTHROPIC_, sentinel never in a header; controls: url not moved still carries the key, api_key in %args still wins.
+
+2026-12-15 06:18 Red: new t/15_config_aki_faces_key.t, 28 subtests, 12 fail before the fix - both faces x both parent key origins (constructor, LANGERTHA_AKI_API_KEY) x {ENV-moved url, file base_url, own LANGERTHA_ENGINE_AKI<FACE>_API_KEY}: built request carries Bearer/x-api-key sk-SENTINEL to http://foreign-host.example.invalid/v1, no croak. Controls (not moved, ENV url = built-in, caller url, caller api_key) pass already.
+
+2026-12-15 06:19 Fix: lib/Langertha/Engine/AKI.pm private _face_api_key($class, \%args): no parent api_key when %args has api_key or $class->url_is_moved(\%args); else api_key => $self->api_key. Both faces use it. Parent key origin (constructor vs ENV) deliberately not distinguished: either way the caller chose the key for AKI, not for a url someone else moved. Green: t/15_config_aki_faces_key.t 28/28, plus 25/26/27/28 AKI, 15_config_url_moved, 15_config_api_key, 92_error_class pass. Sabotage (drop the url_is_moved clause) -> 12 fail again. Ollama->openai, LMStudio->openai/anthropic, OpenAI->whisper confirmed safe: each passes url explicitly (parent url, or caller's), so the face's own ENV/file url never applies; no change. POD on openai/anthropic updated.
+
+2026-12-15 06:27 Done (uncommitted, worktree fix/k490-k491-key-host): AKI.pm _face_api_key - the native key is not injected when %args has api_key or the face class's url_is_moved(\%args); the face's api_key_from_env decides. New t/15_config_aki_faces_key.t (28 subtests, red 12 -> green; sabotage red again). POD on openai/anthropic, Changes folded into the key-isolation entry. Also noted (not changed): when the PARENT AKI url is moved and the face url is built-in, the parent's key (constructor or LANGERTHA_ENGINE_AKI_API_KEY) still goes to the face's built-in aki.io url - the opposite direction, outside decision 5; dispatcher decides whether that is a card.
+
+2026-12-15 07:13 Review (langertha-reviewer): face url moved (ENV and file) x both key origins verified; red on base lib 12 of 28 (with k497 16), green on branch. Bad face ENV url croaks at the caller's line. Minor: the AKI POD says the face 'croaks naming LANGERTHA_ENGINE_AKIOPENAI_API_KEY', but with no key set at all the generic message names LANGERTHA_AKI_API_KEY (the same on base for every engine with a moved url, follow-up card proposed). Verdict for the branch: With fixes (see k497). maint/test on the uncommitted tree: PASS 303 files, 16913 tests; 14 live t/8x files skipped (TEST_LANGERTHA_LIVE unset), t/00_minimum_perl 2 skipped (git checkout), t/97_config_files 1 skipped (root only). perlcritic clean on the changed files.
+
+2026-12-15 07:47 Re-review (reviewer) of the k490-k497 wave: maint/test PASS 303 files, 16929 tests, 14 live files skipped (t/80-89, TEST_LANGERTHA_LIVE unset), partial skips t/00_minimum_perl (2, no META.json), t/97_config_files (1, only as root). perlcritic lib/ bin/ maint/ clean. dzil build OK; the five new t/ files are untracked and so not in the build: the committer must git add them. Verdict: ready to merge (nit: ADR 0043 Update point 1 'only when' vs the caller-url exception).
+
+2026-12-15 08:07 Committed d6ab1a8, docs 574a746; on main
