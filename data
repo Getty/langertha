@@ -1,0 +1,33 @@
+---
+claimed_at: 2026-12-15T13:13:31Z
+claimed_by: core-ticketabbau
+class: standard
+created: 2026-12-09T21:47:20Z
+id: 452
+priority: low
+started: 2026-12-15T10:24:13Z
+status: in-progress
+tags:
+- cpantesters
+- tests
+- cleanup
+title: 'k418 side findings: stale Raider.pm sugar, wrong % comment in Langfuse, LocalHTTPDaemon
+  without MSWin32 guard'
+updated: 2026-12-15T13:13:31Z
+---
+
+Found during k418 (CPAN Testers 0.505), noted there as "not fixed, outside k418", never ticketed. All three still on main (checked 2026-12-09). None of them is behind a current CPAN Testers FAIL.
+
+(a) lib/Langertha.pm import sugar: `use Langertha qw(Raider)` with an installed Langertha::Raider older than 0.300 (the Raider.pm that core shipped up to 0.202, before the plugin API) quietly builds a class without plugins. A croak telling the user to install/upgrade langertha-raider would be clearer. Today t/89_langertha_sugar.t and t/91_plugin_config.t only skip in that case (k418 cause 6). Behavior-relevant: langertha-worker.
+
+(b) lib/Langertha/Role/Langfuse.pm _langfuse_iso_after: the comment "Perl's % preserves sign on negatives" is wrong for Perl. The result of % takes the sign of the right operand. The clamp below it stays. Only the comment is wrong.
+
+(c) t/lib/Test/LocalHTTPDaemon.pm (forked HTTP::Daemon) has no MSWin32 guard of its own. Every caller has to skip by itself (k418 cause 5 added those skips file by file). A guard or a skip helper in the module would stop the next new test from failing on Windows smokers. Test lane: langertha-test-writer.
+
+2026-12-15 10:26 Part (c) done in worktree tests-batch (uncommitted): t/lib/Test/LocalHTTPDaemon.pm gets unsupported_reason (class method, MSWin32 -> reason), import (skips the whole file via Test2::API plan SKIP when unsupported) and a start() refusal. New t/45_local_http_daemon_windows_guard.t (10 tests) simulates Windows with local $^O and a child perl (no real Windows available); sabotage (reason always undef) turns it red. Existing callers untouched. Parts (a) and (b) are still open for the worker; no handoff from me.
+
+2026-12-15 10:43 Parts (a) and (b) done in worktree small-batch (uncommitted); part (c) untouched (tests-batch). (a) lib/Langertha.pm: new _require_raider used by the import sugar: loads Langertha::Raider, then croaks unless Langertha::Raider->VERSION('0.300') passes, naming the needed and the found version, the file, and 'install or upgrade langertha-raider'. POD paragraph on the sugar says so. Note: the langertha-raider dist itself went 0.001-0.003 (App::Raider era) then 0.503+, and the installed one here is 0.505, so the 0.300 floor only catches the core-shipped <= 0.202 Raider.pm. Test t/89_langertha_sugar.t new subtest (not skipped, independent of the installed Raider): a child perl with a fake Langertha::Raider in a temp lib dir; 0.202 -> use fails with the message and no class built (red before: 5 failures, the use succeeded), 0.300 -> accepted, class extends it. t/89 and t/91 keep their own can('plugins') skips. (b) lib/Langertha/Role/Langfuse.pm _langfuse_iso_after: comment fixed (int truncates toward zero, % takes the sign of the right operand, so a negative total lands a whole second late); code unchanged. Files: lib/Langertha.pm, lib/Langertha/Role/Langfuse.pm, t/89_langertha_sugar.t, Changes entry for (a). Card stays with core-ticketabbau until (c) is merged.
+
+2026-12-15 13:11 parts a+b committed on branch fix/post-0600-small-batch as dfba382; lands when main thaws; part c still open
+
+2026-12-15 13:13 Review fix: Test::LocalHTTPDaemon import file-wide skip is opt-out via 'use Test::LocalHTTPDaemon ();'. Five files with daemon-free tests now use (): t/95_image_cli.t, t/70_transcription_response.t, t/78_content_image_wires.t, t/44_response_decode_limits.t, t/47_image_url_scheme.t (their per-block skips unchanged). All other users (31 files) already carry a BEGIN plan skip_all on MSWin32 or require the module, plain use kept. start() now croaks. POD comment added; t/45_local_http_daemon_windows_guard.t gets an opt-out case. maint/test on touched files + t/45_local_http_daemon*.t: PASS 8 files, 213 tests, 0 skipped.
