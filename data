@@ -1,0 +1,23 @@
+---
+class: standard
+completed: 2026-12-15T06:14:36Z
+created: 2026-12-15T01:33:37Z
+id: 485
+priority: high
+started: 2026-12-15T06:01:00Z
+status: done
+tags:
+- security
+- audit
+- '0.600'
+title: 'Audit: can an API key reach a host chosen by an untrusted source?'
+updated: 2026-12-15T06:14:36Z
+---
+
+Maintainer request (2026-12-15, via the 0.600 coordinator). Trigger: langertha-raider k237 (a project .raider.yml set url and the engine sent the env key there). Check every path in core where the destination of a request carrying a key (Authorization, x-api-key, ?key=, key in body) can be set by something other than the caller's own code: HTTP redirects on both transports (ADR 0036: cross-origin strips credentials?), engine configuration files and ENV (ADR 0043 key isolation complete? generated file, update script), manifest / learned data, Role::OpenAPI (server URL taken from a spec document?), provider responses that carry URLs (images, files, next/pagination links, cachedContent names, transcription/image result URLs: do keys go along?), Content::Image prefetch, MCP. k467 (hand-written subclass with its own url) is excluded - a maintainer answer is pending there. Each real finding: its own card, red test, fix. Result of the audit: a note here listing every path checked with file:line and verdict.
+
+2026-12-15 06:14 Audit result (read-only worker, local daemon / built requests, sentinel keys, no live calls), at main 1a98af9.
+FINDINGS -> cards: k490 AKI->openai/anthropic inject the AKI key into a derived engine whose url its own ENV/file moved (build); k491 Role/OpenAPI.pm:148 url || spec server_url: a false url (''/ENV 0) sends the key to api.openai.com (build); k492 HuggingFace hub_url gets the proxy key (decision, blocked); k493 ENV url not validated like engine.base_url (decision, blocked); k494 generated file can set engine.base_url (decision, blocked); k495 POD: manifest/engine_class_for_dialect callers pass api_key explicitly (docs; raider Provider/Activation is the consumer, raider k237). Side find: k496 no page cap in AnthropicCompatible/Gemini _fetch_all_models.
+SAFE: redirect policy HTTP/Redirect.pm (cross-origin strips auth headers and ?key=, POST/PUT never followed, https->http refused; LWP UserAgent redirect_ok, NaHTTP max_redirects 0 + per-hop policy, SyncHTTP uses the engine UA); streaming/chat/embedding/transcription/image are POSTs; Langfuse/OTel LWP sends are POST; MetricsPoll sends no key; list_models/CachedContent/AKI ?key= GETs are url-derived; url_model only fills a path segment; OpenAI->whisper, Ollama->openai, LMStudio->openai/anthropic pass the parent url; clones copy url and its source; ModelProbe urls derive from url, learned facts are flags only; bundled OpenAPI specs are shipped code, never fetched; pagination appends cursors to url, no provider URL followed; CachedContent names validated under gemini_endpoint; image/transcription result URLs, citations, Replicate/OpenRouter/server-tool URLs are returned as data, never fetched; Content::Image prefetch sends no engine credential, scheme+filter per hop; MCP gets no engine key; Trace::OTLP exports host/port only; AKI key-in-body goes to url; Virtual has no network.
+BY DESIGN: ENV/file-moved url (ADR 0043 d5, k483: legacy withheld, new-style key sent); injected user_agent/_async_http; config-only engines; LANGERTHA_ENGINE_<N>_CONFIG; OTel OTEL_* and LANGFUSE_URL endpoints (spec/SDK conventions, no change recommended).
+Excluded: k467.
