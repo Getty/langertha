@@ -4,6 +4,7 @@ our $VERSION = '0.507';
 use Moose::Role;
 
 use Carp qw( croak );
+use Langertha::Config ();
 use Log::Any qw( $log );
 use Module::Runtime qw( use_module );
 use OpenAPI::Modern;
@@ -145,7 +146,14 @@ sub get_operation {
   my $ops = $self->openapi_operations;
   my $op = $ops->{operations}{$operation_id}
     or croak "".(ref $self).": operationId '$operation_id' not found in spec";
-  my $url = $self->url || $ops->{server_url};
+  # The spec's server is the url of an engine that has none. A url that is
+  # there but false ('' or '0' from the constructor; the environment's is
+  # refused at new, k493) is unusable, never a reason to send the engine's
+  # key to the spec's host (k491).
+  my $url = $self->url;
+  Langertha::Config->croak_at_caller( "".(ref $self)." has the url '$url', which is no url; set a url"
+    . " (the OpenAPI spec's server is not used in its place)" ) if defined $url && !$url;
+  $url = $ops->{server_url} unless defined $url;
   return ( $op->{method}, $url.$op->{path}, $op->{content_type} );
 }
 
@@ -156,6 +164,13 @@ sub get_operation {
 Looks up an operation by C<$operation_id> in the OpenAPI spec and returns the
 HTTP method, full URL, and content type as a three-element list. Croaks if the
 operation is not in C<supported_operations>.
+
+The URL is the operation's path on the engine's C<url>. Only an engine
+without a C<url> (C<undef>) is addressed to the server the spec names. A
+C<url> that is set but false (C<''> or C<0>) croaks: the request is never
+sent, with the engine's key, to the spec's server in its place.
+(C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_URL=0> already croaks when the engine is
+built, see L<Langertha::Role::Configured/API keys>.)
 
 =cut
 
