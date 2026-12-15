@@ -1,0 +1,22 @@
+---
+claimed_at: 2026-12-15T13:37:51Z
+claimed_by: core-ticketabbau
+class: standard
+created: 2026-12-15T01:50:07Z
+id: 487
+priority: low
+started: 2026-12-15T10:44:14Z
+status: review
+tags:
+- config
+- cli
+title: 'langertha CLI: Latin-1 characters in Langertha::Config error messages print
+  as raw bytes'
+updated: 2026-12-15T13:37:51Z
+---
+
+From the k446 re-review (2026-12-15). bin/langertha fail() only utf8-encodes messages with characters above U+00FF. A Latin-1 letter decoded from the YAML (a bad match pattern with e-grave) prints as the single byte 0xE8; a message with a non-ASCII path plus a char above 255 encodes the path twice. Suggested fix: Langertha::Config escapes non-ASCII in its error messages (\x{e8}) as its 'unknown key' error already does. Also nit: a refused read-back in Config/Update.pm ~:175 names the target twice.
+
+2026-12-15 11:08 Done. Fix at the source as the card suggested: Config::Engine gains _escaped (printable ASCII + newline kept, everything else \x{..}, not truncated like _display) applied to validate_layer's and compile_match's message (not to $source); Config::_parse_yaml escapes the YAML::PP error (a duplicate key quoted raw). Paths stay as given, so fail() in bin/langertha (unchanged) prints path bytes once. Nit: Config/Update.pm write_generated strips the 'Langertha::Config: <temp>: ' prefix, target named once. Files: lib/Langertha/Config/Engine.pm (+POD sentence), lib/Langertha/Config.pm (escape line in _parse_yaml), lib/Langertha/Config/Update.pm, new t/97_config_error_escapes.t (CLI subprocess: e-grave -> \x{e8} no 0xE8; byte path xdg+c3a9 with e-grave+euro -> path bytes once, no c3 83 c2 a9; in-process load_file/compile_match/duplicate key; read-back target once), t/97_config_update.t assertion respelled to 'not replaced: refused' plus 'named once' (same claim). Red 15/19 before, green after; sabotage of each of the three parts turns its tests red. Proposed commit: 'Config: file text in error messages is escaped; update names its target once (k487)'.
+
+2026-12-15 13:37 committed on branch fix/post-0600-config-messages as 862cf2c; lands when main thaws
