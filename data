@@ -1,0 +1,20 @@
+---
+block_reason: 'Decision: which prose moves from lib/Langertha.pm into the Manual (page
+  by page)'
+blocked: true
+class: standard
+created: 2026-12-10T06:16:10Z
+id: 465
+priority: low
+status: backlog
+tags:
+- docs
+- pod
+title: 'lib/Langertha.pm is very long: move its prose into Langertha::Manual pages
+  and keep the catalogue'
+updated: 2026-12-15T00:06:55Z
+---
+
+Follow-up to k459 (2026-12-10). The Manual now holds Engines, Capabilities, Tools, Streaming, Reasoning, Async. lib/Langertha.pm still carries the long-form explanations; decide page by page what moves, keep the engine/role catalogue (t/79_pod_catalogue.t guards it) and link the Manual from the top. Candidates for further pages, not decided: Multimodal, SelfHosted, Testing, Observability, Security, Upgrading, Cookbook.
+
+2026-12-15 00:06 core-ticketabbau (2026-12-15 triage): Page-by-page decision about what leaves lib/Langertha.pm. Recommendation (mine): after 0.600; keep the catalogue (t/79 guard) and move the long-form prose that duplicates Manual pages (Engines, Tools, Streaming, Async) first.
