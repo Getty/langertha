@@ -1,0 +1,34 @@
+---
+claimed_at: 2026-12-15T08:08:15Z
+claimed_by: core-ticketabbau
+class: standard
+completed: 2026-12-15T08:08:15Z
+created: 2026-12-15T06:12:11Z
+id: 491
+priority: high
+started: 2026-12-15T06:15:16Z
+status: done
+tags:
+- security
+- config
+- '0.600'
+title: 'Role::OpenAPI: a false url (empty, or ENV url 0) falls back to the bundled
+  spec server, sending the engine key to api.openai.com'
+updated: 2026-12-15T08:08:15Z
+---
+
+Found by the k485 audit. lib/Langertha/Role/OpenAPI.pm:148 my $url = $self->url || $ops->{server_url}; the server comes from the bundled Langertha::Spec::OpenAI shared by OpenAIBase, TranscriptionBase and Virtual. Groq->new(url => "") or LANGERTHA_ENGINE_DEEPSEEK_URL=0 (Role/Configured.pm _engine_env rejects only empty) builds POST https://api.openai.com/v1/chat/completions with the Groq/DeepSeek key. Fix: use the spec server only when url is undefined (defined && length decides; a defined but false/empty url must croak or be refused, never fall back to another provider host). Red tests: Groq->new(url => "") never builds a request to api.openai.com with its key; the ENV value 0 never reaches api.openai.com. Separate decision (ENV url validated like engine.base_url) is its own blocked card.
+
+2026-12-15 06:22 Red: new t/20_openapi_url_no_spec_fallback.t. Groq->new(url => '') ->chat builds POST https://api.openai.com/v1/chat/completions (no croak); LANGERTHA_ENGINE_DEEPSEEK_URL=0 with constructor key and with LANGERTHA_ENGINE_DEEPSEEK_API_KEY: request with the sentinel to api.openai.com. Sweep over all 30 shipped OpenAPI-composing engines x url '' / '0' x every permitted operationId: all 60 resolve to the spec server (api.openai.com, Mistral/Ollama/LMStudio their own spec servers). Controls pass: url undef on a test-only composer gets the spec server; a real url is used. No shipped engine can have url undef (Engine::Remote: url required, isa Str), so the undef fallback only serves composers outside core.
+
+2026-12-15 06:25 Fix: Role::OpenAPI get_operation - url undef -> spec server (unchanged, only reachable by a composer outside core); url defined but false ('' / '0') -> croak '<Class> has the url ..., which is no url; set a url (the OpenAPI spec's server is not used in its place)'; any other url used as is. Chose croak over failing locally: '0' would otherwise build a relative request carrying the key, and the croak names the cause. No ENV url validation beyond the false values (k493 untouched). Green: t/20_openapi_url_no_spec_fallback.t 66/66; 20_chat_requests, 21_embedding_requests, 22_transcription_requests, 22_mistral_transcription, 24_lmstudio_native_input, 10_openapi_spec_class, 60_responses_server_tools, 92_server_tool, 92_tool_builtin_guard pass. Sabotage (croak removed) -> 63 of 66 fail. POD on get_operation.
+
+2026-12-15 06:28 Done (uncommitted, same worktree): Role::OpenAPI get_operation croaks on a defined but false url, spec server only for url undef. New t/20_openapi_url_no_spec_fallback.t (66 tests, red 63 -> green; sabotage red again). POD on get_operation, Changes folded into the key-isolation entry. dzil build OK, perlcritic OK.
+
+2026-12-15 07:14 Review (langertha-reviewer): fix verified on Groq/Mistral/OpenAI embedding/TranscriptionBase/Whisper/OpenAI->whisper/Virtual with url '' and '0': all croak, none reach the spec server; red on base 63 of 66. Minor: the croak is a plain croak and lands at lib/Langertha/Role/OpenAICompatible.pm (the internal line), not the caller's line; Langertha::Config->croak_at_caller would fix it. Minor: on OpenAI/Mistral/Ollama/LMStudio a url '' used to reach the engine's own host in 0.506 and croaks now; the 'Upgrading from 0.506' paragraph does not say so. Branch verdict: With fixes. maint/test: PASS 303 files, 16913 tests; 14 live t/8x skipped (TEST_LANGERTHA_LIVE unset), t/00_minimum_perl 2 skipped (git checkout), t/97_config_files 1 skipped (root only).
+
+2026-12-15 07:25 Review fix: Role::OpenAPI get_operation's false-url croak now goes through Langertha::Config->croak_at_caller (use Langertha::Config ()), so it names the caller's line instead of Role/OpenAICompatible.pm 517/277. t/20_openapi_url_no_spec_fallback.t pins the caller line for Groq chat, simple_chat and Mistral embedding (red before: '... at lib/Langertha/Role/OpenAICompatible.pm line 517', 66 green after; sabotage with plain croak -> red). Changes Upgrading-from-0.506: constructor url '' on OpenAI/Mistral/Ollama/LMStudio croaks now instead of falling back to the spec's default host.
+
+2026-12-15 07:47 Re-review (reviewer): OpenAPI false-url croak now goes through Langertha::Config->croak_at_caller; t/20_openapi_url_no_spec_fallback caller-line asserts red with a plain croak (3 not ok), green now. ADDRESSED. Changes Upgrading names OpenAI/Mistral/Ollama/LMStudio, checked against the spec servers: those are exactly the engines whose spec server is their default host (plus OpenAIResponses under OpenAI).
+
+2026-12-15 08:08 Committed 3ec8e77, docs 574a746; on main
