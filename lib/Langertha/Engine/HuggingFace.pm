@@ -4,6 +4,7 @@ our $VERSION = '0.507';
 use Moose;
 use Carp qw( croak );
 use Langertha::Config ();
+use Langertha::Request::HTTP;
 use URI;
 
 extends 'Langertha::Engine::OpenAIBase';
@@ -97,7 +98,35 @@ has hub_url => (
 Base URL for the HuggingFace Hub API. Default: C<https://huggingface.co>.
 Used by C<list_models> to query available inference models.
 
+The Hub listing is public. The engine's C<api_key> goes along to it only when
+the engine talks to the built-in router (C<https://router.huggingface.co/v1>,
+compared after canonicalization) or when you pass C<hub_url> yourself. With a
+C<url> elsewhere - passed to the constructor, from
+C<LANGERTHA_ENGINE_HUGGINGFACE_URL> or C<engine.base_url> - the key was named
+for that url, and the listing goes to the Hub without C<Authorization> (the
+key is not even read).
+
 =cut
+
+# Whether the caller passed hub_url (BUILDARGS sets it, whatever the caller
+# put here): a hub the caller named may get the key (k492).
+has _hub_url_given => ( is => 'ro', isa => 'Bool', default => 0 );
+
+around BUILDARGS => sub {
+  my ( $orig, $class, @args ) = @_;
+  my $args = $class->$orig(@args);
+  $args->{_hub_url_given} = exists $args->{hub_url} ? 1 : 0;
+  return $args;
+};
+
+# The key goes to the Hub only with the built-in router, whose key is a
+# huggingface.co token, or to a hub_url the caller named. A url elsewhere was
+# given its key, not the Hub (k492).
+sub _hub_gets_key {
+  my ( $self ) = @_;
+  return 1 if $self->_hub_url_given;
+  return $self->_canonical_url( $self->url ) eq $self->_canonical_url( $self->builtin_url ) ? 1 : 0;
+}
 
 sub list_models_request {
   my ($self, %opts) = @_;
@@ -110,9 +139,14 @@ sub list_models_request {
     'expand[]' => 'inferenceProviderMapping',
   );
   $url->query_form(%params);
-  return $self->generate_http_request(
-    GET => $url->as_string,
-    sub { $self->list_models_response(shift, %opts) },
+  my $response_call = sub { $self->list_models_response(shift, %opts) };
+  return $self->generate_http_request( GET => $url->as_string, $response_call ) if $self->_hub_gets_key;
+  # The public listing: built without update_request, so no Authorization and
+  # no read of a key a moved url may withhold. hub_url is the default here.
+  return Langertha::Request::HTTP->new(
+    http           => [ GET => $url->as_string ],
+    request_source => $self,
+    response_call  => $response_call,
   );
 }
 
@@ -124,6 +158,7 @@ Generates an HTTP GET request for the HuggingFace Hub API models
 endpoint with inference provider filtering. Accepts options:
 C<search>, C<pipeline_tag> (default: C<text-generation>),
 C<inference_provider> (default: C<all>), C<limit> (default: 50).
+It carries the engine's key only where L</hub_url> says.
 
 =cut
 
