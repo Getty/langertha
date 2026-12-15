@@ -1,0 +1,33 @@
+---
+claimed_at: 2026-12-15T12:55:00Z
+claimed_by: core-ticketabbau
+class: standard
+created: 2026-12-15T00:10:29Z
+id: 481
+priority: low
+started: 2026-12-15T10:19:29Z
+status: review
+tags:
+- pod
+- reasoning
+- '0.600'
+title: 'Reasoning::Profile SYNOPSIS: effort_accepted_on(''openai'',''max'') for gpt-5.6-terra
+  returns 0, not 1'
+updated: 2026-12-15T12:55:00Z
+---
+
+From the k459 review (2026-12-15). lib/Langertha/Reasoning/Profile.pm:11 SYNOPSIS says effort_accepted_on('openai', 'max') returns 1 for gpt-5.6-terra; the code returns 0 (openai_levels of the gpt-5.6 row lack max; max goes through Responses only). Langertha::Manual::Reasoning is right since k459. Fix the SYNOPSIS value/comment (POD only; owner per OWNERS).
+
+2026-12-15 00:22 Also from the k459 re-review (Minor, Manual pages): Async.pod ~:88 - add the model probe (probe_model_capabilities(_f), fails with a Langertha::Error via _probe_error) to the list of calls failing with a Langertha::Error; Reasoning.pod ~:229 - the Chat Completions item should say none and minimal are dropped on gpt-6.
+
+2026-12-15 10:22 Profile.pm SYNOPSIS: verified with perl -Ilib: effort_accepted_on('openai','max') is 0, ('responses','max') is 1; comment fixed, responses line added. Async.pod: model probe (probe_model_capabilities(_f), _probe_error in Role::Capabilities) added to the Langertha::Error list. Reasoning.pod Chat Completions item: verified per model; gpt-6* drop minimal and max on openai, none dropped on gpt-6-astra and gpt-6.1-sol, accepted on gpt-6-luna/gpt-6-sol; text says so. Not run: dzil build, t/79, t/00_load (loadguard refused heavy commands, 8/8 slots busy); perl -c on the 4 .pm OK, podchecker clean on the 2 .pod, perlcritic clean on the 4 .pm.
+
+POD edits done in docs-batch worktree, uncommitted; see notes
+
+2026-12-15 10:46 docs-batch review (langertha-reviewer), shared for k425/k428/k445/k481: full suite on the exact tree PASS 304 files / 16975 tests (t/79_pod_catalogue incl.), 14 live files skipped (t/80-t/89), 3 tests skipped (t/00_minimum_perl x2, t/97 x1); perlcritic clean; DZIL_DOCKER_API_SKIP=1 dzil build OK, built POD podchecker OK, dzil clean done. Verdict for the batch: With fixes (minor wording only). k481: verified with perl -Ilib: gpt-5.6-terra openai max=0, responses max=1; Async.pod probe claim matches Role::Capabilities _probe_error. Request-building check: none is dropped on every gpt-6 id except gpt-6-luna and gpt-6-sol (bare gpt-6, gpt-6.1, gpt-6.1-luna, gpt-6.2-sol drop it too), so Reasoning.pod's 'none on gpt-6-astra and gpt-6.1-sol' undersells it; suggest 'none is dropped on every gpt-6 id except gpt-6-luna and gpt-6-sol'.
+
+2026-12-15 10:54 Review fix: Manual/Reasoning.pod:231-232 now says none is dropped on every gpt-6 id except gpt-6-luna and gpt-6-sol (verified by building requests for 8 ids). Changes entry added under NEXT.
+
+2026-12-15 11:10 docs-batch scoped re-review (langertha-reviewer): the three prior Minors are ADDRESSED (Reasoning.pod gpt-6 none/minimal/max sentence matches Profile.pm, checked by perl -Ilib for gpt-6, -astra, -luna, -sol, 6.1-sol; Cerebras POD drops the guess and matches the code comment; Gemini POD names both shut-down 3.x image-preview ids). No new findings. Full suite on the exact tree: PASS 304 files / 16975 tests, 14 live files skipped (t/80-t/89, TEST_LANGERTHA_LIVE unset), 3 tests skipped (t/00_minimum_perl x2 no META.json, t/97_config_files x1 only as root). perlcritic clean. DZIL_DOCKER_API_SKIP=1 dzil build OK, podchecker OK on the 6 changed files in the build, dzil clean done. Verdict: Ready to merge: Yes.
+
+2026-12-15 12:55 committed on branch docs/post-0600-pod-batch as 24deadb; lands when main thaws
