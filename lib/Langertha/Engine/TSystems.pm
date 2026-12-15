@@ -111,6 +111,21 @@ sub model_capability_corrections {
 sub model_metadata_format { 'tsystems' }
 sub model_metadata_url    { $_[0]->url . $_[0]->list_models_path }
 
+# No developer key exists for AIFS (karr #184), see VERIFICATION.
+sub builtin_verification_level { 'documentation-derived' }
+
+=head1 VERIFICATION
+
+This engine is B<documentation-derived>: no developer key for AIFS is
+available to the project, so its wire behavior (the capability rows, the
+model metadata probe, C<stream_options>) follows the provider's documentation
+at L<https://docs.llmhub.t-systems.net/> and was not checked against the live
+service. L<Langertha::Role::Configured/verification_level> answers
+C<documentation-derived>; a C<verification> value in the engine's
+configuration file changes that.
+
+=cut
+
 __PACKAGE__->meta->make_immutable;
 
 =seealso

@@ -258,7 +258,8 @@ unconfigure();
 }
 
 # ----------------------------------------------------------------------
-# The learned layer (ADR 0032) still has the last word over layer 3
+# A hand rule beats the learned layer (ADR 0032): user configuration is never
+# overridden by generated or probed data (k446 phase 8, reverses phase 4)
 # ----------------------------------------------------------------------
 {
   configure( engines => gemini => <<'YAML' );
@@ -270,10 +271,10 @@ YAML
   ok( !$off->supports('image_input'), 'user rule clears image_input' );
   ok( !$off->supports('tool_result_images'), '  and with it the vision-gated tool-result images (ADR 0039)' );
   $off->import_learned_capabilities( { 'gemini-3.6-flash' => { image_input => 1 } } );
-  ok( $off->supports('image_input'), '  a learned fact re-asserts it' );
+  ok( !$off->supports('image_input'), '  a learned fact does not re-assert what a hand rule cleared' );
   my $on = Langertha::Engine::Gemini->new( model => 'gemini-3.7-flash' );
   $on->import_learned_capabilities( { 'gemini-3.7-flash' => { image_input => 0 } } );
-  ok( !$on->supports('image_input'), 'a learned fact clears what a user rule claims' );
+  ok( $on->supports('image_input'), 'a learned fact does not clear what a hand rule claims' );
   unconfigure();
 }
 

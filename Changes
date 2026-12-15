@@ -131,9 +131,9 @@ Revision history for Langertha
     - The sections of an engine file: "defaults" (model, embedding_model,
       transcription_model, image_model, response_size), "static_models",
       "capabilities", "reasoning_profiles", "engine.base_url" and
-      "engine.dialect", and for a config-only engine "extends" and
-      "provider_name". The sections models and learned and the key
-      engine.auth are validated and have no effect yet. There is no
+      "engine.dialect", "learned", "verification", and for a config-only
+      engine "extends" and "provider_name". The section models and the
+      key engine.auth are validated and have no effect yet. There is no
       "errors" section (classification is code, see Langertha::Error
       above); a file that has one is refused.
 
@@ -169,6 +169,26 @@ Revision history for Langertha
       collides with an engine or is reused on another base is refused.
       The classes live as long as the process: do not build names from
       request data.
+
+    - New command "langertha config update ENGINE" ("--base BASE ENGINE"
+      for a config-only engine) asks the provider for its model list and,
+      on engines that read the provider's model metadata, for the
+      image_input facts, and writes them to generated/<name>.yaml
+      ("models", "learned"). The file is replaced atomically with mode
+      0600; an empty list or a failed request leaves the old one. The
+      hand file is never written. Engines with a fixed model list in
+      code are refused.
+
+    - "learned" facts in an engine file correct image_input per model:
+      the generated file's beat the built-in per-model table, a probe on
+      the engine instance beats those, and the hand file's capabilities
+      rules and learned facts beat every generated or probed fact.
+
+    - New $engine->verification_level (also on the class): live,
+      documentation-derived (TSystems; NousResearch for Hermes models) or
+      unverified (Replicate, config-only engines). A "verification" key
+      in the engine file replaces it. Manifest::Builder writes it per
+      model into extensions.langertha.verification.
 
     - On Windows an engine file loads without the owner and permission
       checks, and %APPDATA%\langertha is used when neither

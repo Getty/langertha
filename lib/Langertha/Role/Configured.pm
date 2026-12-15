@@ -52,16 +52,18 @@ C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_MODEL>), C<defaults.embedding_model>,
 C<defaults.transcription_model>, C<defaults.image_model>,
 C<defaults.response_size>, C<static_models> (on engines with
 L<Langertha::Role::StaticModels>), C<capabilities>,
-C<reasoning_profiles>, C<engine.base_url> (the url when neither the
+C<reasoning_profiles>, C<learned> (provider facts, see
+L<Langertha::Role::Capabilities/engine_capabilities>), C<verification> (see
+L</verification_level>), C<engine.base_url> (the url when neither the
 constructor nor C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_URL> sets one),
 C<engine.dialect> (checked: a file for another wire makes C<new> croak),
 C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_URL> and
 C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_API_KEY>; for a config-only engine
 (L<Langertha/Config-only engines>) also C<extends> (must name its base) and
 C<provider_name> (see L</configured_provider_name>). For an engine with a
-class of its own C<extends> and C<provider_name> have no effect. Every other
-section of the file (C<engine.auth>, C<verification>, C<models>,
-C<learned>) is validated and has no effect yet.
+class of its own C<extends> and C<provider_name> have no effect. The other
+keys of the file (C<engine.auth>, C<models>) are validated and have no effect
+yet.
 
 =head2 Capability rules
 
@@ -429,8 +431,13 @@ C<undef> for every engine with a class of its own.
 sub configured_provider_name {
   my ( $self ) = @_;
   return undef unless defined $self->config_only_base;
-  my $config = ref $self ? $self->engine_config
-    : eval { Langertha::Config->instance->engine_config($self) };
+  # A class call reads a refused file as no file; what it caught stays here,
+  # not in the caller's $@.
+  my $config = do {
+    local $@;
+    ref $self ? $self->engine_config
+      : eval { Langertha::Config->instance->engine_config($self) };
+  };
   my $name = $config ? $config->provider_name : undef;
   return $name // Langertha::Config->engine_name($self);
 }
@@ -444,7 +451,75 @@ For a config-only engine the provider name it reports in traces
 C<provider_id> (L<Langertha::Manifest::Builder>): its file's
 C<provider_name>, else its own name lower-cased. C<undef> for an engine with
 a class of its own, whose provider name stays the built-in one (a
-C<provider_name> in its file has no effect).
+C<provider_name> in its file has no effect). Called on the class, a refused
+configuration file counts as no file and the own name is returned; building
+an instance with that file croaks.
+
+=cut
+
+my %VERIFICATION_LEVEL = map { $_ => 1 } qw( live documentation-derived unverified );
+
+sub verification_level {
+  my ( $self ) = @_;
+  # The files only (generated, then hand); never the environment or the
+  # constructor: the level describes the knowledge behind the engine class,
+  # not one instance's setup (ADR 0043 decision 15). A class call reads a
+  # refused file as no file; what it caught stays here, not in the caller's $@.
+  my $config = do {
+    local $@;
+    ref $self ? $self->engine_config
+      : eval { Langertha::Config->instance->engine_config($self) };
+  };
+  my $level = $config ? $config->verification : undef;
+  return $level if defined $level;
+  $level = $self->builtin_verification_level;
+  Langertha::Config->croak_at_caller( ( ref $self || $self ) . ": builtin_verification_level returned '"
+    . ( $level // 'undef' ) . q{', not live, documentation-derived or unverified} )
+    unless defined $level && $VERIFICATION_LEVEL{$level};
+  return $level;
+}
+
+=method verification_level
+
+    my $level = $engine->verification_level;             # live
+    Langertha::Engine::TSystems->verification_level;       # documentation-derived
+
+How the engine's knowledge of its provider was verified (ADR 0043):
+
+=over
+
+=item * C<live> - the wire behavior was checked against the real provider;
+
+=item * C<documentation-derived> - it follows the provider's documentation and
+was not checked live (L<Langertha::Engine::TSystems>, the Hermes models of
+L<Langertha::Engine::NousResearch>);
+
+=item * C<unverified> - neither (L<Langertha::Engine::Replicate>, and every
+config-only engine, L<Langertha/Config-only engines>).
+
+=back
+
+The C<verification> value of the engine's configuration files wins (the hand
+file over the generated one), else L</builtin_verification_level>. Neither the
+environment nor a constructor argument changes it. Works on the class and on
+an instance; on an instance it is evaluated for its C<chat_model> where the
+engine's wire depends on the model (NousResearch). Called on the class, a
+refused configuration file counts as no file and the built-in level is
+returned; building an instance with that file croaks. The manifest builder
+publishes it per model (L<Langertha::Manifest::Builder/Verification>).
+
+=cut
+
+sub builtin_verification_level {
+  my ( $self ) = @_;
+  return defined $self->config_only_base ? 'unverified' : 'live';
+}
+
+=method builtin_verification_level
+
+The level the engine class claims without a configuration file: C<unverified>
+for a config-only engine, else C<live>. An engine whose knowledge was not
+checked live overrides it.
 
 =cut
 

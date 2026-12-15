@@ -55,7 +55,7 @@ fragment.
     langertha_engine: 1
     extends: OpenAI                   # config-only engines: must name the base
     provider_name: my-gateway         # config-only engines: trace / manifest name
-    verification: unverified          # live | documentation-derived | unverified; inert
+    verification: unverified          # live | documentation-derived | unverified
     engine:
       dialect: openai-chat            # checked against the engine's wire
       base_url: https://llm.example.com/v1   # the url, below ENV and constructor
@@ -72,7 +72,7 @@ fragment.
     +static_models:
       - id: my-model
       - my-other-model                # a plain string is an id
-    models:                           # inert in this release
+    models:                           # data only (langertha config update writes the ids)
       my-model:
         context_window: 131072
         price: { input_per_million: 1, output_per_million: 2 }
@@ -81,16 +81,17 @@ fragment.
         image_input: true
     +reasoning_profiles:
       - { match: my-model, like: gpt-5.6-terra }
-    learned:                          # inert in this release
+    learned:                          # provider facts (langertha config update writes them)
       my-model: { image_input: true }
 
 C<defaults>, C<static_models>, C<capabilities>, C<reasoning_profiles>,
-C<engine.base_url> and C<engine.dialect> have an effect in this release, and
-for a config-only engine (L<Langertha/Config-only engines>) C<extends> and
-C<provider_name> too (see L<Langertha::Role::Configured>). C<verification>,
-C<engine.auth>, C<models> and C<learned> - and C<extends> and
-C<provider_name> in the file of an engine with a class of its own - are
-parsed, validated and stored, and do B<nothing> yet.
+C<learned> (L</learned_facts>), C<verification>
+(L<Langertha::Role::Configured/verification_level>), C<engine.base_url> and
+C<engine.dialect> have an effect in this release, and for a config-only engine
+(L<Langertha/Config-only engines>) C<extends> and C<provider_name> too (see
+L<Langertha::Role::Configured>). C<engine.auth> and C<models> - and
+C<extends> and C<provider_name> in the file of an engine with a class of its
+own - are parsed, validated and stored, and do B<nothing> yet.
 
 C<defaults.response_size> is a number (the size for every model) or a map
 whose keys are an exact model id, a C</pattern/> (see L</match>) or the word
@@ -300,6 +301,35 @@ generated file before the hand-written one). Empty when no file exists.
 =cut
 
 has _layers => ( is => 'ro', isa => 'ArrayRef[HashRef]', init_arg => 'layers', default => sub { [] } );
+
+# Which file each layer is: 'generated' (written by langertha config update)
+# or 'hand' (written by the user: engines/<name>.yaml, config_file,
+# LANGERTHA_ENGINE_<NAME>_CONFIG). A layer without an origin counts as
+# hand-written: user configuration is never overridden by generated or
+# probed data (k446 phase 8).
+has _origins => ( is => 'ro', isa => 'ArrayRef[Str]', init_arg => 'origins', default => sub { [] } );
+
+sub layer_origin {
+  my ( $self, $index ) = @_;
+  my $origin = $self->_origins->[$index] // 'hand';
+  return $origin eq 'generated' ? 'generated' : 'hand';
+}
+
+=attr origins
+
+Constructor argument: one entry per layer, C<generated> or C<hand>, saying
+which file the layer was read from. A layer without an entry is a hand-written
+one. L<Langertha::Config> sets it.
+
+=method layer_origin
+
+    my $origin = $config->layer_origin(0);   # generated | hand
+
+Which file the layer C<$index> (lowest first, as L</sources>) was read from:
+C<generated> for the file C<langertha config update> writes, C<hand> for
+every file a user wrote.
+
+=cut
 
 around BUILDARGS => sub {
   my ( $orig, $class, @args ) = @_;
@@ -891,7 +921,7 @@ sub verification  { $_[0]->_scalar('verification') }
 The single values, the highest layer that sets one wins; C<undef> when no
 file sets it. C<extends> and C<provider_name> take effect for a config-only
 engine only (L<Langertha::Role::Configured/configured_provider_name>);
-C<verification> has no effect in this release.
+C<verification> is read by L<Langertha::Role::Configured/verification_level>.
 
 =cut
 
@@ -1096,6 +1126,58 @@ them (an entry replaces the one below as a whole). Returns a fresh HashRef.
 
 =cut
 
+# The learned section, folded over the file layers like merge_map, with the
+# origin of the layer each model's entry finally came from (k446 phase 8): the
+# generated file's facts lie below a fact the engine probed itself, the hand
+# file's above it (Langertha::Role::Capabilities/engine_capabilities).
+has _learned_by_origin => ( is => 'ro', init_arg => undef, lazy => 1, builder => '_build_learned_by_origin' );
+
+sub _build_learned_by_origin {
+  my ( $self ) = @_;
+  my %entry;
+  my @layers = @{ $self->_layers };
+  for my $index ( 0 .. $#layers ) {
+    my $section = $layers[$index]{sections}{learned} or next;
+    %entry = () if $section->{replace};
+    my %gone = map { $_ => 1 } @{ $section->{remove} || [] };
+    $self->_warn_removes_nothing( learned => $index, \%gone, [ sort keys %entry ] );
+    delete @entry{ keys %gone };
+    my $add = $section->{add} || {};
+    for my $id ( keys %$add ) {
+      $entry{$id} = {
+        origin => $self->layer_origin($index),
+        facts  => { map { $_ => ( $add->{$id}{$_} ? 1 : 0 ) } keys %{ $add->{$id} } },
+      };
+    }
+  }
+  my %by_origin = ( generated => {}, hand => {} );
+  $by_origin{ $entry{$_}{origin} }{$_} = $entry{$_}{facts} for keys %entry;
+  return \%by_origin;
+}
+
+sub learned_facts {
+  my ( $self, $origin ) = @_;
+  croak "Langertha::Config::Engine: learned_facts takes generated or hand, got '" . ( $origin // 'undef' ) . q{'}
+    unless defined $origin && ( $origin eq 'generated' || $origin eq 'hand' );
+  my $facts = $self->_learned_by_origin->{$origin};
+  return { map { $_ => { %{ $facts->{$_} } } } keys %$facts };
+}
+
+=method learned_facts
+
+    my $below = $config->learned_facts('generated');   # { $model_id => { image_input => 1 } }
+    my $above = $config->learned_facts('hand');
+
+The C<learned> section of the files, folded like L</merge_map> (a bare key
+starts over, C<-learned> removes model ids, C<+learned> sets a model's facts
+as a whole), split by the file each model's entry finally came from: the
+generated file's facts, or the hand file's. Facts are C<1> or C<0>. A fresh
+HashRef. L<Langertha::Role::Capabilities/engine_capabilities> applies the
+generated facts below a fact the engine probed or imported itself, and the
+hand file's above it.
+
+=cut
+
 # Compiled rule layers per section (k446 phase 4): the configuration is
 # immutable, so each section's rules are compiled once, on first use, and held
 # by this object. Langertha::Config->clear_cache drops the object from the
@@ -1129,6 +1211,7 @@ sub _compiled_rule_layers {
             matcher => $self->compile_match( $rule->{match} ),
             values  => \%values,
             source  => $source,
+            origin  => $self->layer_origin($i),
             # A profile rule's object is built here, once per configuration
             # and rule: the same id resolves to the same object on every
             # call (refaddr-stable, ADR 0043 decision 10).

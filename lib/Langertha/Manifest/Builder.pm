@@ -83,6 +83,30 @@ express are not in the manifest — the Groq/Cerebras refusal of C<tools> plus
 C<response_format> in one request (ADR 0024) and OpenAI's temperature gate
 under active reasoning (ADR 0025).
 
+=head2 Verification
+
+How the knowledge behind each published model was verified is not a v1
+field (ADR 0029's structure is closed); the Builder writes it into the
+manifest's C<extensions>, under C<langertha.verification>: one entry per
+model that L</add_engine> published, in the order they were added:
+
+    extensions:
+      langertha:
+        verification:
+          - { endpoint_ref: nous, model_id: Hermes-4-70B, level: documentation-derived }
+          - { endpoint_ref: nous, model_id: anthropic/claude-sonnet-4.6, level: live }
+
+C<level> is the engine's L<Langertha::Role::Configured/verification_level>
+for that model (C<live>, C<documentation-derived> or C<unverified>), read on a
+clone whose C<chat_model> is the model id. Other keys of the caller's
+L</extensions> stay as they are, C<langertha> included. Models added with
+L</add_model> carry no entry (the caller states their claim). Without an
+engine model the Builder writes no C<verification> key and leaves the
+caller's L</extensions> exactly as given, a C<langertha.verification> of the
+caller's own included. Once L</add_engine> has published a model, a caller's
+C<langertha> that is not a HashRef, or that has a C<verification> key itself,
+makes L</manifest> croak.
+
 =cut
 
 has provider_id => (
@@ -101,9 +125,10 @@ has issuer => (
 
 has extensions => ( is => 'ro', isa => 'HashRef', default => sub { {} } );
 
-has _endpoints => ( is => 'ro', default => sub { [] } );
-has _auth      => ( is => 'ro', default => sub { [] } );
-has _models    => ( is => 'ro', default => sub { [] } );
+has _endpoints    => ( is => 'ro', default => sub { [] } );
+has _auth         => ( is => 'ro', default => sub { [] } );
+has _models       => ( is => 'ro', default => sub { [] } );
+has _verification => ( is => 'ro', default => sub { [] } );
 
 =attr provider_id
 
@@ -119,7 +144,9 @@ it from the origin of the engine's URL.
 
 =attr extensions
 
-HashRef passed into the manifest's C<extensions> (deep-copied there).
+HashRef passed into the manifest's C<extensions> (deep-copied there). The
+Builder adds C<langertha.verification> to the copy (see L</Verification>); the
+HashRef itself is never changed.
 
 =cut
 
@@ -365,7 +392,7 @@ sub add_engine {
   } or _reraise($@);
   $self->_check_new_endpoint($endpoint);
 
-  my @models;
+  my ( @models, @verification );
   for my $model_id (@model_ids) {
     my $model = eval {
       Langertha::Manifest::Model->new(
@@ -376,12 +403,18 @@ sub add_engine {
     } or _reraise($@);
     $self->_check_new_model( $model, @models );
     push @models, $model;
+    push @verification, {
+      endpoint_ref => $endpoint_id,
+      model_id     => $model_id,
+      level        => _verification_for( $engine, $model_id ),
+    } if $engine->can('verification_level');
   }
 
   # All checks passed: commit. A croak above leaves the builder unchanged.
   push @{ $self->_auth }, $new_auth if $new_auth;
   push @{ $self->_endpoints }, $endpoint;
   push @{ $self->_models }, @models;
+  push @{ $self->_verification }, @verification;
   # A config-only engine is its own provider (k446 phase 7); undef elsewhere.
   my $own = $engine->can('configured_provider_name') ? $engine->configured_provider_name : undef;
   $self->_set_provider_id( $own // _provider_id_for( ref $engine ) ) unless $self->has_provider_id;
@@ -400,8 +433,9 @@ sub add_engine {
       dialect     => 'openai-chat',     # default from the engine family
     );
 
-Adds one endpoint for the chat engine, its auth entry (if any) and one
-model entry per model id. Croaks for a non-chat engine, for a chat engine
+Adds one endpoint for the chat engine, its auth entry (if any), one
+model entry per model id and, per model id, its verification level (see
+L</Verification>). Croaks for a non-chat engine, for a chat engine
 without a manifest dialect unless C<dialect> is given, for a model-less
 engine unless C<models> is given, and on a duplicate endpoint id or
 C<(model, endpoint)> pair. Atomic: on a croak the builder is unchanged.
@@ -489,7 +523,7 @@ sub manifest {
       endpoints   => [ @{ $self->_endpoints } ],
       auth        => [ @{ $self->_auth } ],
       models      => [ @{ $self->_models } ],
-      extensions  => $self->extensions,
+      extensions  => $self->_extensions_with_verification,
     );
   } or _reraise($@);
   return $manifest;
@@ -500,6 +534,25 @@ sub manifest {
 Returns the validated L<Langertha::Manifest>.
 
 =cut
+
+# The caller's extensions with langertha.verification added: a new outer
+# hash and a new langertha hash, so the caller's HashRef stays as it was
+# (the manifest deep-copies the rest).
+sub _extensions_with_verification {
+  my ($self) = @_;
+  my $extensions = $self->extensions;
+  return $extensions unless @{ $self->_verification };
+  my $langertha = $extensions->{langertha} // {};
+  croak 'Langertha::Manifest::Builder: extensions.langertha must be a HashRef to take the verification levels'
+    unless ref $langertha eq 'HASH';
+  croak 'Langertha::Manifest::Builder: extensions.langertha.verification is written by the Builder;'
+    . ' leave it out of extensions'
+    if exists $langertha->{verification};
+  return {
+    %$extensions,
+    langertha => { %$langertha, verification => [ map { { %$_ } } @{ $self->_verification } ] },
+  };
+}
 
 sub _provider_id_for {
   my ($class_name) = @_;
@@ -540,6 +593,14 @@ sub _capabilities_for {
   my $probe = _capability_clone( $engine, chat_model => $model_id );
   my $caps  = $probe->engine_capabilities;
   return { map { $_ => 1 } grep { $caps->{$_} && $MODEL_CAPABILITY{$_} } keys %$caps };
+}
+
+# The verification level for one published model: like the capabilities, on a
+# clone with that chat_model, so a model-aware engine (NousResearch's Hermes
+# models) answers for the model, not for its own default.
+sub _verification_for {
+  my ( $engine, $model_id ) = @_;
+  return _capability_clone( $engine, chat_model => $model_id )->verification_level;
 }
 
 # clone_object copies every slot already set, so a tool_wire_format the

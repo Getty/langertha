@@ -91,6 +91,20 @@ sub model_capability_corrections {
   return ( qr/\A/ => { image_input => 0 } );
 }
 
+# Neither documented (no chat/completions in the OpenAPI document) nor
+# tested (no key, karr k243), see VERIFICATION.
+sub builtin_verification_level { 'unverified' }
+
+=head1 VERIFICATION
+
+This engine is B<unverified>: Replicate's own API documentation does not
+describe the C</chat/completions> endpoint it talks to, and the project has no
+key to test it (see L</DESCRIPTION>).
+L<Langertha::Role::Configured/verification_level> answers C<unverified>; a
+C<verification> value in the engine's configuration file changes that.
+
+=cut
+
 __PACKAGE__->meta->make_immutable;
 
 =seealso

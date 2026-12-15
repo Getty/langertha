@@ -273,14 +273,21 @@ See L</Correcting a model in the configuration file>.
 
 =item 5. Facts learned from the provider.
 
-Only when you ask. See L</Facts learned from the provider>.
+Only when you ask or when a file holds them. See L</Facts learned from the
+provider>.
 
 =back
+
+Layers 4 and 5 interleave by who wrote them, and what you wrote by hand is
+never overridden by generated or probed data. Later wins: the engine's own
+rows with the rules of the generated configuration file, the C<learned> facts
+of the generated file, what this engine probed or imported itself, the rules of
+your hand-written file, the C<learned> facts of your hand-written file.
 
 After these, the two tool-result flags are checked against the tool wire (a
 flag the wire cannot carry is removed), and the engine's own corrections still
 have the last word: a fact learned from the provider can switch a flag on only
-where the layers 1 and 2 allow it. ADRs 0002, 0015, 0019.
+where the layers 1 and 2 allow it. ADRs 0002, 0015, 0019, 0032, 0043.
 
 A change of model changes the answer. If you pass a per-request C<model> to
 C<chat_f> that would flip a decision that was made for the engine's own model,
@@ -308,6 +315,14 @@ C<import_learned_capabilities>); the methods are in
 L<Langertha::Role::Capabilities/probe_model_capabilities_f>. The decision is
 ADR 0032. On an engine without a probe the call resolves to an empty HashRef
 without a request.
+
+You can also have the answer written to a file once: C<langertha config update
+LMStudio> stores the facts the provider states in the engine's generated
+configuration file, and every engine of that class reads them without a
+request (L<Langertha::Manual::Configuration/THE GENERATED FILE>). They rank
+below what this instance probed itself, and below anything in your
+hand-written file: a C<capabilities> rule or a C<learned> entry you wrote
+always wins over what the provider said.
 
 =head2 Correcting a model in the configuration file
 
@@ -342,8 +357,12 @@ wire can carry it: a flag no composed role provides, one the engine clears for
 its whole endpoint, or a tool-result flag the tool wire has no form for, is
 ignored with one warning that names the file and the rule.
 
-=item * A fact learned from the provider still wins over a rule for the model
-it describes.
+=item * Your rule is never overridden by the provider's statement. A fact
+learned from the provider (a probe, or the generated file) does not change a
+flag your hand-written file sets; only rules of the B<generated> file rank
+below such a fact. To pin or correct a provider fact itself, write a
+C<learned> entry in the hand file
+(L<Langertha::Manual::Configuration/learned>).
 
 =back
 

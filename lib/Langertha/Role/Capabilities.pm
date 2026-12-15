@@ -125,13 +125,27 @@ sub engine_capabilities {
   # The wire set (layer 1) before any model-scoped refinement: a learned fact
   # can re-assert only a flag the composed roles grant (ADR 0032).
   my %wire = %caps;
-  $self->_apply_model_capability_corrections( \%caps, \%wire );
-  # Learned layer (ADR 0032): facts the engine read from the provider's own
-  # model metadata (probe_model_capabilities_f), for this chat_model. They
-  # run after the static per-model table, so for a model the probe reported,
-  # the provider's statement beats the static default in both directions.
-  # Empty until the caller probes: supports() never does network I/O.
+  # The engine's own table with the capabilities rules of its configuration
+  # files folded in (ADR 0043). The hand-written file's rules are held back
+  # until after the learned layer: user configuration is never overridden by
+  # generated or probed data (k446 phase 8).
+  my ( $builtin, $rules ) = $self->_capability_rule_table;
+  my ( @below, @hand );
+  push @{ ( $_->{origin} // '' ) eq 'hand' ? \@hand : \@below }, $_ for @$rules;
+  $self->_apply_capability_rules( \%caps, \%wire, $builtin, \@below );
+  # Learned layer (ADR 0032): facts about this chat_model from the provider's
+  # own model metadata. The generated file's (written by langertha config
+  # update) first, then what this instance probed or imported itself
+  # (probe_model_capabilities_f), the fresher statement. Both run after the
+  # static per-model table, so for a model the provider reported, its
+  # statement beats the static default in both directions. Empty until the
+  # caller probes or a file holds facts: supports() never does network I/O.
+  $self->_apply_learned_facts( \%caps, \%wire, $self->_configured_learned_facts('generated') );
   $self->_apply_learned_model_capabilities( \%caps, \%wire );
+  # The hand-written file last: its capabilities rules, then its learned
+  # facts, beat every generated and probed fact (k446 phase 8).
+  $self->_apply_capability_rules( \%caps, \%wire, $builtin, \@hand );
+  $self->_apply_learned_facts( \%caps, \%wire, $self->_configured_learned_facts('hand') );
   # Last, so a probed image_input flows through (ADR 0039).
   $self->_apply_tool_result_media_dependencies( \%caps );
   return \%caps;
@@ -188,14 +202,18 @@ sub _builtin_capability_rules {
   return \@rules;
 }
 
-sub _apply_model_capability_corrections {
-  my ( $self, $caps, $wire ) = @_;
+# The engine's own rules and the full later-wins table: built-in, then the
+# capabilities rules of the configuration files (generated, hand; ADR 0043,
+# k446). The one seam, not the engines' table subs, which engines override.
+sub _capability_rule_table {
+  my ( $self ) = @_;
   my $builtin = $self->_builtin_capability_rules;
-  # The capabilities rules of the engine's configuration files join the
-  # table here, after the built-in rows (later wins: built-in, generated,
-  # hand; ADR 0043, k446). The one seam, not the engines' table subs, which
-  # engines override.
   my $rules = $self->can('configured_rules') ? $self->configured_rules( capabilities => $builtin ) : $builtin;
+  return ( $builtin, $rules );
+}
+
+sub _apply_capability_rules {
+  my ( $self, $caps, $wire, $builtin, $rules ) = @_;
   return unless @$rules;
   # chat_model is the model that actually carries tools / tool_choice /
   # response_format on the wire (Role::Chat); guard for the rare consumer
@@ -296,7 +314,21 @@ has _learned_model_capabilities => (
 
 sub _apply_learned_model_capabilities {
   my ( $self, $caps, $wire ) = @_;
-  my $learned = $self->_learned_model_capabilities;
+  return $self->_apply_learned_facts( $caps, $wire, $self->_learned_model_capabilities );
+}
+
+# The learned facts of the engine's configuration files, from the generated
+# or the hand-written file (Langertha::Config::Engine/learned_facts).
+sub _configured_learned_facts {
+  my ( $self, $origin ) = @_;
+  return {} unless $self->can('engine_config');
+  return $self->engine_config->learned_facts($origin);
+}
+
+# Applies { $model_id => { $capability => 0|1 } } for the current chat_model.
+# A 1 re-asserts only a flag the composed roles grant (layer 1); a 0 clears.
+sub _apply_learned_facts {
+  my ( $self, $caps, $wire, $learned ) = @_;
   return unless %$learned;
   my $model = $self->_capability_model;
   return unless defined $model && !ref $model && length $model;
@@ -596,14 +628,18 @@ wire cannot carry (not granted by layer 1 or the engine's own table, cleared
 by layer 2, or a tool-result media flag without a native form on the current
 tool wire) is ignored with one warning.
 
-After layer 3 comes the B<learned layer> (ADR 0032): facts that
-L</probe_model_capabilities_f> read from the provider's own model metadata for
-the current C<chat_model>. For a model the probe reported, the provider's
-statement wins over the static table in both directions; a learned C<1> can
-only re-assert a flag the composed roles grant (layer 1). The learned layer
-runs inside the base method, so the engine's C<around> (layer 2) still has the
-last word: a wire that cannot carry a field stays closed. The learned layer is
-empty until the caller probes, so this method never sends a request.
+After layer 3 comes the B<learned layer> (ADR 0032): facts about the current
+C<chat_model> from the provider's own model metadata - first the C<learned>
+section of the generated file (written by C<langertha config update>), then
+what L</probe_model_capabilities_f> read on this instance. For a model the
+provider reported, its statement wins over the static table in both
+directions; a learned C<1> can only re-assert a flag the composed roles grant
+(layer 1). The hand-written configuration file comes last: its
+C<capabilities> rules, then its C<learned> section, win over every generated
+or probed fact. All of this runs inside the base method, so the engine's
+C<around> (layer 2) still has the last word: a wire that cannot carry a field
+stays closed. Nothing here sends a request: the learned layer is empty until
+the caller probes or a file holds facts.
 
 A capability flag means B<the wire accepts the field>, not that any given
 model will honor it. For example C<reasoning_effort> being true says the

@@ -24,6 +24,8 @@ use Langertha::Engine::Groq;
 use Langertha::Engine::Gemini;
 use Langertha::Engine::Whisper;
 use Langertha::Engine::NousResearch;
+use Langertha::Engine::Replicate;
+use Langertha::Engine::TSystems;
 
 # The Builder is how Knarr and Skeid publish what they expose. What matters:
 # the manifest tells the truth about the engine (dialect from the engine
@@ -398,6 +400,81 @@ subtest 'engine_class_for_dialect' => sub {
     my $engine = $engine_class->new( url => 'http://127.0.0.1:1', api_key => 'k', model => 'm' );
     is $builder->dialect_for_engine($engine), $dialect, "round trip: $dialect";
   }
+};
+
+subtest 'verification extension is per published model, preserves caller data, and is atomic' => sub {
+  # k446 phase 9 (ADR 0029 / ADR 0033 / ADR 0043): verification is not a
+  # Manifest v1 field.  It belongs in inert extension data, but users of the
+  # manifest need the level for exactly the endpoint/model pair they publish.
+  # NousResearch proves the Builder resolves a per-model clone, not the
+  # source engine's default Hermes answer.
+  my $extensions = {
+    another_extension => { unchanged => [ 'a', 'b' ] },
+    langertha         => { caller_data => 'preserve this' },
+  };
+  my $input_before = {
+    another_extension => { unchanged => [ 'a', 'b' ] },
+    langertha         => { caller_data => 'preserve this' },
+  };
+  my $builder = Langertha::Manifest::Builder->new(
+    provider_id => 'test-provider', issuer => 'https://test.example', extensions => $extensions );
+  $builder->add_engine( Langertha::Engine::NousResearch->new( api_key => $SENTINEL, model => 'Hermes-4-70B' ),
+    endpoint_id => 'nous', models => [ 'Hermes-4-70B', 'anthropic/claude-sonnet-4.6' ] );
+  $builder->add_engine( Langertha::Engine::TSystems->new( api_key => $SENTINEL ),
+    endpoint_id => 'tsystems', models => ['gpt-oss-120b'] );
+  $builder->add_engine( Langertha::Engine::Replicate->new( api_key => $SENTINEL, model => 'owner/model' ),
+    endpoint_id => 'replicate', models => ['owner/model'] );
+  $builder->add_engine( Langertha::Engine::OpenAI->new( api_key => $SENTINEL ),
+    endpoint_id => 'openai', models => ['gpt-5.6-terra'] );
+
+  my $manifest = $builder->manifest;
+  is_deeply $manifest->extensions, {
+    another_extension => { unchanged => [ 'a', 'b' ] },
+    langertha => {
+      caller_data => 'preserve this',
+      verification => [
+        { endpoint_ref => 'nous',      model_id => 'Hermes-4-70B',                 level => 'documentation-derived' },
+        { endpoint_ref => 'nous',      model_id => 'anthropic/claude-sonnet-4.6',  level => 'live' },
+        { endpoint_ref => 'tsystems',  model_id => 'gpt-oss-120b',                 level => 'documentation-derived' },
+        { endpoint_ref => 'replicate', model_id => 'owner/model',                  level => 'unverified' },
+        { endpoint_ref => 'openai',    model_id => 'gpt-5.6-terra',                level => 'live' },
+      ],
+    },
+  }, 'every published model has its endpoint/model verification level and caller extensions remain';
+  is_deeply $extensions, $input_before, 'building verification data does not mutate the caller extension hash';
+
+  my $atomic = Langertha::Manifest::Builder->new(
+    provider_id => 'atomic-provider', issuer => 'https://atomic.example', extensions => $extensions );
+  $atomic->add_engine( Langertha::Engine::OpenAI->new( api_key => $SENTINEL ),
+    endpoint_id => 'live', models => ['gpt-5.6-terra'] );
+  ok !eval {
+    $atomic->add_engine( Langertha::Engine::TSystems->new( api_key => $SENTINEL ),
+      endpoint_id => 'failure', models => [ 'gpt-oss-120b', 'gpt-oss-120b' ] );
+    1;
+  }, 'a duplicate model makes add_engine fail';
+  is_deeply $atomic->manifest->extensions->{langertha}{verification}, [
+    { endpoint_ref => 'live', model_id => 'gpt-5.6-terra', level => 'live' },
+  ], 'a failed add_engine leaves no partial verification extension data';
+};
+
+# The Builder owns langertha.verification only once it has a level to write:
+# a manifest of add_model entries alone (the caller states their claim) keeps
+# the caller's own key; with an engine model a caller's key would be silently
+# merged with the Builder's, so it croaks (k446 review finding 4).
+subtest 'a caller langertha.verification croaks only once an engine model was added' => sub {
+  my $own = { langertha => { verification => [ { endpoint_ref => 'chat', model_id => 'm', level => 'live' } ] } };
+  my $by_hand = Langertha::Manifest::Builder->new(
+    provider_id => 'p', issuer => 'https://p.example', extensions => $own );
+  $by_hand->add_endpoint( id => 'chat', dialect => 'openai-chat', base_url => 'https://p.example/v1' );
+  $by_hand->add_model( id => 'm', endpoint_ref => 'chat', capabilities => { chat => 1 } );
+  is_deeply $by_hand->manifest->extensions, $own, 'without an engine model the caller key is kept as given';
+
+  my $with_engine = Langertha::Manifest::Builder->new(
+    provider_id => 'p', issuer => 'https://p.example', extensions => $own );
+  $with_engine->add_engine( Langertha::Engine::OpenAI->new( api_key => $SENTINEL ),
+    endpoint_id => 'openai', models => ['gpt-5.6-terra'] );
+  ok !eval { $with_engine->manifest; 1 }, 'with an engine model the caller key makes manifest croak';
+  like $@, qr/extensions\.langertha\.verification is written by the Builder/, 'naming the key';
 };
 
 done_testing;

@@ -1,0 +1,102 @@
+#!/usr/bin/env perl
+# ABSTRACT: Langertha's command line: maintain the engine configuration
+# PODNAME: langertha
+
+our $VERSION = '0.507';
+
+use strict;
+use warnings;
+use Getopt::Long qw( GetOptionsFromArray );
+use Langertha;
+use Langertha::Config;
+use Langertha::Config::Update;
+
+# No encoding layer on STDOUT or STDERR: a path comes from the environment as
+# bytes, and a layer would encode those bytes a second time. The path on
+# stdout is for scripts: exactly the bytes of the file name.
+my $usage = "usage: langertha config update [--base BASE] ENGINE\n";
+
+sub fail {
+  my ( $status, $message ) = @_;
+  $message = "$message";
+  # The reason, not where in Langertha's source it was found.
+  $message =~ s/ at \S+ line \d+\.?\s*\z//;
+  $message =~ s/\s+\z//;
+  # Characters past Latin-1 (decoded provider text) can only be written as
+  # UTF-8; a message of bytes stays as it is.
+  utf8::encode($message) if $message =~ /[^\x00-\xff]/;
+  print STDERR "langertha: $message\n";
+  exit $status;
+}
+
+my @args = @ARGV;
+my ( $section, $command ) = splice @args, 0, 2;
+unless ( defined $section && $section eq 'config' && defined $command && $command eq 'update' ) {
+  print STDERR $usage;
+  exit 2;
+}
+
+my $base;
+GetOptionsFromArray( \@args, 'base=s' => \$base ) or do { print STDERR $usage; exit 2 };
+unless ( @args == 1 && length $args[0] ) {
+  print STDERR $usage;
+  exit 2;
+}
+my ($name) = @args;
+
+# The generated file is what this command replaces: an old one the engine
+# would refuse must not stop its replacement. The hand file is read as usual.
+Langertha::Config->instance->ignore_generated(1);
+
+my $file = eval {
+  my $engine = defined $base ? Langertha->engine( $base, $name ) : Langertha->new_engine($name);
+  Langertha::Config::Update->new->update($engine);
+};
+fail( 1, $@ ) unless defined $file;
+print "$file\n";
+exit 0;
+
+=head1 SYNOPSIS
+
+  $ langertha config update OpenAI
+  /home/me/.config/langertha/generated/openai.yaml
+
+  # a config-only engine: name its base
+  $ langertha config update --base OpenAI MyGateway
+
+=head1 DESCRIPTION
+
+C<langertha config update ENGINE> asks the provider of C<ENGINE> which models
+it serves - and, on an engine that reads its provider's model metadata, what
+the provider states about them - and writes the answer into the engine's
+generated configuration file, C<generated/E<lt>nameE<gt>.yaml> under
+C<${XDG_CONFIG_HOME:-~/.config}/langertha>. See L<Langertha::Config::Update>
+for what the file holds and how the engine reads it.
+
+The engine is built as your programs build it: its URL, model and key come
+from its hand-written file, the C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_*>
+variables and its own variable. The old generated file is not read: it is
+what the command replaces, so one the engine would refuse does not stop the
+update. A config-only engine
+(L<Langertha/Config-only engines>) needs C<--base> naming the engine class it
+extends; it then reads only its own file and variables.
+
+The hand-written file (C<engines/E<lt>nameE<gt>.yaml>) is never written, and
+what you write there always wins over the generated file.
+
+On success the path of the written file is the only output. On failure the
+reason goes to standard error, the old generated file stays as it was, and
+the exit status is 1; a wrong command line exits with 2.
+
+=head1 SUPPORT
+
+Repository
+
+  https://github.com/Getty/langertha
+  Pull request and additional contributors are welcome
+
+Issue Tracker
+
+  https://github.com/Getty/langertha/issues
+
+=cut

@@ -73,10 +73,9 @@ A setting can come from five places. The later one wins:
 
 =back
 
-The generated file is for tools that write configuration; the script that
-would write it is not built (L</WHAT DOES NOT EXIST YET>), so you write the hand
-file. One
-setting at every layer, the default model of C<OpenAI>:
+The generated file is for tools that write configuration; the one that ships
+is C<langertha config update> (L</THE GENERATED FILE>). You write the hand
+file. One setting at every layer, the default model of C<OpenAI>:
 
     use Langertha::Engine::OpenAI;
 
@@ -292,10 +291,10 @@ below. The marker is required, and its value is C<1>:
     langertha_engine: 1
 
 The sections are C<defaults>, C<static_models>, C<capabilities>,
-C<reasoning_profiles> and C<engine> (C<base_url> and C<dialect>), which take
-effect, C<extends> and C<provider_name>, which take effect for an engine of
-your own name only, and a few that are accepted and do nothing yet
-(L</Sections that do nothing yet>).
+C<reasoning_profiles>, C<learned>, C<verification> and C<engine> (C<base_url>
+and C<dialect>), which take effect, C<extends> and C<provider_name>, which
+take effect for an engine of your own name only, and a few that are accepted
+and do nothing yet (L</Sections that do nothing yet>).
 
 =head2 Adding, removing, replacing
 
@@ -487,8 +486,11 @@ the file and the rule:
     rule 'm' claims transcription, but Langertha::Engine::vLLM cannot carry it
     (no composed role provides it); the claim is ignored
 
-A fact learned from the provider (C<probe_model_capabilities_f>) still wins
-over a rule for the model it describes.
+A rule of the hand-written file is never overridden by what the provider
+reports: a fact learned from the provider (L</learned>, or
+C<probe_model_capabilities_f>) does not change a flag this file's rule
+sets. Rules of the B<generated> file are different: a learned fact beats them
+(L<Langertha::Manual::Capabilities/WHERE AN ANSWER COMES FROM>).
 
 B<+capabilities> adds rules. B<-capabilities> removes rules by their C<match>
 string: an engine's exact-id row by the id, a pattern row as C</pattern/> with
@@ -627,17 +629,78 @@ In YAML, a pattern with a character YAML treats specially (a leading C<*> or
 C<&>, a C<: > inside) needs quotes. Single quotes take the pattern as written;
 in double quotes a backslash is a YAML escape, so C<\d> must be written C<\\d>.
 
+=head2 learned
+
+    langertha_engine: 1
+    +learned:
+      my-llava: { image_input: true }
+      my-text-model: { image_input: false }
+
+What the provider has said about a model, as data. The key is a model id
+(exactly; no pattern), the only flag is C<image_input>. The engine reads it
+like the answer of C<probe_model_capabilities_f>
+(L<Langertha::Manual::Capabilities/Facts learned from the provider>): for
+that model it beats the engine's static rows in both directions, and a C<true>
+can only re-assert a flag the engine's wire carries.
+
+Where it ranks depends on the file. The B<generated> file's C<learned>
+section (what C<langertha config update> wrote) ranks below a fact the engine
+probed itself and below everything you wrote by hand. The B<hand-written>
+file's C<learned> section ranks above all of them: you can correct or pin what
+the provider said. Use C<+learned>; a bare C<learned:> starts the section
+over and drops the generated file's facts too (C<-learned: [id]> removes
+single ids).
+
+With the output of L</THE GENERATED FILE> for the local LM Studio server
+(C<vision-model> reported as seeing images, C<text-model> as not) and a hand
+file of
+
+    langertha_engine: 1
+    +learned:
+      text-model: { image_input: true }
+
+the engine answers:
+
+    vision-model  image_input=1    # the provider's fact, from the generated file
+    text-model    image_input=1    # the hand file wins over the provider
+    unlisted      image_input=0    # nobody said anything: the built-in answer
+
+(Checked offline against a local fake server and temporary directories.)
+
+=head2 verification
+
+    langertha_engine: 1
+    verification: documentation-derived
+
+How well the engine's knowledge of its provider has been checked: C<live>
+(against the real provider), C<documentation-derived> (from the provider's
+documentation only) or C<unverified>. Any other word is refused. The value of
+the hand file wins over the generated file, which wins over what the engine
+claims (L<Langertha::Role::Configured/verification_level>): C<live> for most
+engines, C<documentation-derived> for C<TSystems> (and for the Hermes models of
+C<NousResearch>), C<unverified> for C<Replicate> and for every engine of your
+own name (L</AN ENGINE OF YOUR OWN NAME>). Only the files change it, not the
+environment or the constructor.
+
+    my $engine = Langertha::Engine::TSystems->new( api_key => 'dummy' );
+    print $engine->verification_level, "\n";    # documentation-derived
+
+    # with  verification: live  in engines/tsystems.yaml
+    # the same call prints: live
+
+Langertha does nothing with the level itself; it is published per model in the
+provider manifest, in C<extensions.langertha.verification>
+(L<Langertha::Manifest::Builder/Verification>), for the tools that read it.
+
 =head2 Sections that do nothing yet
 
 These are checked when the file is loaded and kept, and have no effect:
 
 =over 4
 
-=item * C<models> (C<context_window>, C<price>)
-
-=item * C<learned> (the C<image_input> facts a probe finds)
-
-=item * C<verification>
+=item * C<models> (C<context_window>, C<price>). C<langertha config update>
+writes the model ids it found here, as empty entries, as a list for you and for
+tools.
 
 =item * C<engine.auth>
 
@@ -686,6 +749,80 @@ C<defaults.response_size>, a number or a map (L</defaults>).
 =back
 
 Both are refused with a message that says so, with or without a C<+> or C<->.
+
+=head1 THE GENERATED FILE
+
+    $ langertha config update OpenAI
+    /home/me/.config/langertha/generated/openai.yaml
+
+C<langertha config update ENGINE> asks the provider which models it serves
+and writes the answer to C<generated/E<lt>nameE<gt>.yaml> (L</WHERE THE FILES
+LIVE>). It is a network call to the real provider, so it uses the engine as
+your programs build it: the url, model and key come from the hand-written
+file, the C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_*> variables and the engine's own
+key variable. It prints the path of the file on success.
+
+An example against a local LM Studio server (the answer of its models list,
+C<capabilities.vision>, tells which models take images):
+
+    $ LANGERTHA_ENGINE_LMSTUDIO_URL=http://127.0.0.1:1234 langertha config update LMStudio
+    /home/me/.config/langertha/generated/lmstudio.yaml
+
+    # Written by langertha config update. Do not edit: the next update replaces this file.
+    # Your own settings go into the hand-written file (engines/).
+    ---
+    langertha_engine: 1
+    learned:
+      text-model:
+        image_input: false
+      vision-model:
+        image_input: true
+    models:
+      text-model: {}
+      vision-model: {}
+
+(Run here against a fake local server and a temporary C<XDG_CONFIG_HOME>.)
+
+=over 4
+
+=item * B<It writes only the generated file>, as a whole and atomically
+(mode C<0600>; a directory it creates gets C<0700>), sorted so that the same
+answer gives the same bytes. The hand-written file is never written,
+and no key goes into the file. A failed request, an empty model list or a
+model id the schema refuses leaves the old file as it was; the reason goes to
+standard error and the exit status is 1. A wrong command line exits with 2.
+
+=item * B<What goes in:> C<models> (every id the provider lists, as an empty
+entry) and, for engines that read their provider's model metadata, C<learned>
+(the C<image_input> facts the provider stated; nothing for a model it did not
+speak about). It does not write C<capabilities> rules.
+
+=item * B<The hand file always wins.> The engine reads the generated file
+below everything you wrote. The order for one capability flag, later wins:
+the engine's own rows and the generated rules, the generated C<learned>
+facts, what the instance probed or imported itself, then your C<capabilities>
+rules, then your C<learned> section (L</capabilities>, L</learned>).
+
+=item * B<An old generated file the engine refuses> (another schema version,
+edited by hand) does not stop the update: it is what the command replaces, so
+it is not read. A refused B<hand> file still stops it.
+
+=item * B<Engines that cannot be updated:> an engine with a fixed model list in
+its code (L<Langertha::Role::StaticModels>, as C<Perplexity> or C<Hetzner>)
+and an engine without a model list (C<OpenRouter>) fail with a message saying
+so. For the first kind, edit C<static_models> in the hand file instead.
+
+=item * B<An engine of your own name> needs C<--base> naming the engine
+class it extends; without it the name is looked up as a shipped engine:
+
+    $ langertha config update --base OpenAI MyGateway
+
+It reads only its own file and variables (L</Only the own file applies>).
+
+=back
+
+The same function is a module, L<Langertha::Config::Update>, if you want to
+call it from a program.
 
 =head1 AN ENGINE OF YOUR OWN NAME
 
@@ -1203,8 +1340,10 @@ C<maint/test> in the Langertha source does this for the whole suite.
 
 =head1 WHAT DOES NOT EXIST YET
 
-The script that writes the generated files (C<langertha config update>) is
-planned and has no syntax yet. Do not write for it. The sections of
+Nothing calls C<langertha config update> by itself: the generated file is as
+old as your last run. It writes the model list and the C<image_input> facts
+a provider states, nothing else (no C<capabilities> rules, no reasoning
+profiles, no prices or context windows). The sections of
 L</Sections that do nothing yet> are parsed and have no effect.
 
 =head1 SEE ALSO
@@ -1212,6 +1351,7 @@ L</Sections that do nothing yet> are parsed and have no effect.
 L<Langertha::Manual>, L<Langertha::Manual::Engines>,
 L<Langertha::Manual::Capabilities>, L<Langertha::Manual::Reasoning>,
 L<Langertha::Manual::Errors>, L<Langertha::Config>,
-L<Langertha::Config::Engine>, L<Langertha::Role::Configured>
+L<Langertha::Config::Engine>, L<Langertha::Config::Update>,
+L<Langertha::Role::Configured>
 
 =cut

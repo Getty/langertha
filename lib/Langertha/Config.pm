@@ -94,6 +94,22 @@ lookup. Setting it clears the cache. Must be absolute.
 
 =cut
 
+has ignore_generated => (
+  is      => 'rw',
+  isa     => 'Bool',
+  default => 0,
+  trigger => sub { $_[0]->clear_cache },
+);
+
+=attr ignore_generated
+
+True: engines built from now on read only the hand-written file, not the
+generated one. C<langertha config update> sets it on the per-process
+instance, so an old generated file the engine would refuse does not stop the
+update that replaces it. Setting it clears the cache.
+
+=cut
+
 has _cache => ( is => 'ro', isa => 'HashRef', default => sub { {} } );
 
 # Config-only engine classes made by own_engine_class, keyed by the lower-cased
@@ -442,12 +458,13 @@ sub engine_config {
     $hand = $file if defined $file && -e $file;
   }
   my $generated = $self->generated_file($class);
-  $generated = undef unless defined $generated && -e $generated;
+  $generated = undef unless defined $generated && -e $generated && !$self->ignore_generated;
 
   my $key = join "\0", $class, $generated // '', $hand // '';
   return $self->_cache->{$key} //= Langertha::Config::Engine->new(
     engine_class => $class,
     sources      => [ grep { defined } $generated, $hand ],
+    origins      => [ ( defined $generated ? 'generated' : () ), ( defined $hand ? 'hand' : () ) ],
     layers       => [
       ( defined $generated ? $self->load_file( $generated, base => $self->resolved_config_dir ) : () ),
       ( defined $hand ? $self->load_file( $hand, defined $explicit && length $explicit ? () : ( base => $self->resolved_config_dir ) ) : () ),
@@ -459,8 +476,8 @@ sub engine_config {
 
     my $engine_config = $config->engine_config( $class, config_file => $path );
 
-The L<Langertha::Config::Engine> of C<$class>, from the generated file and
-the hand-written one (or C<config_file>, else
+The L<Langertha::Config::Engine> of C<$class>, from the generated file (unless
+L</ignore_generated>) and the hand-written one (or C<config_file>, else
 C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_CONFIG>). Cached per class and file paths
 until L</clear_cache>; an engine class without files gets an empty one.
 Croaks on a refused, unreadable or invalid file.

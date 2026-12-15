@@ -22,7 +22,21 @@ with 'Langertha::Role::Tools', 'Langertha::Role::HermesTools', 'Langertha::Role:
 # the nousresearch/ prefix, lowercase, and the legacy Nous-Hermes-2 form.
 sub _is_hermes_model {
   my ( $self ) = @_;
-  return $self->chat_model =~ m{\A(?:nousresearch/)?(?:nous-)?(?:deep)?hermes}i ? 1 : 0;
+  return $self->_is_hermes_model_id( $self->chat_model );
+}
+
+sub _is_hermes_model_id {
+  my ( $self, $model ) = @_;
+  return $model =~ m{\A(?:nousresearch/)?(?:nous-)?(?:deep)?hermes}i ? 1 : 0;
+}
+
+# The hermes wire follows the Hermes model documentation; no live check
+# (ADR 0043 decision 15). The other slugs speak the OpenAI wire. On the
+# class, the default model decides. See VERIFICATION.
+sub builtin_verification_level {
+  my ( $self ) = @_;
+  my $hermes = ref $self ? $self->_is_hermes_model : $self->_is_hermes_model_id( $self->default_model );
+  return $hermes ? 'documentation-derived' : 'live';
 }
 
 # Resolved once per instance from chat_model (default_model is 'Hermes-4-70B',
@@ -213,6 +227,18 @@ around _model_scoped_wire_decisions => sub {
 sub model_capability_corrections {
   return ( qr/\A/ => { image_input => 0 } );
 }
+
+=head1 VERIFICATION
+
+The C<hermes> tool wire this engine speaks for Hermes models (the default
+C<Hermes-4-70B>, C<Hermes-3>, C<DeepHermes>, ...) is B<documentation-derived>:
+it follows the Hermes model documentation and was not checked against the
+live endpoint. For the other slugs of the gateway, which speak the OpenAI
+wire, L<Langertha::Role::Configured/verification_level> answers C<live>. On
+an instance the level follows C<chat_model>; on the class, the default model.
+A C<verification> value in the engine's configuration file replaces both.
+
+=cut
 
 __PACKAGE__->meta->make_immutable;
 
