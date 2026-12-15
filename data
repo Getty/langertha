@@ -1,0 +1,23 @@
+---
+claimed_at: 2026-12-15T13:10:55Z
+claimed_by: core-ticketabbau
+class: standard
+created: 2026-12-15T08:00:41Z
+id: 501
+priority: low
+started: 2026-12-15T10:27:49Z
+status: review
+tags:
+- bug
+- models
+title: OpenAICompatible list_models_request appends after= unescaped
+updated: 2026-12-15T13:10:55Z
+---
+
+Seen while fixing k496: Role/OpenAICompatible list_models_request glues the pagination cursor onto the URL as after=<cursor> without URI escaping, unlike the Anthropic and Gemini builders which use URI query_form. A cursor containing & or # or space corrupts the next request. Done: build the query through URI query_form, regression test with a cursor holding reserved characters.
+
+2026-12-15 10:42 Done (worktree small-batch, uncommitted). Role/OpenAICompatible list_models_request builds the cursor through URI query_form (existing query of url kept, after appended), use URI () added. Regression: t/51_list_page_cap.t new subtest per wire (openai, anthropic, gemini, cached_contents, cached_contents_f): cursor 'a&b=c #d+e%f' must come back exactly under its own parameter, no fragment, no stray parameter 'b'. Red before the fix on openai only ('the # did not become a fragment', 'carries the cursor exactly', 'the & did not start a parameter'), the other four wires green as expected; green after. Files: lib/Langertha/Role/OpenAICompatible.pm, t/51_list_page_cap.t, Changes entry.
+
+2026-12-15 13:07 Review (langertha-reviewer) batch small-batch (k501, k489, k451, k443, k452a/b): ready for commit. No Critical or Important findings. maint/test: PASS 304 files, 16990 tests, 14 files skipped (live t/8x, no TEST_LANGERTHA_LIVE), 3 tests skipped (t/00_minimum_perl 2x no META.json, t/97_config_files 1x only as root), exit 0. perlcritic clean. DZIL_DOCKER_API_SKIP=1 dzil build ok (Changes builds), dzil clean done. Minor: k489 Changes claims the 32-bit fix, but no 32-bit run was done (hub bin/smoke --perl 32int still open). The k451 rule rename was accepted on purpose by the orchestrator and is named in Changes.
+
+2026-12-15 13:10 committed on branch fix/post-0600-small-batch as f41d671; lands when main thaws
