@@ -5,6 +5,7 @@ use Moose;
 use Langertha::Config ();
 use Langertha::Engine::TranscriptionBase;
 use Langertha::Reasoning::Profile;
+use Langertha::ToolChoice;
 
 extends 'Langertha::Engine::OpenAIBase';
 
@@ -68,6 +69,53 @@ C<reasoning_effort> is left out of the request without a warning, as are
 C<thinking_enabled> and C<thinking_budget>. L<Langertha::Engine::OpenAIResponses>
 inherits this.
 
+=head2 Tools on the gpt-6 models
+
+Chat Completions limits function calling on part of the gpt-6 generation, so
+this engine refuses such a request with a croak before it is sent, rather than
+passing on the provider's HTTP 400. It never changes the reasoning effort for
+you.
+
+=over 4
+
+=item * C<gpt-6-astra> and C<gpt-6.1-sol> do no function calling on Chat
+Completions. A request with C<tools> croaks; use
+L<Langertha::Engine::OpenAIResponses> for tools on these models. This engine
+does not claim C<tools_native>, the C<tool_choice_*> flags or
+C<parallel_tool_use> for them (L<Langertha::Engine::OpenAIResponses> does), so
+C<chat_f> sends a forced named tool as a C<json_schema> C<response_format>
+with a synthetic tool call, and a C<tool_choice> of C<none> withholds the
+tools instead of croaking. A configuration rule that claims C<tools_native>
+back for such a model (a proxy that takes tools there, see
+L<Langertha::Manual::Configuration/capabilities>) lifts the croak: the tools
+are sent.
+
+=item * C<gpt-6-luna> and C<gpt-6-sol> do function calling on Chat Completions
+only at C<reasoning_effort> C<none>. A request with C<tools> croaks unless its
+effort resolves to C<none>: a per-request C<reasoning_effort> (C<chat_f>)
+beats the engine's, and C<< thinking_enabled =E<gt> 0 >> counts as C<none>.
+B<No effort at all also croaks>: the model's server default then applies, and
+that default reasons. Set C<< reasoning_effort =E<gt> 'none' >> on the engine
+or per request, or use L<Langertha::Engine::OpenAIResponses> for tools at
+another effort.
+
+=back
+
+The check sits in L<Langertha::Role::OpenAICompatible/chat_request> and
+L<Langertha::Role::OpenAICompatible/chat_stream_request>, so it covers
+C<chat_f>, C<chat_stream_realtime_f> and the C<chat_with_tools_f> loop alike.
+Only a non-empty C<tools> list counts. The check matches the base model id and
+a dated snapshot of it (C<gpt-6-sol-2026-12-01>), not other variants. It
+follows C<chat_model>: a per-request C<model> that the check treats
+differently is named in the warning of
+L<Langertha::Role::Chat/warn_model_override>.
+L<Langertha::Engine::OpenAIResponses> is not affected. These limits come from OpenAI's documentation (checked
+2026-12-09) and are not verified against the live API. In particular, it is
+unverified whether tools without an explicit effort are really rejected on
+C<gpt-6-luna> / C<gpt-6-sol>, and whether C<max> is accepted only on the
+Responses API there. On these two models Langertha sends C<max> only on the
+Responses API.
+
 Dynamic model listing is supported via L<Langertha::Role::Models/list_models>.
 Results are cached for C<models_cache_ttl> seconds (default: 3600).
 
@@ -114,6 +162,7 @@ sub default_transcription_model { 'gpt-transcribe' }
 # role-derived flag and only the text-only legacy / non-chat ids clear it.
 # OpenAIResponses inherits this table.
 sub model_capability_corrections {
+  my ( $self ) = @_;
   return (
     qr/\A(?:gpt-3\.5|o1-mini|o3-mini|text-embedding|whisper|tts-|dall-e|gpt-image|gpt-realtime|gpt-audio)/
                                                      => { image_input => 0 },
@@ -134,7 +183,32 @@ sub model_capability_corrections {
     # gpt-3.5*, chatgpt-*, and the gpt-5-chat / single-digit gpt-5.N-chat
     # carve-outs. A multi-digit gpt-5.NN-chat stays an unknown id (k196 guard).
     qr/\A(?:gpt-4|gpt-3\.5|chatgpt-|gpt-5(?:\.\d)?-chat)/ => { reasoning_effort => 0 },
+    # Tools (k392): gpt-6-astra and gpt-6.1-sol do no function calling on Chat
+    # Completions (OpenAI docs, llm-advisor 2026-12-09, not live-verified), so
+    # every tools request croaks there (_chat_completions_tools_refusal) and the
+    # flags are not claimed. OpenAIResponses claims them back for the same ids,
+    # its wire is where these models do tools. gpt-6-luna / gpt-6-sol keep the
+    # flags: their limit depends on the effort, which a flag cannot carry.
+    $self->_no_chat_completions_tools_models => { map { $_ => 0 } $self->_chat_completions_tool_caps },
   );
+}
+
+# The model ids that do no function calling on Chat Completions (k392): the
+# base id plus an optional dated snapshot, nothing else -- an undocumented
+# variant (gpt-6-astra-pro) stays an unknown id. Shared by the layer-3 row
+# above, the guard and OpenAIResponses' claim-back.
+sub _no_chat_completions_tools_models { qr/\Agpt-6(?:-astra|\.1-sol)(?:-\d{4}-\d{2}-\d{2})?\z/ }
+
+# The model ids that do function calling on Chat Completions only at
+# reasoning_effort 'none' (k392); the same id shape as the
+# Langertha::Reasoning::Profile row that gives them 'none'.
+sub _chat_completions_tools_at_none_models { qr/\Agpt-6-(?:luna|sol)(?:-\d{4}-\d{2}-\d{2})?\z/ }
+
+# The capability flags a tools request needs (the Role::Tools set plus
+# parallel_tool_use, whose parallel_tool_calls needs a tools list too).
+sub _chat_completions_tool_caps {
+  return qw( tools_native tool_choice_auto tool_choice_any tool_choice_none tool_choice_named
+    parallel_tool_use );
 }
 
 # The completion-length body key diverges by OpenAI model within the shared
@@ -188,8 +262,24 @@ sub _temperature_rejected_by_reasoning {
   # engine attribute; neither set means the model's server-side default applies.
   # Resolved by the same layering the serializer uses, so an off switch
   # (thinking_enabled => 0, karr k382) reads as effort 'none' here too.
+  return $self->_reasoning_active_at( $profile, $self->_resolved_reasoning_effort($controls) );
+}
+
+# The reasoning effort a request resolves to, or undef when neither the request
+# nor the engine sets one (the model's server-side default then applies). Shared
+# by the temperature gate (ADR 0025) and the Chat Completions tools guard
+# (k392), so both read the same effort the serializer is handed.
+sub _resolved_reasoning_effort {
+  my ( $self, $controls ) = @_;
   my %reasoning = $self->_reasoning_controls_for( %{ $controls // {} } );
-  my $effort = $reasoning{effort};
+  return $reasoning{effort};
+}
+
+# Whether reasoning is active on $profile's model at the resolved $effort
+# (undef = the server default). Shared by the temperature gate (ADR 0025) and
+# the tools guard (k392).
+sub _reasoning_active_at {
+  my ( $self, $profile, $effort ) = @_;
   # No explicit effort: the model's server-side default effort applies. For most
   # reasoning models that default is a reasoning level (temperature rejected), but
   # the gpt-5.1/5.2/5.4 line defaults to reasoning-OFF, so a non-default
@@ -202,13 +292,97 @@ sub _temperature_rejected_by_reasoning {
   # Explicit effort=none disables reasoning (temperature accepted) only where the
   # model's wire actually accepts 'none' as the disable value -- a read-only
   # consult of the same Langertha::Reasoning::Profile effort table the serializer
-  # uses (ADR 0023). A model that cannot be disabled (gpt-6) drops a 'none' effort
+  # uses (ADR 0023). A model that cannot be disabled (gpt-6-astra; gpt-6-luna /
+  # gpt-6-sol take none since k392) drops a 'none' effort
   # server-side and keeps reasoning on, so temperature stays rejected there.
   if ( $effort eq 'none' ) {
     return 0 if $profile->effort_accepted_on( $self->reasoning_wire_format, 'none' );
   }
   return 1;
 }
+
+# k392: Chat Completions function calling on the gpt-6 generation (OpenAI
+# reasoning guide, llm-advisor 2026-11-06, re-validated 2026-12-09;
+# documentation-derived, NOT live-verified). gpt-6-astra and gpt-6.1-sol do no
+# function calling on Chat Completions -- tools need the Responses API.
+# gpt-6-luna and gpt-6-sol do it only at reasoning_effort 'none'. Both croak
+# before the request instead of the provider's 400; the effort is never forced
+# to 'none' on the caller's behalf.
+#
+# The guard wraps the two OpenAICompatible request builders, because they are
+# the one place every tools request of this engine passes: chat_f and
+# chat_stream_realtime_f build through them, and so does the chat_with_tools_f
+# loop (build_tool_chat_request), which never consults the ADR 0024 exclusion
+# rules -- and those rules do not see the resolved effort either. It holds for
+# the `openai` tool wire only: on `hermes` the tools ride the prompt, and
+# OpenAIResponses (which inherits from this class) builds its requests in
+# Role::ResponsesCompatible. Only a non-empty `tools` list counts (an empty one
+# puts no tool on the wire), as in Role::Chat::_chat_tools_requested.
+#
+# The luna/sol effort is resolved like the temperature gate's (ADR 0025): a
+# per-request control beats the engine attribute, thinking_enabled => 0 reads
+# as 'none', and no effort means the server default, which their profile row
+# counts as reasoning -- so tools without an explicit 'none' croak too. Whether
+# the server really rejects that case is not live-verified.
+around [qw( chat_request chat_stream_request )] => sub {
+  my ( $orig, $self, $messages, %extra ) = @_;
+  $self->_check_chat_completions_tools( \%extra );
+  return $self->$orig( $messages, %extra );
+};
+
+sub _check_chat_completions_tools {
+  my ( $self, $extra ) = @_;
+  my $refusal = $self->_chat_completions_tools_refusal(
+    $extra->{tools}, $extra->{tool_choice}, $extra->{controls} ) // return;
+  Langertha::Config->croak_at_caller($refusal);
+}
+
+# The guard's decision: the croak text when this engine refuses a Chat
+# Completions request with $tools (and $tool_choice, under the per-request
+# $controls) for its chat_model, else undef. Read-only, so the k247 override
+# warning can compare it for another model (_model_scoped_wire_decisions).
+sub _chat_completions_tools_refusal {
+  my ( $self, $tools, $tool_choice, $controls ) = @_;
+  return unless $self->tool_wire_format eq 'openai';
+  return unless ref $tools eq 'ARRAY' && @$tools;
+  my $model = $self->chat_model // '';
+  if ( $model =~ $self->_no_chat_completions_tools_models ) {
+    # The capability decides, not the id alone: a configuration rule that
+    # claims tools_native back (a proxy or deployment that takes tools there,
+    # ADR 0043) is honoured, so supports() and the guard never disagree.
+    return if $self->supports('tools_native');
+    # A tool_choice 'none' this model does not support (the layer-3 row clears
+    # it) withholds the tools in Role::ChatControls::gate_tool_choice, which the
+    # builder runs after this guard -- so no tool reaches the wire.
+    my $tc = defined $tool_choice ? Langertha::ToolChoice->from_hash($tool_choice) : undef;
+    return if $tc && $tc->type eq 'none' && !$self->supports('tool_choice_none');
+    return "".( ref $self ).": model '".$model."' does no function calling on Chat "
+      . "Completions (OpenAI: tools on this model need the Responses API); use "
+      . "Langertha::Engine::OpenAIResponses for tools";
+  }
+  return unless $model =~ $self->_chat_completions_tools_at_none_models;
+  my $effort = $self->_resolved_reasoning_effort($controls);
+  return unless $self->_reasoning_active_at( $self->_reasoning_profile_of($model), $effort );
+  my $resolved = defined $effort ? "reasoning_effort '".$effort."'"
+    : "no reasoning_effort (the model's server default reasons)";
+  return "".( ref $self ).": model '".$model."' does function calling on Chat "
+    . "Completions only at reasoning_effort 'none', and this request has ".$resolved
+    . "; pass reasoning_effort => 'none' (on the engine or per request), or use "
+    . "Langertha::Engine::OpenAIResponses for tools";
+}
+
+# The guard follows chat_model like every model-scoped wire decision, so a
+# per-request `model` it would treat differently is named by
+# Role::Chat::warn_model_override (k247). $opts are the request's options;
+# its reasoning controls sit there under their own names.
+around _model_scoped_wire_decisions => sub {
+  my ( $orig, $self, $features, $opts, @rest ) = @_;
+  my %decision = $self->$orig( $features, $opts, @rest );
+  $decision{'Chat Completions tools guard'} = defined $self->_chat_completions_tools_refusal(
+    $opts->{tools}, $opts->{tool_choice}, $opts ) ? 1 : 0
+      if $features->{tools} && ref $opts eq 'HASH';
+  return %decision;
+};
 
 has whisper => (
   is => 'ro',

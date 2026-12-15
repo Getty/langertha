@@ -344,6 +344,24 @@ subtest 'image_input is published per model (k266)' => sub {
   ok !$mo->models->[0]->supports('image_input'), 'self-hosted Ollama publishes no claim';
 };
 
+subtest 'tools_native is published per model and per wire (k392)' => sub {
+  # gpt-6-astra / gpt-6.1-sol do no function calling on Chat Completions
+  # (Engine::OpenAI refuses every tools request there), but do on the
+  # Responses API: a manifest entry must not promise tools on the Chat
+  # Completions endpoint, and must on the Responses one.
+  my $openai = Langertha::Engine::OpenAI->new( api_key => $SENTINEL );
+  my $m = Langertha::Manifest::Builder->from_engine( $openai,
+    models => [ 'gpt-6-astra', 'gpt-6.1-sol', 'gpt-6-luna' ] );
+  ok !$m->models->[0]->supports('tools_native'), 'Chat Completions gpt-6-astra: no tools_native';
+  ok !$m->models->[1]->supports('tools_native'), 'Chat Completions gpt-6.1-sol: no tools_native';
+  ok  $m->models->[2]->supports('tools_native'), 'Chat Completions gpt-6-luna: tools_native (effort-gated, not a flag)';
+  my $responses = Langertha::Engine::OpenAIResponses->new( api_key => $SENTINEL );
+  my $mr = Langertha::Manifest::Builder->from_engine( $responses,
+    models => [ 'gpt-6-astra', 'gpt-6.1-sol' ] );
+  ok $mr->models->[$_]->supports('tools_native'), 'Responses '.$mr->models->[$_]->id.': tools_native'
+    for 0, 1;
+};
+
 subtest 'every engine capability is classified' => sub {
   # Guard: a flag engine_capabilities can report is either published on a
   # model (Builder->model_capabilities) or deliberately engine-level /

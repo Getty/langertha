@@ -10,6 +10,16 @@ Revision history for Langertha
       supports('streaming') is false croaks "does not support streaming".
       OpenAI non-reasoning models no longer claim reasoning_effort, and
       Groq's image_input follows a default model from the configuration.
+      Engine::OpenAI no longer reports the tool flags for gpt-6-astra and
+      gpt-6.1-sol unless a configuration claims them back; there a tools
+      request with tool_choice auto, required or unset croaks, and so
+      does chat_with_tools_f, while chat_f sends a forced tool as a
+      json_schema response_format with a synthetic tool call and
+      tool_choice "none" withholds the tools. On gpt-6-luna and gpt-6-sol
+      a tools request croaks unless the effort is "none". Use
+      Engine::OpenAIResponses for tools there.
+      gpt-6-luna and gpt-6-sol at effort "none" keep a non-default
+      temperature.
       The underscore helpers of Role::Chat are public names now
       (langertha_carp, gate_tool_choice, parallel_tool_calls_kwarg,
       url_model, warn_model_override, system_messages,
@@ -50,6 +60,24 @@ Revision history for Langertha
       or thinking_budget set for them is left out of the request without
       a warning. A +capabilities rule in the engine file turns it on for
       a model (a proxy or deployment with such a name). Per the
+      provider's documentation, not live-verified.
+
+    - OpenAI: gpt-6-luna and gpt-6-sol take reasoning_effort "none",
+      which is sent as the literal none on both OpenAI wires; "max" goes
+      out only on the Responses API, as for the rest of gpt-6. A Chat
+      Completions request with tools croaks before it is sent on
+      gpt-6-astra and gpt-6.1-sol (tools need OpenAIResponses there), and
+      on gpt-6-luna and gpt-6-sol unless the effort is "none". An unset
+      effort croaks too, because the server default reasons. This covers
+      chat_f, streaming and chat_with_tools_f; the effort is never changed
+      for you, and OpenAIResponses is not affected. On Engine::OpenAI,
+      gpt-6-astra and gpt-6.1-sol do not claim tools_native, the
+      tool_choice flags or parallel_tool_use, so chat_f sends a forced
+      tool as a json_schema response_format and tool_choice "none"
+      withholds the tools; OpenAIResponses claims them for these models,
+      and a configuration rule that claims tools_native back sends the
+      tools. A dated snapshot of these ids counts, other variants do not. A
+      per-request model override names the guard in its warning. Per the
       provider's documentation, not live-verified.
 
     - Groq: image_input follows a default model set through the

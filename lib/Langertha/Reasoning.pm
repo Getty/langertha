@@ -483,6 +483,7 @@ Serialize L</effort> to the two OpenAI wires — Chat Completions
 identical C<ReasoningEffort> schema, so both clamp through the same model-gated
 gate: the accepted value set is per model generation
 (gpt-6 astra: C<low|medium|high|xhigh|max>, no C<none|minimal>;
+gpt-6-luna / gpt-6-sol: C<none|low|medium|high|xhigh|max>, no C<minimal>;
 gpt-5.6-* / gpt-5.5-*: C<none|low|medium|high|xhigh(|max)>, no C<minimal>;
 gpt-5 legacy: C<minimal|low|medium|high>, no C<none|xhigh|max>), and an
 unrecognized model id keeps the full normalized vocabulary. An effort the

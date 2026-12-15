@@ -488,6 +488,10 @@ my $QWEN_SELFHOSTED_SRC = 'live-probed 2026-09-17 cortex vLLM Qwen/Qwen3.8-27B-F
 # pattern) — not live-probed.
 my $OPENAI_K176_LIVE = "$OPENAI_SRC; live-probed 2026-09-16 on gpt-5.6-terra: chat reasoning_effort=max->400, responses reasoning.effort=max->200";
 my $OPENAI_K176_DOC  = "$OPENAI_SRC; gpt-6 max is Responses-only (advisor Azure mirror, doc-sourced, not live-probed)";
+# karr k392: gpt-6-luna / gpt-6-sol accept reasoning_effort none (astra does
+# not). OpenAI reasoning guide, advisor-read 2026-11-06, re-validated
+# 2026-12-09 -- doc-sourced, NOT live-probed (max on Chat Completions included).
+my $OPENAI_K392_DOC  = 'developers.openai.com/api/docs/guides/reasoning; gpt-6-luna/sol take none, checked 2026-12-09 (advisor-verified, doc-sourced not live)';
 # karr k174: gpt-5.1 is gated (Azure Foundry reasoning table, advisor-verified
 # 2026-09-16 — doc-sourced, NOT live-probed). Base gpt-5.1 drops minimal/xhigh/max
 # (none|low|medium|high); gpt-5.1-codex-max re-adds xhigh (still no max). Both
@@ -633,6 +637,23 @@ sub _family_profiles {
     # passthrough (which would send none/minimal and chat 'max'), so no separate
     # gpt-6.N row exists. (?!\.\d\d) is the multi-digit guard after the dot:
     # gpt-6.10 is an unknown id, not gpt-6.
+    #
+    # gpt-6-luna / gpt-6-sol (karr k392) are matched first: unlike astra they
+    # take the literal none (and on Chat Completions do function calling only
+    # at none, Engine::OpenAI's tools guard), so they get none on both wires.
+    # max stays Responses-only like the rest of the generation. No
+    # default_reasoning_off: the docs give them no reasoning-off default, so the
+    # server default counts as reasoning. The literal "gpt-6-" keeps the point
+    # release gpt-6.1-sol on the gpt-6 row. Only the base id and a dated
+    # snapshot (gpt-6-sol-2026-12-01) match: gpt-6-solar and an undocumented
+    # variant (gpt-6-luna-mini, gpt-6-sol-pro) stay on the gpt-6 row, the same
+    # id shape as Engine::OpenAI's tools guard.
+    # Doc-sourced, not live-verified (max on chat, tools without an effort).
+    _openai_profile( qr/\Agpt-6-(?:luna|sol)(?:-\d{4}-\d{2}-\d{2})?\z/,
+      [qw( none low medium high xhigh max )],
+      openai_levels => [qw( none low medium high xhigh )],
+      source        => $OPENAI_K392_DOC,
+      disable_form => 'explicit_none', is_reasoning_model => 1 ),
     _openai_profile( qr/\Agpt-6(?!\d)(?!\.\d\d)/,
       [qw( low medium high xhigh max )],
       openai_levels => [qw( low medium high xhigh )],

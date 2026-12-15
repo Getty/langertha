@@ -110,6 +110,18 @@ around engine_capabilities => sub {
     return $caps;
 };
 
+# Tools (k392): Engine::OpenAI's table clears the tool flags for the models
+# that do no function calling on Chat Completions (gpt-6-astra, gpt-6.1-sol).
+# The Responses API is where they do tools, so this engine claims them back
+# for the same ids, after the inherited row (later rows win, ADR 0019).
+around model_capability_corrections => sub {
+    my ( $orig, $self, @rest ) = @_;
+    return (
+        $self->$orig(@rest),
+        $self->_no_chat_completions_tools_models => { map { $_ => 1 } $self->_chat_completions_tool_caps },
+    );
+};
+
 # Tool-result PDFs (karr k361): function_call_output.output takes an
 # input_file part (API reference, FunctionCallOutput: "string or array of
 # ResponseInputTextContent or ResponseInputImageContent or
