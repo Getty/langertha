@@ -626,3 +626,31 @@ class of its own.
 
 **Amends ADR 0032:** a learned fact (probe or file) no longer overrides a hand-written rule
 (see ADR 0032's k446 Update).
+
+## Update (k483 — whether a URL moved is one rule, readable before construction)
+
+Phase 7's key isolation (the legacy `LANGERTHA_<NAME>_API_KEY` is not sent once the URL moved
+away from the built-in one through ENV or a file) was a private check, `_url_is_foreign`, on an
+instance. Siblings that build engines (raider, knarr) need the same answer before they construct
+one, and raider had re-implemented it (`url_moved_by_langertha`), with its own drift.
+
+1. **One resolver, one comparison.** `BUILDARGS` and the new class method share one resolver
+   (the ENV url, then the file's `engine.base_url`); `_url_is_foreign` and the class method share
+   one check (the url came from ENV or a file and differs from the built-in url after
+   canonicalization).
+2. **`url_is_moved` (`Role::Configured`, public).** `Class->url_is_moved(%ctor_args)` (or a
+   hashref) answers what `new(%ctor_args)` would do with the ENV and files as they are now;
+   `$engine->url_is_moved` answers for the url the instance was built with. A `url` in the
+   arguments is the caller's choice and never counts as moved; a `config_file` in them is the
+   file that is read. A refused or invalid file croaks there as it does in `new`: deliberately
+   not hidden, unlike `verification_level` and `configured_provider_name`, which read a refused
+   file as no file (worker's choice; a reader that answers "not moved" on a file `new` refuses
+   would send the legacy key to the URL that file names). Config-only engines are asked through
+   their class (`Langertha::Config->own_engine_class`); only their own variable and file count.
+3. **`builtin_url` on the class** returns the url string (the default or builder called with the
+   class name), not the code reference Moose hands out for a lazy default without an instance;
+   `undef` for an engine whose url is always given.
+
+The method name and the argument shape are the k483 worker's choice; the arguments hash is the
+one raider already passes (`url`, `config_file`). Siblings must not re-implement the rule
+(ADR 0028's k483 Update).

@@ -381,3 +381,11 @@ Every name is still callable on every chat engine.*
 **Older ADRs.** ADRs 0001, 0002, 0010, 0019, 0020, 0024, 0025, 0033 and 0035 name these methods
 with their leading underscore (`_gate_tool_choice`, `_langertha_carp`, `_can_stream`, …). They
 are left as written: those mentions refer to the same methods under their old names.
+
+## Update (k483 — the "url moved" reader)
+
+`Role::Configured::url_is_moved` (class or instance) and `builtin_url` called on a class are
+public hooks for siblings: raider (k218) and knarr (k96) ask whether `new(%args)` would move the
+url away from the built-in one, and with it drop the legacy API-key variable, instead of
+re-implementing that rule. The rule itself and its edge cases (a constructor url never counts, a
+refused file croaks as in `new`) are recorded in ADR 0043's k483 Update.
