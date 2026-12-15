@@ -375,6 +375,27 @@ check C<< $response->model >> for which model answered.
 
 =cut
 
+# The native key goes along to the url the face gets from the caller or its
+# built-in one. A url moved by the face's own LANGERTHA_ENGINE_<NAME>_URL or
+# engine.base_url did not ask for it (ADR 0043 decision 5): there the face's
+# api_key_from_env decides, its own key or a croak naming it (k490). Nor does
+# the face's built-in aki.io url when the native engine's own url is not
+# aki.io (moved by the environment or a file, or given to the constructor):
+# its key was named for that url, not for aki.io (k497).
+sub _face_api_key {
+  my ( $self, $class, $args ) = @_;
+  return () if exists $args->{api_key} || $class->url_is_moved($args);
+  return () unless exists $args->{url} || $self->_url_is_builtin;
+  return ( api_key => $self->api_key );
+}
+
+sub _url_is_builtin {
+  my ( $self ) = @_;
+  my $builtin = $self->builtin_url;
+  return 0 unless defined $builtin && defined $self->url;
+  return $self->_canonical_url( $self->url ) eq $self->_canonical_url($builtin) ? 1 : 0;
+}
+
 sub openai {
   my ( $self, %args ) = @_;
   require Langertha::Engine::AKIOpenAI;
@@ -382,7 +403,7 @@ sub openai {
     carp "".(ref $self)."->openai: native model name cannot be mapped to /v1 model name automatically, using AKIOpenAI default model";
   }
   return Langertha::Engine::AKIOpenAI->new(
-    api_key => $self->api_key,
+    $self->_face_api_key( 'Langertha::Engine::AKIOpenAI', \%args ),
     error_class => $self->error_class,
     $self->has_system_prompt ? ( system_prompt => $self->system_prompt ) : (),
     $self->has_temperature ? ( temperature => $self->temperature ) : (),
@@ -399,6 +420,21 @@ Returns a L<Langertha::Engine::AKIOpenAI> instance configured with the same
 API key, system prompt, and temperature. Supports streaming and MCP tool
 calling.
 
+The API key goes along only to the url you pass or the engine's built-in
+one. When C<LANGERTHA_ENGINE_AKIOPENAI_URL> or C<engine.base_url> in its
+configuration file moves the url elsewhere
+(L<Langertha::Role::Configured/url_is_moved>), the native key stays behind:
+the new engine then needs C<LANGERTHA_ENGINE_AKIOPENAI_API_KEY> or an
+C<api_key> you pass, and croaks at the first request without one. Nor does
+it go to the built-in url when this engine's own url is not
+C<https://aki.io> (compared without case in scheme and host, default port
+and trailing slash), whether you gave that url to C<new> or
+C<LANGERTHA_ENGINE_AKI_URL> or C<engine.base_url> of its configuration file
+set it: its key was meant for that url. The new engine then reads its own
+variables (C<LANGERTHA_ENGINE_AKIOPENAI_API_KEY>, else
+C<LANGERTHA_AKI_API_KEY>), unless you pass a C<url> for it. An C<api_key>
+you pass always wins.
+
 B<Note:> The native AKI model name is B<not> carried over automatically
 because the C</v1> endpoint uses different model identifiers. If no C<model>
 is passed, the AKIOpenAI default model is used and a warning is emitted.
@@ -414,7 +450,7 @@ sub anthropic {
     carp "".(ref $self)."->anthropic: native model name cannot be mapped to /anthropic model name automatically, using AKIAnthropic default model";
   }
   return Langertha::Engine::AKIAnthropic->new(
-    api_key => $self->api_key,
+    $self->_face_api_key( 'Langertha::Engine::AKIAnthropic', \%args ),
     error_class => $self->error_class,
     $self->has_system_prompt ? ( system_prompt => $self->system_prompt ) : (),
     $self->has_temperature ? ( temperature => $self->temperature ) : (),
@@ -432,6 +468,12 @@ same API key, system prompt, and temperature. URL defaults to
 C<https://aki.io/anthropic> (set on L<Langertha::Engine::AKIAnthropic>
 itself, so it is not carried over from the native engine's
 C<https://aki.io> base).
+
+The API key goes along only to the url you pass or the engine's built-in
+one, as for L</openai>: a url moved by C<LANGERTHA_ENGINE_AKIANTHROPIC_URL>
+or C<engine.base_url> needs C<LANGERTHA_ENGINE_AKIANTHROPIC_API_KEY> or an
+C<api_key> you pass, and a url of this engine other than C<https://aki.io>
+keeps its key away from the built-in one.
 
 B<Note:> The native AKI model name is B<not> carried over automatically
 because the C</anthropic> endpoint uses different model identifiers. If no
