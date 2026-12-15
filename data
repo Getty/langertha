@@ -1,0 +1,20 @@
+---
+class: standard
+created: 2026-12-15T01:07:06Z
+id: 484
+priority: low
+started: 2026-12-15T12:26:58Z
+status: review
+tags:
+- config
+- 0.600-followup
+title: 'langertha config update: let OpenRouter use its metadata catalogue as the
+  model list'
+updated: 2026-12-15T12:48:22Z
+---
+
+From the k446 phase 8-9 review (2026-12-15). OpenRouter has no listModels operation, so 'langertha config update OpenRouter' is refused, yet its metadata probe (model_metadata_format openrouter) reads the full model catalogue. The catalogue's ids could serve as the model list for the update command, which would make the engine that benefits most from a generated file usable. Offline-testable with a fixture catalogue.
+
+2026-12-15 12:46 Red: new subtest in t/97_config_update.t (OpenRouter via the CLI against a local daemon) failed with 'Langertha::Engine::OpenRouter cannot list its provider's models'. Design: generic, not an OpenRouter special case - an engine without listModels whose model_metadata_format is a catalogue (OpenRouter, LMStudioOpenAI, TSystems) takes the ids its catalogue names. New ModelProbe->catalogue_ids(fmt, data) (data[].id; lmstudio models[].key; canonical_slug/aliases are not models) and public Role::Capabilities probe_model_catalogue(_f) -> {models, learned}, one request (the request/decode part of probe_model_capabilities_f moved into a private helper both use, behavior unchanged). Adding listModels to OpenRouter's supported_operations was the alternative: rejected because it changes the public list_models of OpenRouter (and its manifest operations) and helps no other engine. LlamaCpp (no list, no catalogue) still refused before any request. Only the generated file is written (validated by the existing write_generated).
+
+2026-12-15 12:48 Done: generic rule (no listModels + catalogue metadata -> ids of the catalogue, one request). Files: lib/Langertha/Config/Update.pm, lib/Langertha/ModelProbe.pm (catalogue_ids), lib/Langertha/Role/Capabilities.pm (probe_model_catalogue(_f), probe request/decode moved to a private helper), lib/Langertha/Manual/Configuration.pod, t/97_config_update.t, t/78_model_capability_probe.t, Changes (amended the config update bullet). ADR 0043 and 0032 likely want an Update. Verified: red first, green, two sabotages red; targeted maint/test PASS.
