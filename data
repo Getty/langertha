@@ -1,0 +1,20 @@
+---
+block_reason: Needs live verification of the gpt-5.2/5.4 effort ladder (minimal, max)
+blocked: true
+class: standard
+created: 2026-12-10T08:54:40Z
+id: 473
+priority: medium
+status: backlog
+tags:
+- llm
+- risk
+- reasoning
+title: 'gpt-5.2 / gpt-5.4 reasoning ladder: profile passes minimal and max, docs list
+  none/low/medium/high/xhigh'
+updated: 2026-12-15T00:05:41Z
+---
+
+From the llm-advisor check for k462 (2026-12-10, documentation-derived for gpt-5.4; gpt-5.2 not checked). The 5.2/5.4 passthrough row in `Reasoning::Profile` also sends `minimal` / `max`. Verify against the model pages (and live, with approval) and tighten `levels` / `levels_by_wire` (ADR 0023).
+
+2026-12-15 00:05 core-ticketabbau (2026-12-15 triage): Documentation lists none/low/medium/high/xhigh for gpt-5.4 (5.2 unchecked); tightening the profile on docs alone silently drops minimal/max if the server does accept them. Needs a live check (approval) per model.
