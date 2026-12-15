@@ -4,7 +4,7 @@
 - Date: 2026-12-10
 - Tags: config, capabilities, model-scoped, reasoning, manifest, errors, security, public-api
 - Cross-links: ADR 0002, ADR 0006, ADR 0024, ADR 0025, ADR 0032, ADR 0033, ADR 0039, ADR 0041, ADR 0042
-- Amends: ADR 0029 (sibling config schema reuses the v1 vocabulary; `verification_level` under `extensions`), ADR 0019 (user rules join layer 3), ADR 0023 (per-engine profile overlay over the process-global registry)
+- Amends: ADR 0029 (sibling config schema reuses the v1 vocabulary; `verification` per model under `extensions.langertha`), ADR 0019 (user rules join layer 3), ADR 0023 (per-engine profile overlay over the process-global registry), ADR 0032 (hand configuration above learned facts, phases 8–9 Update)
 - karr: k446 (error rules from k389 / k454; follow-ups k464, k467)
 
 ## Context
@@ -578,3 +578,51 @@ langertha-knarr k96).
 verification markers) are open. Still parsed and validated without effect: `verification`,
 `engine.auth`, `models`, `learned`, and `extends` / `provider_name` in the file of an engine
 with a class of its own.
+
+## Update (k446 phases 8–9 — the update script, hand configuration above learned facts, verification markers)
+
+The rule comes from the 0.600 ticket campaign's coordinator brief (2026-12-15): **hand-written
+user configuration is never overridden by generated or probed data.** The maintainer's own
+earlier decision (2026-12-09) covers only "generated below hand"; ranking a probe run on the
+instance below the hand file's rules and facts is the coordinator's and the k446 worker's
+reading of that brief, not a maintainer decision — re-open it here if the maintainer wants the
+probe on top again. That settles the question the Consequences left open for ADR 0032 — and settles it the
+other way from the phase 4–5 Update's bullet "The learned layer stays on top".
+
+1. **Precedence in `engine_capabilities`, earliest to latest (the later wins):** the built-in
+   table and the generated file's `capabilities` rules (layer 3), the generated file's
+   `learned` facts, facts learned on the instance (`probe_model_capabilities_f`, `import`),
+   the hand file's `capabilities` rules, the hand file's `learned` facts. The layer-1 and
+   layer-2 wire gates still sit under all of them, as in phase 4. `Config::Engine` layers carry
+   their origin (`generated` | `hand`) for this. *This reverses the phase 4–5 bullet "For a
+   model the probe reported, a learned fact overrides a hand rule"; `t/15_config_capabilities.t`
+   tests 50–51 were inverted to match, `t/15_config_learned_precedence.t` pins the order.*
+
+2. **`langertha config update <engine>` (decision 12, built).** `bin/langertha` →
+   `Langertha::Config::Update`. It runs only on explicit call and writes only
+   `generated/<name>.yaml`: `models` from the provider's model list (`list_models`, fetched
+   fresh) and, on an engine with a model-metadata probe (ADR 0032), `learned` facts per model.
+   Never the hand file, never a secret. A config-only engine needs `--base`; the command does
+   not derive it from the hand file's `extends` (worker's choice). A provider error, a failed
+   probe or an id the schema refuses leaves the old file in place.
+   `Langertha::Config->ignore_generated` (rw, clears the cache) lets the command build the
+   engine without the old generated file, so a generated file the engine would refuse (old
+   schema, hand edit) does not block its own replacement; the hand file is still read and a
+   broken hand file still stops the update (worker's choice, new public attribute).
+
+3. **`verification_level` (decision 15, built)** on `Role::Configured`: `live`,
+   `documentation-derived` or `unverified`, read from the files only (hand over generated),
+   else a built-in level per engine: TSystems `documentation-derived`, NousResearch
+   `documentation-derived` for Hermes models (`_is_hermes_model`, ADR 0033) and `live`
+   otherwise, Replicate and config-only engines `unverified`, every other engine `live`.
+   A `VERIFICATION` POD section on TSystems, Replicate and NousResearch.
+   `Manifest::Builder` writes `extensions.langertha.verification` **per published model**
+   (not a single `verification_level` entry as the Consequences said for ADR 0029).
+
+**Phases.** 1–5 and 7–9 have landed; 6 is dropped. `learned` and `verification` take effect
+now. Still parsed and validated without effect: `engine.auth`, `models` (written by the update
+script, read by nothing yet), and `extends` / `provider_name` in the file of an engine with a
+class of its own.
+
+**Amends ADR 0032:** a learned fact (probe or file) no longer overrides a hand-written rule
+(see ADR 0032's k446 Update).

@@ -223,3 +223,14 @@ The k344 paragraph above said no probing engine is on a wire where `image_input`
 request. This engine is on `anthropic`, and the tool-result image form on that wire is gated on
 `image_input` (k359, ADR 0001/0019), so a learned fact here is request-changing in the same way:
 a wrong learned `1` sends an image block into a tool-loop turn of a model that cannot read it.
+
+## Update (k446 phases 8–9 — hand-written configuration sits above learned facts)
+
+With engine configuration files (ADR 0043) a learned fact is no longer the last word. Order in
+`engine_capabilities`, later wins: built-in table + generated-file rules, generated-file
+`learned` facts (written by `langertha config update`), facts learned on the instance by the
+explicit probe, hand-file `capabilities` rules, hand-file `learned` facts. Hand-written user
+configuration is never overridden by generated or probed data (0.600 coordinator brief,
+2026-12-15; the probe-below-hand part is that brief's reading, not a maintainer decision —
+ADR 0043 phases 8–9 Update). The probe stays explicit and `image_input`-only; the wire gates of
+layers 1 and 2 still sit under every learned fact.
