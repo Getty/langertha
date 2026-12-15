@@ -1,0 +1,23 @@
+---
+claimed_at: 2026-12-15T13:11:04Z
+claimed_by: core-ticketabbau
+class: standard
+created: 2026-12-15T05:19:12Z
+id: 489
+priority: low
+started: 2026-12-15T10:28:04Z
+status: review
+tags:
+- trace
+- portability
+- bug
+title: 'Trace::OTLP _unix_nano: sprintf %d overflows epoch seconds after 2038 on a
+  32-bit-IV perl'
+updated: 2026-12-15T13:11:04Z
+---
+
+Found while working k488. lib/Langertha/Trace/OTLP.pm _unix_nano formats the whole seconds with sprintf("%d%09d", $whole, $nanos). On a perl with ivsize 4, %d cannot hold epoch seconds past 2147483647 (2038-01-19), so span start/end/event times then come out wrong (clamped or negative) in startTimeUnixNano/endTimeUnixNano/timeUnixNano. Fix: format the whole seconds without an IV cast (e.g. sprintf("%.0f", $whole) — exact up to 2**53 — and keep the nanos part as now). Test: call the builder with an epoch > 2**31 (e.g. 4102444800.5) and assert the exact digit string; the 64-bit run proves nothing about the cast, so also assert the format path does not use %d (or simulate by checking the output for a value > 2**32). Hub can cross-check with bin/smoke --perl 32int.
+
+2026-12-15 10:42 Done (worktree small-batch, uncommitted). Trace/OTLP _unix_nano formats whole seconds with %.0f instead of %d (no IV cast; exact up to 2**53), nanos part unchanged. Test in t/94_trace_otlp.t: 4102444800.5 / 4102444801 -> exact digit strings (pins the digits; on a 64-bit perl it passes with %d too, it proves nothing about the cast here). Second assertion is the one that can fail on 64-bit: whole seconds 1e19 (past 2**63, exactly representable as a double) must give '10000000000000000000000000000'; with %d it gave '-8446744073709551616000000000' (red before the fix, green after). That is the 64-bit analogue of the 32-bit overflow, not a 32-bit run: a real ivsize-4 check still needs the hub's bin/smoke --perl 32int. Files: lib/Langertha/Trace/OTLP.pm, t/94_trace_otlp.t, Changes entry.
+
+2026-12-15 13:11 committed on branch fix/post-0600-small-batch as e67781b; lands when main thaws
