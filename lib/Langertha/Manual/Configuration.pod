@@ -129,6 +129,18 @@ file name: C<Langertha::Engine::OpenAI> and C<MyApp::Engine::OpenAI> are the
 same C<OPENAI> to the configuration. A variable that is set and empty counts
 as not set.
 
+C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_URL> is checked like C<engine.base_url> in a
+file (L</Sections that do nothing yet>): an C<http://> or C<https://> url with
+a host, without userinfo (C<user:pw@>), a query or a fragment. Anything else,
+the value C<0> included, makes C<new> die naming the variable, before any
+request exists:
+
+    Langertha::Engine::DeepSeek: LANGERTHA_ENGINE_DEEPSEEK_URL: must not
+    carry userinfo (credentials) in the URL
+
+C<url_is_moved> on the class dies the same way. A C<url> you pass to the
+constructor is not checked.
+
 The variable names and the file name are also a method call away:
 
     Langertha::Config->env_var( 'Langertha::Engine::OpenAI', 'MODEL' );
@@ -747,7 +759,9 @@ C<base_url> and C<dialect>, in every engine's file:
 =item * C<engine.base_url> is the engine's url below C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_URL>
 and the constructor C<url>. The key rule of L</API keys and the url rule>
 applies to it. Userinfo (C<user:pw@>), a query or a fragment in it are refused
-when the file is loaded; C<http://> is accepted.
+when the file is loaded; C<http://> is accepted. Only the hand-written file
+may set it: the generated file is refused when it has an C<engine> section
+(L</THE GENERATED FILE>).
 
 =item * C<engine.dialect> is checked when the engine is built: the wire
 vocabulary of L<Langertha::Manifest> (C<openai-chat>, C<anthropic-compat>, ...) must
@@ -822,7 +836,18 @@ standard error and the exit status is 1. A wrong command line exits with 2.
 =item * B<What goes in:> C<models> (every id the provider lists, as an empty
 entry) and, for engines that read their provider's model metadata, C<learned>
 (the C<image_input> facts the provider stated; nothing for a model it did not
-speak about). It does not write C<capabilities> rules.
+speak about). It does not write C<capabilities> rules. A generated file
+never says what the engine is or where it talks: one with an C<engine>
+section (C<base_url>, C<dialect>, C<auth>), C<extends> or C<provider_name> is
+refused like an invalid file, and C<new> dies naming it and the key:
+
+    Langertha::Config: $XDG_CONFIG_HOME/langertha/generated/openai.yaml:
+    key 'engine': engine is never set by the generated file (langertha config
+    update writes models and learned); what the engine is and where it talks
+    goes into the hand-written file (engines/)
+
+A url from a file nobody wrote by hand would decide where your key goes.
+Put those settings into the hand-written file.
 
 =item * B<The hand file always wins.> The engine reads the generated file
 below everything you wrote. The order for one capability flag, later wins:
@@ -831,7 +856,7 @@ facts, what the instance probed or imported itself, then your C<capabilities>
 rules, then your C<learned> section (L</capabilities>, L</learned>).
 
 =item * B<An old generated file the engine refuses> (another schema version,
-edited by hand) does not stop the update: it is what the command replaces, so
+edited by hand, an C<engine> section) does not stop the update: it is what the command replaces, so
 it is not read. A refused B<hand> file still stops it.
 
 =item * B<Engines that cannot be updated:> an engine with a fixed model list in

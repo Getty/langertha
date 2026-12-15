@@ -654,3 +654,45 @@ one, and raider had re-implemented it (`url_moved_by_langertha`), with its own d
 The method name and the argument shape are the k483 worker's choice; the arguments hash is the
 one raider already passes (`url`, `config_file`). Siblings must not re-implement the rule
 (ADR 0028's k483 Update).
+
+## Update (k485 audit, k490–k494, k497 — a key goes only to a host the user named)
+
+The k485 audit asked whether core ever sends a credential to a host something other than the
+caller's own code chose (trigger: raider k237). Redirects, the model probe, MCP, the image
+prefetch, provider-returned URLs and the bundled OpenAPI specs are safe (path table on k485).
+The rule the fixes follow is the coordinator's choice for 0.600 after Getty's line in raider
+k237, not a separate maintainer decision recorded here: **an API key goes only to a host the
+user explicitly named; a URL that comes from somewhere else gets no key.**
+
+1. **Derived engines (k490, k497).** `AKI->openai` / `AKI->anthropic` send the face to aki.io.
+   The AKI key goes along only when the AKI engine still talks to its built-in host and the
+   face's own url (its `LANGERTHA_ENGINE_AKIOPENAI_URL` / `_AKIANTHROPIC_URL` or file) is not
+   moved, or to a url the caller passes for the face, since the caller named that host. An AKI
+   url moved by ENV or file, or given to the constructor and not the built-in host, keeps its
+   key away from aki.io (`_face_api_key`). A caller `api_key` for the face replaces the AKI
+   key. Otherwise the face reads its own variables. Engines that pass the parent's
+   url on (`Ollama->openai`, `LMStudio->openai` / `anthropic`, `OpenAI->whisper`) were already
+   safe.
+2. **No fallback host (k491).** A defined but false url (`''`, `'0'`) croaks when an engine with
+   an OpenAPI spec builds a request; the spec's server is used only when the url is undefined
+   (no shipped engine: `Engine::Remote` requires a url).
+3. **The environment url is checked (k493)** like a file's `engine.base_url` (http/https with a
+   host; no userinfo, query or fragment), at the one resolver, so `new` and
+   `Class->url_is_moved` croak at the caller's line naming the variable. A constructor url is
+   still not checked. `Langertha::Config::Engine->url_problem` is the public door to that check
+   (worker's choice over calling the private `_check_url` from another class).
+4. **The generated file does not set where an engine talks (k494).** `engine` (every form),
+   `extends` and `provider_name` are refused in `generated/<name>.yaml` like any invalid file;
+   the writer (`Langertha::Config::Update`) validates as generated too, and `ignore_generated`
+   still lets `langertha config update` replace such a file. `defaults`, `static_models`,
+   `capabilities`, `reasoning_profiles` and `verification` stay allowed there, below the hand
+   file as decided above (worker's choice over a strict "only what the writer writes" list,
+   which would contradict that layering).
+5. **HuggingFace Hub listing (k492).** `list_models` sends the engine's key to `hub_url` only
+   when the url is the built-in router url or the caller passed `hub_url`; otherwise the public
+   listing goes without `Authorization`.
+
+Data-derived urls passed to the constructor (a manifest's `base_url`) are the caller's choice
+by this ADR's rules; `Manifest::Builder` documents that such callers pass `api_key` explicitly
+(k495). Still open: k467 (a hand-written subclass with its own url inherits the base's legacy
+key) waits for the maintainer.

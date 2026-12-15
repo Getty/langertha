@@ -27,7 +27,15 @@ Revision history for Langertha
       moved by the environment or an engine file does not receive the
       legacy LANGERTHA_<NAME>_API_KEY. YAML::PP 0.026 is required. Engine
       files and LANGERTHA_ENGINE_<NAME>_* variables are new and change
-      nothing until you write one.
+      nothing until you write one. HuggingFace with a url other than its
+      router sends no key to the Hub model listing; pass hub_url to send
+      it there. AKI->openai and AKI->anthropic on an AKI engine whose url
+      is not https://aki.io, a url given to new included, no longer send
+      its key to aki.io; pass url or api_key to the new engine, or set
+      its own key variable. A constructor url '' on OpenAI, Mistral,
+      Ollama or LMStudio croaks when the request is built, where it used
+      to fall back to the engine's default host (api.openai.com,
+      api.mistral.ai, localhost:11434, localhost:1234).
 
     - New Langertha::Error: a failed provider call throws it. That covers
       a non-2xx answer, an error inside a 200 body or an open stream, a
@@ -104,7 +112,19 @@ Revision history for Langertha
       Langertha::Engine::OpenAI->url_is_moved(%args) says before
       construction whether new(%args) would take such a url (on an
       instance: for the url it was built with); builtin_url answers on the
-      class and on an instance.
+      class and on an instance. AKI->openai and AKI->anthropic hand on
+      the AKI key only to a url you pass or the new engine's built-in
+      url, and to the built-in one only while the AKI engine's own url is
+      https://aki.io; otherwise the new engine reads its own key variables
+      (LANGERTHA_ENGINE_AKIOPENAI_API_KEY or _AKIANTHROPIC_API_KEY where
+      its own url is moved) or takes an api_key you pass. A constructor
+      url that is empty or 0 croaks when an engine with an OpenAPI spec
+      builds the request; the spec's server (api.openai.com for the
+      OpenAI-compatible engines) is used only by an engine without a url.
+      HuggingFace's list_models sends the key to the Hub
+      (huggingface.co) only when the engine talks to its built-in router
+      or you pass hub_url; otherwise the public listing goes without
+      Authorization.
 
     - A url that comes from data (a provider manifest, a project file) is
       not moved by the environment, so an engine built with only that url
@@ -179,7 +199,9 @@ Revision history for Langertha
     - New variables LANGERTHA_ENGINE_<NAME>_MODEL, _URL, _API_KEY and
       _CONFIG (NAME is the last part of the class name).
       LANGERTHA_ENGINE_<NAME>_API_KEY wins over LANGERTHA_<NAME>_API_KEY,
-      which keeps working.
+      which keeps working. _URL is checked like engine.base_url (http or
+      https with a host, no userinfo, query or fragment); anything else,
+      0 included, makes new and url_is_moved die naming the variable.
 
     - "defaults" (and "engine") change only the keys they name, across a
       generated file, a hand file and code; "-defaults: [key]" removes
@@ -191,10 +213,11 @@ Revision history for Langertha
       with a warning), "default", the built-in per-model size, the engine
       default. Sizes are whole numbers from 1 to 2147483647.
 
-    - "engine.base_url" in an engine file sets the url, for shipped
-      engines too. "engine.dialect" is checked against the engine and a
-      mismatch is refused; "extends" must name the base of a config-only
-      engine.
+    - "engine.base_url" in the hand-written engine file sets the url,
+      for shipped engines too. "engine.dialect" is checked against the
+      engine and a mismatch is refused; "extends" must name the base of a
+      config-only engine. A generated file with an "engine" section,
+      "extends" or "provider_name" is refused.
 
     - Config-only engines: Langertha->engine('OpenAI', 'MyGateway',
       %args) builds an engine class of your own name on top of a shipped
