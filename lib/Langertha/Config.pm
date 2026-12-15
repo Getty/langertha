@@ -466,7 +466,7 @@ sub engine_config {
     sources      => [ grep { defined } $generated, $hand ],
     origins      => [ ( defined $generated ? 'generated' : () ), ( defined $hand ? 'hand' : () ) ],
     layers       => [
-      ( defined $generated ? $self->load_file( $generated, base => $self->resolved_config_dir ) : () ),
+      ( defined $generated ? $self->load_file( $generated, base => $self->resolved_config_dir, origin => 'generated' ) : () ),
       ( defined $hand ? $self->load_file( $hand, defined $explicit && length $explicit ? () : ( base => $self->resolved_config_dir ) ) : () ),
     ],
   );
@@ -488,15 +488,18 @@ sub load_file {
   my ( $self, $file, %opt ) = @_;
   my $text = $self->_read_checked( $file, $opt{base} );
   my $data = $self->_parse_yaml( $file, $text );
-  return Langertha::Config::Engine->validate_layer( $data, $file );
+  return Langertha::Config::Engine->validate_layer( $data, $file, defined $opt{origin} ? ( origin => $opt{origin} ) : () );
 }
 
 =method load_file
 
     my $layer = $config->load_file( $path, base => $config_dir );
+    my $layer = $config->load_file( $path, base => $config_dir, origin => 'generated' );
 
 Checks (L</check_file>), reads, parses and validates one file; returns the
-normalized layer of L<Langertha::Config::Engine/validate_layer>. The file is
+normalized layer of L<Langertha::Config::Engine/validate_layer>, which also
+gets C<origin> (C<generated> for the generated file, see
+L<Langertha::Config::Engine/The generated file>). The file is
 opened once and read from that handle, after checking that it is still the
 file that was checked (device and inode).
 

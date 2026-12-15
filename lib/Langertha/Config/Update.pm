@@ -152,7 +152,7 @@ sub write_generated {
   $target = path($target);
   my $base = $self->config->resolved_config_dir;
   # The data must be a valid generated file before a byte is written.
-  my $expected = Langertha::Config::Engine->validate_layer( $data, "$target" );
+  my $expected = Langertha::Config::Engine->validate_layer( $data, "$target", origin => 'generated' );
   my $text = '# Written by langertha config update. Do not edit: the next update'
     . " replaces this file.\n# Your own settings go into the hand-written file (engines/).\n"
     . YAML::PP->new( schema => ['Core'], boolean => 'JSON::PP' )->dump_string($data);
@@ -171,7 +171,7 @@ sub write_generated {
   # A refusal names the temporary file, which is gone with $temp: name the
   # file the user knows instead.
   my $loaded;
-  unless ( eval { $loaded = $self->config->load_file( "$temp", defined $base ? ( base => $base ) : () ); 1 } ) {
+  unless ( eval { $loaded = $self->config->load_file( "$temp", defined $base ? ( base => $base ) : (), origin => 'generated' ); 1 } ) {
     ( my $reason = "$@" ) =~ s/\Q$temp\E/$target/g;
     $reason =~ s/ at \S+ line \d+\.?\s*\z//;
     croak "Langertha::Config::Update: $target not replaced: $reason";
@@ -188,7 +188,8 @@ sub write_generated {
     $updater->write_generated( $file, $data );
 
 Writes C<$data> (the shape L</catalogue> returns) to C<$file>: validated
-against the schema first (L<Langertha::Config::Engine/validate_layer>),
+against the schema of a generated file first
+(L<Langertha::Config::Engine/The generated file>),
 written to a C<0600> temporary file next to it, read back through
 L<Langertha::Config/load_file> (the same checks an engine applies), then
 renamed over C<$file>. Missing directories are created with mode C<0700>.

@@ -4,6 +4,7 @@ our $VERSION = '0.507';
 use Moose::Role;
 use URI;
 use Langertha::Config;
+use Langertha::Config::Engine;
 use Langertha::Manifest::Builder;
 
 =head1 SYNOPSIS
@@ -55,7 +56,8 @@ L<Langertha::Role::StaticModels>), C<capabilities>,
 C<reasoning_profiles>, C<learned> (provider facts, see
 L<Langertha::Role::Capabilities/engine_capabilities>), C<verification> (see
 L</verification_level>), C<engine.base_url> (the url when neither the
-constructor nor C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_URL> sets one),
+constructor nor C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_URL> sets one; only in the
+hand-written file, a generated file with an C<engine> section is refused),
 C<engine.dialect> (checked: a file for another wire makes C<new> croak),
 C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_URL> and
 C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_API_KEY>; for a config-only engine
@@ -186,6 +188,12 @@ caller's own choice and changes nothing. A program that reads the engine's
 own variable itself asks L</url_is_moved> on the class before it builds the
 engine, and then leaves that key out.
 
+C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_URL> passes the check a file's
+C<engine.base_url> passes (L<Langertha::Config::Engine/url_problem>: http or
+https with a host, no userinfo, query or fragment), or C<new> croaks at the
+caller's line naming the variable (C<0> is no url either). A url passed to
+the constructor is not checked.
+
 A config-only engine (L<Langertha/Config-only engines>) reads only
 C<LANGERTHA_ENGINE_E<lt>OWNNAMEE<gt>_API_KEY> or a constructor C<api_key>,
 whatever its url - the base's built-in url included. No variable its base
@@ -249,11 +257,17 @@ around BUILDARGS => sub {
 # phase 7); an empty list when neither does. The file is loaded here only
 # when neither the constructor nor the environment set the url. Read by
 # BUILDARGS and by url_is_moved on the class (k483): one place decides.
+# The environment's url passes the check of a file's engine.base_url, or
+# croaks at the caller's line naming the variable (k493).
 sub _configured_url {
   my ( $self, $args ) = @_;
   return if exists $args->{url};
   my $url = $self->_engine_env('URL');
-  return ( $url, 'env' ) if defined $url;
+  if ( defined $url ) {
+    my $problem = Langertha::Config::Engine->url_problem( $self->engine_env_var('URL'), $url );
+    Langertha::Config->croak_at_caller( ( ref $self || $self ) . ": $problem" ) if defined $problem;
+    return ( $url, 'env' );
+  }
   my $base_url = Langertha::Config->instance->engine_config( ref $self || $self,
     config_file => $args->{config_file} )->engine_settings->{base_url};
   return defined $base_url ? ( $base_url, 'file' ) : ();
@@ -633,7 +647,9 @@ about to pass, and the answer is the one C<new> with them would give, for
 the environment and files as they are now: a C<url> among them is the
 caller's choice and never moved, a C<config_file> names the file that is
 read. The other arguments are ignored. A configuration file that would make
-C<new> croak (refused, unreadable, invalid) makes this croak too. Called on
+C<new> croak (refused, unreadable, invalid), or a
+C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_URL> it would refuse, makes this croak too.
+Called on
 an instance, it answers for the url the engine was built with, and takes no
 arguments.
 

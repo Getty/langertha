@@ -58,7 +58,7 @@ fragment.
     verification: unverified          # live | documentation-derived | unverified
     engine:
       dialect: openai-chat            # checked against the engine's wire
-      base_url: https://llm.example.com/v1   # the url, below ENV and constructor
+      base_url: https://llm.example.com/v1   # the url, below ENV and constructor; hand file only
       auth: api_key                   # inert
     defaults:
       model: my-model
@@ -106,6 +106,15 @@ C<classification_rules> in an own subclass of L<Langertha::Error> and pass
 it to the engine as L<Langertha::Role::HTTP/error_class>) and
 C<response_sizes> (now C<defaults.response_size>), with or without C<+> or
 C<->.
+
+=head2 The generated file
+
+The generated file (C<generated/E<lt>nameE<gt>.yaml>, written by
+L<Langertha::Config::Update>) never carries C<engine>, C<extends> or
+C<provider_name>, in any form: what the engine is and where it talks is said
+by hand, never by data a provider reported. Such a file is refused like any
+invalid one (L</validate_layer> with C<< origin => 'generated' >>). Every
+other section is allowed there and lies below the hand-written file.
 
 =head2 Merge operators
 
@@ -251,6 +260,10 @@ my %LIST_SECTION = (
 );
 my %MAP_SECTION = map { $_ => 1 } qw( models learned );
 my %KNOWN_SECTION = map { $_ => 1 } @SECTIONS;
+# What the engine is and where it talks: never from the generated file, which
+# holds what a provider reported (k494). A url from there would decide where
+# the user's key goes, and the user never named it.
+my %NOT_GENERATED = map { $_ => 1 } qw( engine extends provider_name );
 my %VERIFICATION = map { $_ => 1 } qw( live documentation-derived unverified );
 my @PRICE_KEYS = qw( input_per_million output_per_million cached_input_per_million cache_write_per_million );
 my @LEARNED_CAPS = qw( image_input );
@@ -347,9 +360,9 @@ sub _error {
 #### Validation
 
 sub validate_layer {
-  my ( $class, $data, $source ) = @_;
+  my ( $class, $data, $source, %opt ) = @_;
   $source //= 'configuration';
-  my $layer = eval { $class->_validate_layer($data) };
+  my $layer = eval { $class->_validate_layer( $data, %opt ) };
   return $layer if $layer;
   ( my $message = "$@" ) =~ s/\s+\z//;
   croak "Langertha::Config: $source: $message";
@@ -358,16 +371,39 @@ sub validate_layer {
 =method validate_layer
 
     my $layer = Langertha::Config::Engine->validate_layer( $data, $source );
+    my $layer = Langertha::Config::Engine->validate_layer( $data, $source, origin => 'generated' );
 
 Validates one parsed file (C<$data>, a HashRef) and returns it in the
 normalized form the constructor's C<layers> takes. Croaks with
 C<Langertha::Config: $source: E<lt>keyE<gt>: E<lt>reasonE<gt>> on the first
-violation.
+violation. With C<< origin => 'generated' >> the file is the generated one
+(L</The generated file>), and C<engine>, C<extends> and C<provider_name> are
+violations too.
+
+=cut
+
+sub url_problem {
+  my ( $class, $what, $url ) = @_;
+  return if eval { $class->_check_url( $what, $url ); 1 };
+  ( my $problem = "$@" ) =~ s/\s+\z//;
+  return $problem;
+}
+
+=method url_problem
+
+    my $problem = Langertha::Config::Engine->url_problem( $what, $url );
+
+C<undef> when C<$url> passes the check a file's C<engine.base_url> passes
+(an http or https URL with a host, printable ASCII, no userinfo, query or
+fragment), else the reason, starting with C<$what: >.
+L<Langertha::Role::Configured> checks C<LANGERTHA_ENGINE_E<lt>NAMEE<gt>_URL>
+with it.
 
 =cut
 
 sub _validate_layer {
-  my ( $class, $data ) = @_;
+  my ( $class, $data, %opt ) = @_;
+  my $generated = ( $opt{origin} // '' ) eq 'generated';
   if ( ref $data eq 'ARRAY' ) {
     $class->_error( 'the document is a list, not a mapping'
       . ( grep( { ref $_ eq 'HASH' && grep { /\A[+-]?\w+\z/ } keys %$_ } @$data )
@@ -399,6 +435,9 @@ sub _validate_layer {
         if $class->_is_secret_key($name);
       $class->_error("unknown key '$shown'");
     }
+    $class->_error( "key '$shown': $name is never set by the generated file (langertha config update writes"
+      . ' models and learned); what the engine is and where it talks goes into the hand-written file (engines/)' )
+      if $generated && $NOT_GENERATED{$name};
     if ( $SCALAR_SECTION{$name} ) {
       $class->_error("key '$shown': $name is a single value and takes no + or - operator") if $op;
       $scalar{$name} = $class->_scalar_value( $name, $data->{$key} );
