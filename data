@@ -1,0 +1,30 @@
+---
+claimed_at: 2026-12-15T08:09:09Z
+claimed_by: core-ticketabbau
+class: standard
+completed: 2026-12-15T08:09:09Z
+created: 2026-12-15T06:12:47Z
+id: 494
+priority: low
+started: 2026-12-15T06:29:58Z
+status: done
+tags:
+- security
+- config
+- decision
+title: Generated config file can set engine.base_url (url moved by the provider-derived
+  layer)
+updated: 2026-12-15T08:09:09Z
+---
+
+Found by the k485 audit. A hand-written engine.base_url in generated/<name>.yaml takes effect (url_is_moved=1, legacy key withheld, new-style key sent). The writer (Langertha::Config::Update) only ever writes models / learned; ADR 0043 does not distinguish the layers for engine.*. Options: (a) refuse engine (and anything else the writer never produces) in the generated layer, so provider-derived data can never carry a url; (b) keep as is. Recommendation (auditor + orchestrator, not a maintainer decision): (a).
+
+2026-12-15 06:16 Koordinator-Wahl nach Gettys Linie aus Raider k237 (ein API-Key geht nur an einen Host, den der Nutzer ausdrücklich genannt hat; eine URL von woanders bekommt keinen Key): ja: die generierte Datei darf kein engine.* setzen (refuse). Wird gebaut, roter Test zuerst.
+
+2026-12-15 06:43 Built in worktree k490. Choice (mine, from writer + schema): the generated layer refuses engine (any form: bare/+/-, base_url/dialect/auth), extends and provider_name - what the engine is and where it talks. Kept: langertha_engine, models, learned (writer) plus defaults, static_models, capabilities, reasoning_profiles, verification, which ADR 0043 / the POD explicitly layer generated < hand and t/15_config_{verification,reasoning_profiles,response_sizes}, t/97_config_files rely on; none of them can move a url. A strict writer-only allowlist would break those documented layers: flagged, not done. Mechanism: validate_layer($data,$source, origin => 'generated') croaks like any invalid file (Config->engine_config loads the generated file with it; Update::write_generated validates + reads back with it, so the writer refuses too); ignore_generated still skips it so 'langertha config update' can replace it. Red first: new t/15_config_generated_no_engine.t, 7 subtests red (generated engine.base_url moved the url, sentinel in a request to the foreign host; writer wrote it); controls (writer/schema sections load, hand engine.base_url moves the url, ignore_generated) green. Fix -> 10/10; sabotage -> 7 red. Targeted maint/test 25 files 4210 tests PASS (1 root-only skip).
+
+2026-12-15 06:54 Done in worktree .claude/worktrees/k490 (branch fix/k490-k491-key-host), uncommitted, on top of k490/k491. Red->green->sabotage verified, targeted maint/test (t/00_* t/15_* t/20_* t/25_aki t/28_aki t/50_* t/97_config_* t/10_openapi_spec_class t/79_*): 41 files, 7502 tests PASS (skips: t/00_minimum_perl 2x no META.json in a git checkout, t/97_config_files 1x root-only). perlcritic clean; podchecker only same-kind findings as HEAD (=method/=attr directives, PodWeaver links); DZIL_DOCKER_API_SKIP=1 dzil build OK, dzil clean done. New test files untracked: must be git-added at commit.
+
+2026-12-15 07:14 Review (langertha-reviewer): refusal verified for engine, +engine, -engine, extends and provider_name; a dotted top-level engine.base_url is already an unknown key. The writer validates as generated. The only other generated-file loader (Config::engine_config) passes origin. The allowlist is sound against ADR 0043's layering: defaults are model/size ids only, and no allowed section can set a host. Minor (pre-existing): every invalid-file croak lands at lib/Langertha/Config.pm line 491, not the caller's line. Red on base 7 of 10. Branch verdict: With fixes (other cards). maint/test: PASS 303 files, 16913 tests; 14 live t/8x skipped (TEST_LANGERTHA_LIVE unset), t/00_minimum_perl 2 skipped (git checkout), t/97_config_files 1 skipped (root only).
+
+2026-12-15 08:08 Committed 23c33bb, docs 574a746; on main
