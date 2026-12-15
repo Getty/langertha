@@ -338,3 +338,14 @@ whose send suspends did. `Role::Langfuse`'s requires sat in plain subs, whose `l
 unwound when the sub returns, so that path never aborted; they moved with it. Test:
 `t/48_async_require_inc_hook.t` (a host that loads no HTTP module, flushing both plugins through
 a pending request).
+
+## Update (k455 — the shim checks `Content-Length` against the body that arrived)
+
+LWP leaves no marker when a connection closes before `Content-Length` bytes arrived. The
+shim now compares the two itself, on the plain and the streaming path, and fails the future
+the way `Net::Async::HTTP` does (`Connection closed while awaiting body`, plus the byte
+count), without the `undef` end signal. Chunked bodies, bodiless answers, bodies LWP already
+marked with `X-Died` or `Client-Aborted`, and responses without `Client-Peer` are not
+compared. The same check covers the inline-image fetch (`Content::Image->ensure_base64_f`) on
+the sync backend: a cut-off image fails instead of being stored truncated. The error side is
+in ADR 0042's k455 Update.

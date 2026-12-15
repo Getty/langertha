@@ -420,3 +420,29 @@ failure path and on both transports, through `Langertha::Chat`, `Langertha::Embe
 failure hook and the OTel span. The refusals, their messages and their caller location are
 tested, and so are the `_error_class` override and the derived engines. `t/97_config_engine.t`
 pins the refusal message.
+
+## Update (k455 — a body shorter than its `Content-Length` fails as `transport` on the sync backend too)
+
+The k454 Update recorded as known and not fixed that LWP does not notice a body shorter than
+its `Content-Length`. That is now fixed for the `_f` methods on the sync backend
+(`Request::SyncHTTP`, ADR 0027):
+
+1. **Plain and streaming.** When a response that came off the network (it carries LWP's
+   `Client-Peer`) has fewer body bytes than its `Content-Length` says, the request fails with
+   `Connection closed while awaiting body`, the text `Net::Async::HTTP` uses, plus the byte
+   count. It is kind `transport`, category `http`, no status, retryable, as on
+   `Net::Async::HTTP`. A cut-off answer no longer reads as "not valid JSON", and a cut-off
+   stream sends no `undef` end signal, so it no longer resolves as complete.
+2. **The headers still count.** On the streaming path the response's headers are handed on
+   before the failure, so the rate limit of a cut-off answer is recorded as on
+   `Net::Async::HTTP` (ADR 0022, "recorded before the croak").
+3. **Not compared:** a chunked body (its framing counts, not `Content-Length`), answers that
+   carry no body (`HEAD`, 1xx, 204, 304), a body LWP already marked (`X-Died` /
+   `Client-Aborted`, which `Content::Image` reads for its size guard), and a response that did
+   not come off the network (an injected client or a replayed response without `Client-Peer`).
+   gzip is not exempt: LWP keeps the body encoded, so `Content-Length` matches the bytes.
+4. **Still open (k502):** the plain synchronous methods (`simple_chat` and the others calling
+   `user_agent->request` directly) and a cut-off chunked body on a plain `_f` request.
+
+Pinned in `t/44_error_transport.t` (both backends, plain and streaming parity) and
+`t/45_sync_http_real_lwp.t` (SyncHTTP against real LWP).
