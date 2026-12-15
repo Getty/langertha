@@ -1,0 +1,29 @@
+---
+claimed_at: 2026-12-15T13:34:08Z
+claimed_by: core-ticketabbau
+class: standard
+created: 2026-12-15T11:28:05Z
+id: 506
+priority: low
+started: 2026-12-15T12:56:05Z
+status: review
+tags:
+- reasoning
+- config
+- deepseek
+title: 'DeepSeek: configuration reasoning_profiles never reach the engine (reasoning_kwargs_for
+  bypasses reasoning_profile_for)'
+updated: 2026-12-15T13:34:08Z
+---
+
+Found in k421 (2026-12-15). Engine::DeepSeek overrides reasoning_kwargs_for and never calls reasoning_profile_for (ADR 0023 k446 Update), so a reasoning_profiles entry in its configuration file (ADR 0043) has no effect, unlike on the engines that build a Langertha::Reasoning. DeepSeek also has no built-in Reasoning::Profile row. Options: (a) give DeepSeek profile rows and route the override through reasoning_profile_for, keeping its per-model placement (V4 flat reasoning_effort vs V3.2 thinking); (b) document that DeepSeek ignores reasoning_profiles. Done: one of the two, with a test.
+
+2026-12-15 12:56 Taken up in worktree wire-batch on top of k421 (same file Engine/DeepSeek.pm). Choice (mine): option (a) if the profile seam carries DeepSeek's per-model placement without new design; else (b) with the reason.
+
+2026-12-15 12:59 Option (a) fits without new design: built-in rows in the shared registry (V3.x = thinking-toggle row: control boolean, thinking_on enabled, disable_form thinking_disabled; V4 ids = effort row, openai ladder none..max), DeepSeek::reasoning_kwargs_for reads the engine profile (_reasoning_profile_of -> reasoning_profile_for) and keeps its placement: toggle profile -> thinking, else flat reasoning_effort gated by the profile's openai ladder. No new public API, no new Profile field. Red test first.
+
+2026-12-15 13:03 Implemented: Profile.pm DeepSeek V4 effort row + V3.x toggle row; Engine::DeepSeek reasoning_kwargs_for + _model_scoped_wire_decisions read _reasoning_profile_of (regex _is_deepseek_v3 moved into the row). New t/47_deepseek_reasoning_profiles.t red (5 fails + croak: no toggle row, rule ignored, like: deepseek-v3.2 unknown) -> green 22/22. Targeted 24 files PASS (3405 tests). perlcritic OK. Changes bullet added.
+
+2026-12-15 13:06 Done in worktree wire-batch on top of k421/k424/k427/k458 (uncommitted). Option (a). Changed: lib/Langertha/Reasoning/Profile.pm (two DeepSeek rows: V4 effort row for deepseek-flash|v4-pro|v4-flash(-vision-exp), openai ladder none..max, levels = provider default so other engines serialize as before; V3.x thinking-toggle row deepseek-v3*), lib/Langertha/Engine/DeepSeek.pm (reasoning_kwargs_for + thinking-switch decision read _reasoning_profile_of; _is_deepseek_v3 regex moved into the row; POD sentence), new t/47_deepseek_reasoning_profiles.t (staged), Changes bullet. Red: 5 fails + config croak (like: deepseek-v3.2 unknown); green 22/22. Targeted maint/test 24 files PASS (3405 tests). perlcritic OK. Affected docs (not edited): ADR 0009 k421 Update says DeepSeek has no Profile row / gap is its own card; ADR 0023 line 22 names DeepSeek's own V3.2/V4 predicate.
+
+2026-12-15 13:34 Review fix (wire-worker): per-request override V4 id -> unknown deepseek-* id (deepseek-flash -> deepseek-flash-1301, deepseek-v4-pro -> deepseek-chat) no longer warns 'reasoning profile'. Took the narrow option: Engine::DeepSeek's around _model_scoped_wire_decisions now sets 'reasoning profile' to _reasoning_placement_of($profile), the fields this engine's request path reads (control, off_value; toggle+disable_form, else the openai ladder over the normalized vocabulary), instead of Role::Chat's refaddr. Widening the V4 row (qr/\Adeepseek-(?!v3(?:[.\-]|\z))/) rejected: simulated in-process it moves Groq deepseek-r1-distill-*, HF deepseek-ai/*, Ollama deepseek-r1:14b, deepseek-coder-v2 etc. off the provider default, so Groq chat_model deepseek-r1-distill-llama-70b + override llama-3.3-70b-versatile newly warns 'reasoning profile', and Config::Engine would accept like: <unknown deepseek-* id> it rejects today. Registry and golden file untouched. Red->green in t/78_model_override_warning.t (V4 -> deepseek-v3.2 still warns, naming reasoning profile + thinking switch). Not committed.
