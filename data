@@ -1,0 +1,26 @@
+---
+class: standard
+created: 2026-12-01T03:18:54Z
+id: 439
+priority: low
+started: 2026-12-15T12:00:19Z
+status: review
+tags:
+- cleanup
+- plugins
+title: 'PluginHost and resolve_engine_class: one shared candidate loader, avoid use
+  Langertha () from the role'
+updated: 2026-12-15T12:24:45Z
+---
+
+From the k436 review: the eval / classify missing-vs-broken / croak sequence now exists twice (Langertha.pm resolve_engine_class and Role::PluginHost _load_plugin_candidate), and the role calls the private Langertha::_is_missing_module_error across packages. use Langertha () in the role is the first use Langertha in lib/ and pulls Langertha.pm, Import::Into and Module::Pluggable::Object into every engine user (412 -> 418 modules for Engine::OpenAI). Option: one shared loader (wahr / falsch / croak) that both call, living in a small module instead of Langertha.pm. Also: Raider.pm =attr plugins says plugin names are used as-is (cross-repo, raider board).
+
+2026-12-15 10:11 Raider POD side note moved to langertha-raider k249 (2026-12-15).
+
+2026-12-15 10:14 Correction: the Raider POD part was already right; raider k249 closed.
+
+2026-12-15 12:14 Characterization + red first: new t/91_module_loader.t pins on 290d05a what each caller reports today (engine: Perl's load error as require gave it, then ' at <caller> line N.' and nothing else, also for a short name and for a module that dies with an object; plugin host: the same error with nothing appended; not found / not-a-module-name reports unchanged) and has one red claim: a fresh perl that requires Role::PluginHost must load neither Langertha.pm nor Import::Into nor Module::Pluggable::Object (today 1,1,1). Module counts before (perl -Ilib, require X; keys %INC): Engine::OpenAI 432, Role::PluginHost 187, Chat 200, Embedder 197. Note: Engine::OpenAI will not drop: Langertha::Config (ADR 0043) does use Langertha () for available_engine_ids, so every engine still loads Langertha.pm through Config.
+
+2026-12-15 12:24 Done. New internal Langertha::Util::Load (candidate($module): 1 loaded / 0 own file missing / (0,$error) broken, error unchanged; is_missing = the old _is_missing_module_error), only Module::Runtime. Langertha::resolve_engine_class croaks the error (as before), Role::PluginHost dies with it (as before); _is_missing_module_error removed; PluginHost uses Langertha::Util::Load instead of 'use Langertha ()'. t/91_module_loader.t pins the k436 texts exactly (syntax error, short-name reload, object die, not-found) and was green on the old code; its structural subtest (PluginHost loads neither Langertha.pm, Import::Into nor Module::Pluggable::Object) red before, green after. Sabotage: loader treating every error as missing fails 5 + 3 subtests (incl. t/91_plugin_load_error); engine die instead of croak fails 3. Count correction to my earlier note: require + keys %INC, before -> after: Role::PluginHost 187 -> 126, Langertha::Chat 200 -> 158, Langertha::Embedder 188 -> 128 (not 197). Engine::OpenAI 432 -> 434 (+Trace::Transport from k409, +Util::Load): engines do not drop because Langertha::Config does 'use Langertha ()' for available_engine_ids -- separate ticket if wanted. ADR 0028 Update for the orchestrator: the k436 loader lives in Langertha::Util::Load (docs/adr/0028 line ~290 still names Langertha::_is_missing_module_error).
+
+Ready for review; commit-ready in worktree plugins-batch, one commit per card (k409 before k415, both touch Plugin/OTel.pm).
