@@ -1,0 +1,31 @@
+---
+claimed_at: 2026-12-15T06:00:20Z
+claimed_by: core-ticketabbau
+class: standard
+completed: 2026-12-15T06:00:20Z
+created: 2026-12-15T00:41:16Z
+id: 483
+priority: medium
+started: 2026-12-15T02:02:52Z
+status: done
+tags:
+- config
+- security
+- api
+title: Public reader for 'engine url moved', or a class-safe builtin_url
+updated: 2026-12-15T06:00:20Z
+---
+
+Need from langertha-raider k218 (2026-12-15). Raider's EngineResolver must know before construction whether core will move an engine's url (LANGERTHA_ENGINE_<NAME>_URL or the engine config file's base_url), so it can leave a key it read from the legacy environment variable to core instead of passing it to the constructor. Core's exact rule is the private _url_is_foreign, which needs an instance; builtin_url is documented, but called on a class it returns the CODE ref of the url default (checked for OpenAI, Anthropic, Gemini). Raider now checks env var / engine_settings itself (fails closed: an env/file url equal to the built-in one also counts as moved). Wanted: a class-level 'url moved / url is foreign' reader, or builtin_url working on a class. Same need likely in knarr k96.
+
+2026-12-15 02:06 Worker start (branch fix/k483-url-moved-reader). Confirmed: builtin_url on a class returns the CODE ref of the url default for all 30 shipped engines with a lazy code default (only Virtual/Mock, plain-string default, answer right); engines without a default answer undef correctly. Cause: Class::MOP::Attribute->default(undef) returns the coderef unevaluated. Plan: (a) call the default/builder with the class as invocant; (b) one private resolver for env URL -> file engine.base_url shared by BUILDARGS and a new public method, and one private foreign-url predicate shared by _url_is_foreign and the new method.
+
+2026-12-15 02:15 Implemented in Role::Configured: builtin_url calls a code default/builder with the class name on a class call; new private _configured_url($args) (env URL, then file engine.base_url) is now the only resolver, used by BUILDARGS and the class question; new private _moved_url($url, $source) is the one key-isolation predicate, used by _url_is_foreign and the new public method. New public method (worker's choice of name and shape): url_is_moved — Class->url_is_moved(%ctor_args | \%ctor_args) answers what new(%ctor_args) would do (url among the args = never moved, config_file honoured, other args ignored; a refused/invalid file croaks like new); $engine->url_is_moved answers for the built instance, takes no args. Red first (t/15_config_url_moved.t: CODE ref from builtin_url on 30 classes; no url_is_moved), green after; sabotage of canonicalization turns t/15_config_api_key.t, t/15_config_own_engine.t and the new file red; sabotage of the file branch turns t/15_config_own_engine.t, t/15_config_own_engine_keys.t and the new file red.
+
+2026-12-15 04:58 Worker fertig, Baum commit-bereit (Role/Configured.pm, t/15_config_url_moved.t neu, Changes). builtin_url auf der Klasse liefert jetzt den String statt CODE-Ref; neue öffentliche Methode url_is_moved: Class->url_is_moved(%ctor_args) oder $engine->url_is_moved, gleicher Resolver wie new, gleicher kanonischer Vergleich wie die Key-Isolation; Konstruktor-url zählt nie als moved; abgelehnte/ungültige Datei croakt wie new. Gezielte Tests grün (t/15_config_url_moved.t 1855 Tests, 40 Engine-Klassen), Sabotage x2 rot, perlcritic sauber. Volle Suite noch offen: /tmp ohne Inodes (ENOSPC). Offen: Review, ADR 0043/0028-Notiz, Manual/Configuration.pod (pod-writer). Raider k218/Knarr k96: url_moved_by_langertha durch $class->url_is_moved(\%args) ersetzen, eval um den Croak bei abgelehnter Datei.
+
+2026-12-15 05:19 POD: Role::Configured =method url_is_moved/builtin_url checked against code, no drift (examples run: class call, url arg -> 0, env url -> 1, builtin_url class/undef). Added section 'Asking whether the url moved' to Manual/Configuration.pod. No other catalogue lists Role::Configured methods. podchecker: Configuration.pod OK; Configured.pm 24 errors vs 20 at HEAD, all unresolved internal L</method> links of the =method shortcut (PodWeaver noise), +4 from the new url_is_moved links. Changes entry for release-manager: 'url_is_moved on the class and instance; builtin_url works on the class (k483)'.
+
+2026-12-15 05:39 Review (langertha-reviewer): Ready to merge: With fixes. No Critical: url_is_moved class/instance agree on every source (one resolver, one canonical check), no path found where the class says not moved while new() uses a foreign url; refused/missing/relative config_file croaks like new. Fixes before commit (Minor): Changes adds a second bullet on the key-isolation topic and describes builtin_url's unreleased CODE-ref bug (journey) - fold into the preceding url/legacy-key bullet, target state only; croak from a bad config file names Role/Configured.pm, not the caller's line (same as new, pre-existing). Sibling note for raider k218 / knarr k96: treat a croak from url_is_moved as moved (fail closed), never as not moved. maint/test on the worktree: PASS 297 files, 16386 tests; 14 files skipped (t/80-t/89 live, TEST_LANGERTHA_LIVE unset), 3 tests skipped (t/00_minimum_perl.t 2x no META.json in a git checkout, t/97_config_files.t 1x only as root). perlcritic lib clean.
+
+2026-12-15 06:00 Committed 3f37c54 (code, test, Manual, Changes), 1a98af9 (ADR 0043/0028, CLAUDE.md); ff-merged to local main
