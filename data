@@ -1,0 +1,19 @@
+---
+block_reason: 'Needs live calls against the paid /anthropic shims (MiniMax, Moonshot;
+  AKI is allowed, LMStudio needs a local server): approval'
+blocked: true
+class: standard
+created: 2026-12-15T11:11:01Z
+id: 505
+priority: low
+status: backlog
+tags:
+- prompt-cache
+- anthropic-compat
+- live
+title: '/anthropic shims (AKI, LMStudio, MiniMax, Moonshot): verify that a top-level
+  cache_control is accepted before claiming prompt_cache'
+updated: 2026-12-15T11:11:10Z
+---
+
+Split from k458 (advisor finding 2026-12-10). The /anthropic shims inherit supports(prompt_cache) from AnthropicBase; only prompt_cache_key is cleared there. Whether each shim accepts the cache_control the anthropic cache wire sends is not verified. Done: per shim, a live call with prompt_cache on (AKI is the standing live exception; the paid ones need approval), then either keep the claim or clear it per engine via engine_capabilities, with a test.
