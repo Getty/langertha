@@ -1,0 +1,32 @@
+---
+claimed_at: 2026-12-15T10:18:36Z
+claimed_by: core-ticketabbau
+class: standard
+created: 2026-12-01T02:44:18Z
+id: 437
+priority: low
+started: 2026-12-15T08:31:20Z
+status: review
+tags:
+- bug
+- openapi
+title: Role::OpenAPI YAML fallback reads the document root with get('/') and gets
+  an empty operations table
+updated: 2026-12-15T10:18:36Z
+---
+
+Found while doing k433: the YAML fallback in Role::OpenAPI reads openapi_document->get(slash). That goes to Mojo::JSON::Pointer (Mojolicious 9.49) where "/" means the member named empty string, not the root, so the operations table comes out empty (0 operations from share/ollama.yaml). No engine in this distribution uses that path (all 30 name a Spec class), a third-party consumer would. Probable fix: get(""). Pin with a test (t/10_openapi_spec_class.t has a todo block that passes when "/" is mapped to the root). Also update ADR 0016 collision table rows for Ollama and LMStudio: the colliding method is now openapi_spec_class (LMStudio: plus _build_supported_operations).
+
+When fixed: drop the sentence in lib/Langertha/Role/OpenAPI.pm POD (openapi_spec_class and openapi attribute) that says the YAML fallback currently yields an empty operations table.
+
+2026-12-15 08:31 Koordinator 2026-12-15: lands after the 0.600 release (release state stays the smoked main). Work proceeds in branch fix/k437-openapi-yaml-root, no ff onto main until released.
+
+2026-12-15 08:37 Fix in branch fix/k437-openapi-yaml-root (worktree .claude/worktrees/k437, uncommitted): Role::OpenAPI _build_openapi_operations reads openapi_document->get('') (JSON pointer root, RFC 6901) instead of get('/'). t/10_openapi_spec_class.t: the todo block is a normal test now; new subtest with an engine-free consumer (Engine::Remote + Role::OpenAPI, openapi_file share/ollama.yaml, no spec class) asserts a non-empty table, chat => POST /api/chat, and equality with Langertha::Spec::Ollama->data. Red before the fix (5 asserts in subtests 4-5), green after, sabotage (get('/') back) red again. POD sentence about the empty table removed at openapi_spec_class and openapi. Changes entry added. Targeted maint/test: t/10*, t/20_openapi_url_no_spec_fallback, t/00_load, t/50_list_models, t/15_config_env_url_checked, the Ollama/LMStudio tests, t/78_capability_registry, t/96 - all pass, 0 skipped. perlcritic clean. ADR 0016: the k433 Update already lists the current collisions (Ollama: _build_tool_wire_format + openapi_spec_class; LMStudio: openapi_spec_class + _build_supported_operations), verified against the engines; nothing left for the ADR unless the orchestrator wants a k437 note.
+
+2026-12-15 08:37 ADR 0016: the k433 Update already names openapi_spec_class (Ollama) and openapi_spec_class + _build_supported_operations (LMStudio) as the colliding methods; no ADR change needed for k437.
+
+2026-12-15 08:54 Review (langertha-reviewer): Ready to merge: With fixes (no code change needed). get('') confirmed root in Mojo::JSON::Pointer 9.49 (JSON::Schema::Modern 0.648 Document extends it; OpenAPI::Modern 0.147). Red against base reproduced (subtests 4-5), green on candidate; spec-class engines untouched (fast path returns first, t/10 subtest 2 asserts no YAML parse). perlcritic clean. Full maint/test on the candidate: 304 files, 16951 tests, 1 failure = t/92_error_dollar_at.t Client-Date flake (known k486, reproduced 1 of 3 isolated runs, unrelated); 14 live t/8x files skipped (no TEST_LANGERTHA_LIVE), partial skips t/00_minimum_perl (no META.json) and t/97_config_files (only as root). DZIL_DOCKER_API_SKIP=1 dzil build ok, dzil clean done. Important for landing: the Changes entry sits in the current NEXT section; after the 0.600 release a rebase would place it under 0.600 - move it under the new NEXT. Minor: the share/ollama.yaml subtest adds ~7s and ties t/10 to OpenAPI::Modern accepting the third-party Ollama spec (also a useful Spec::Ollama drift guard).
+
+2026-12-15 08:55 Review: ready with one condition. Land after 0.600; when rebasing onto the released main, move the Changes entry under the new {{$NEXT}} (a plain rebase drops it silently under 0.600). Suite red only on t/92_error_dollar_at.t (k486 Client-Date flake, unrelated).
+
+2026-12-15 10:18 Committed on branch fix/k437-openapi-yaml-root as ed1e0ad; not on main (frozen until the 0.600 release); Changes entry moves under the new {{$NEXT}} on landing.
