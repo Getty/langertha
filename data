@@ -1,0 +1,20 @@
+---
+class: standard
+created: 2026-12-15T13:42:51Z
+id: 511
+priority: low
+started: 2026-12-15T13:43:12Z
+status: review
+tags:
+- config
+- warnings
+title: Config::Engine carp_once warnings report a line inside Langertha instead of
+  the caller's
+updated: 2026-12-15T13:55:38Z
+---
+
+Found in k510 (2026-12-15). Warnings emitted through Langertha::Config::Engine::carp_once report an internal line: a -static_models entry in an engine configuration file that names nothing warns at lib/Langertha/Role/StaticModels.pm line 48 (reproduced). The other carp_once sites in Role/Capabilities.pm and Role/Configured.pm likely behave the same (read from the code, not run). ADR 0044 (k477) puts warnings at the caller line through langertha_carp, which skips every Langertha:: frame. Done: carp_once warnings land on the caller line (or, where no user code is on the stack, a documented choice), with a test pinning file and line for each site.
+
+2026-12-15 13:43 Taken up in worktree config-batch (branch fix/post-0600-config-messages), next to the uncommitted k510. Choice for k512 (mine): croak_at_caller, as k500/k510 did.
+
+Done (uncommitted, worktree config-batch). Config::Engine carp_once now warns through Langertha::Config->carp_at_caller (same Langertha/Moose/Class::MOP/Eval::Closure/Future frame skip as croak_at_caller/langertha_carp, no new list); once-per-configuration-and-key unchanged. Config::Engine now loads Langertha::Config (use Langertha::Config (); circular load checked in all orders: Config::Engine, Config, Langertha, an engine, Update). POD of carp_once says so. Red before: -static_models at Role/StaticModels.pm 48; -learned and -reasoning_profiles at a Moose reader in Config/Engine.pm (1183/1401); -capabilities at Role/Configured.pm 387; response_size tie at Role/Configured.pm 405; capability claim at Role/Capabilities.pm 242; no-table sections at Role/Configured.pm 294/300. After: caller line for all 9 sites. No user frame on the stack (all frames Langertha): Carp falls back to a full backtrace starting at Config.pm carp_at_caller; under an event loop it names the first non-Langertha frame (IO::Async/Net::Async::HTTP code). Test: t/15_config_warning_location.t (file+line per site, once). maint/test t/15_config* t/97_config* t/76* t/78* t/00_* t/50* t/10_* t/79_* t/89_langertha_sugar: PASS 66 files, 9206 tests (skips: t/00_minimum_perl no META.json, t/97_config_files only-as-root). Changes bullet added (warnings about an engine file name your line).
