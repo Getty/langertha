@@ -1,0 +1,24 @@
+---
+block_reason: Needs live check by the maintainer, then decision (a) new default slug
+  or (b) croak
+blocked: true
+class: standard
+created: 2026-11-06T04:58:08Z
+id: 395
+priority: medium
+status: backlog
+tags:
+- llm
+- risk
+- nous
+title: 'NousResearch: Default Hermes-4-70B nicht mehr im Katalog, hermes-Wire ohne
+  Live-Ziel'
+updated: 2026-12-15T00:08:20Z
+---
+
+inference-api.nousresearch.com/v1/models führt kein Hermes-Modell mehr. Damit hat der hermes-XML-Toolpfad (ADR 0033) kein Live-Ziel; Default und t/80:208, t/83:187 klären.
+Quelle: langertha-llm-advisor, Provider-Dokus gelesen 2026-11-06 (im Zuge von k391).
+
+Analyse 2026-11-26: /v1/models (410 Modelle) enthaelt kein Hermes mehr. Offen: ein Live-Call mit Hermes-4-70B durch den Maintainer; dann (a) Default auf OpenAI-Wire-Slug (ADR 0033 aktualisieren) oder (b) default_model croakt wie Replicate.
+
+2026-12-15 00:08 core-ticketabbau (2026-12-15 triage): Needs a live Hermes-4-70B call by the maintainer, then (a) default to an OpenAI-wire slug (ADR 0033 update) or (b) default_model croaks like Replicate.
