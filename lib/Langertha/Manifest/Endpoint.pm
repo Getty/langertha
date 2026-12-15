@@ -55,7 +55,9 @@ L</is_known_dialect>, a separate question from validity.
 =attr base_url
 
 C<http>/C<https> URL; exactly what a Langertha engine of this dialect takes
-as C<url> (the dialect decides which path it appends). Printable ASCII,
+as C<url> (the dialect decides which path it appends). It is data from the
+manifest's publisher: an engine built with it needs an explicit C<api_key>
+(see L<Langertha::Manifest::Builder/engine_class_for_dialect>). Printable ASCII,
 never carries userinfo, a query string or a fragment. This keeps the usual
 credential carriers out of a published URL; it is best effort — a secret
 embedded in the path itself cannot be told apart from a real path.

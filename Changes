@@ -106,6 +106,13 @@ Revision history for Langertha
       instance: for the url it was built with); builtin_url answers on the
       class and on an instance.
 
+    - A url that comes from data (a provider manifest, a project file) is
+      not moved by the environment, so an engine built with only that url
+      still reads its legacy LANGERTHA_<NAME>_API_KEY and sends it there.
+      Pass api_key explicitly, the key meant for that host or undef; the
+      POD of Langertha::Manifest::Builder engine_class_for_dialect says
+      so.
+
     - Requires YAML::PP 0.026.
 
     - A missing API key, and the key warnings of api_key_from_env, name the

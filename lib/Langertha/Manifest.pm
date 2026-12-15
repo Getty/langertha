@@ -44,6 +44,11 @@ trust, aliases and secret binding belong to the client (langertha-raider),
 publishing to the servers (langertha-knarr, langertha-skeid). Core does no
 network I/O here.
 
+Building an engine from a manifest endpoint: its C<base_url> is data, not the
+caller's own choice, so pass C<api_key> explicitly (the key meant for that
+host, or C<undef>), never rely on the environment; see
+L<Langertha::Manifest::Builder/engine_class_for_dialect>.
+
 Schema version 1 carries exactly: C<schema_version> (C<1>), C<kind>
 (C<langertha-provider>), C<provider_id>, C<issuer>, C<endpoints>, C<auth>,
 C<models> and C<extensions>. Validation is strict:

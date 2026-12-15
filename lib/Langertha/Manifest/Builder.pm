@@ -280,6 +280,7 @@ sub engine_class_for_dialect {
 =method engine_class_for_dialect
 
     my $engine_class = Langertha::Manifest::Builder->engine_class_for_dialect('openai-chat');
+    # $key is the key meant for THAT host, or undef for none
     my $engine = $engine_class->new( url => $endpoint->base_url, api_key => $key );
 
 The inverse of L</dialect_for_engine>: the generic engine class that speaks
@@ -297,6 +298,16 @@ L<Langertha::Engine::Ollama>, C<aki> L<Langertha::Engine::AKI> and
 C<lmstudio> L<Langertha::Engine::LMStudio>. Every dialect of
 L<Langertha::Manifest::Endpoint/known_dialects> has a class, and a test holds
 the round trip: C<dialect_for_engine> of that class gives the dialect back.
+
+B<Pass C<api_key> explicitly.> A C<base_url> that comes from data (a manifest,
+a project file, anything the caller did not type) must not receive a key by
+accident: a constructor C<url> never counts as moved (see
+L<Langertha::Role::Configured/url_is_moved>), so an engine built with only
+C<url> still reads its own C<LANGERTHA_E<lt>NAMEE<gt>_API_KEY> and sends it to
+the manifest's host. Give C<api_key> the key meant for that host, or C<undef>
+for none (C<api_key =E<gt> undef> switches the environment read off). A key
+goes only to a host the user named; for a url that comes from the environment or
+a configuration file ask C<Class-E<gt>url_is_moved> first.
 
 =cut
 
