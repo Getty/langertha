@@ -1,0 +1,32 @@
+---
+claimed_at: 2026-12-15T08:07:56Z
+claimed_by: core-ticketabbau
+class: standard
+completed: 2026-12-15T08:07:56Z
+created: 2026-12-15T06:28:55Z
+id: 497
+priority: medium
+started: 2026-12-15T06:30:07Z
+status: done
+tags:
+- security
+- config
+- '0.600'
+title: AKI->openai / AKI->anthropic hand a key meant for a moved parent url on to
+  the face's built-in aki.io url
+updated: 2026-12-15T08:07:56Z
+---
+
+Drift found while fixing k490. When the parent Engine::AKI url is moved (LANGERTHA_ENGINE_AKI_URL or its engine.base_url) its key is the new-style LANGERTHA_ENGINE_AKI_API_KEY meant for that proxy; AKI->openai / ->anthropic (via _face_api_key) still pass it to an AKIOpenAI / AKIAnthropic face whose own url is the built-in one, so a key the user named for the proxy goes to aki.io. Coordinator line (Getty, raider k237): a key goes only to a host the user named explicitly. Fix: in _face_api_key also leave the parent key out when the parent url is moved ($self->url_is_moved) and the caller gave no url for the face; the face then reads its own variables. Red test: parent ENV-moved url + LANGERTHA_ENGINE_AKI_API_KEY sentinel, face built-in url: the sentinel never reaches aki.io in the built request; controls as in k490.
+
+2026-12-15 06:34 Fixed in worktree k490 (branch fix/k490-k491-key-host): Engine/AKI.pm _face_api_key also returns no key when $self->url_is_moved and the caller passed no url for the face. Red first: t/15_config_aki_faces_key.t k497 block, 16 subtests red (Authorization: Bearer <sentinel> on POST https://aki.io/openai/v1), controls (caller url, caller api_key, LANGERTHA_ENGINE_AKI_URL = built-in) green. Fix -> 62/62 green; sabotage (drop the line) -> 16 red again. POD of openai/anthropic updated.
+
+2026-12-15 06:54 Done in worktree .claude/worktrees/k490 (branch fix/k490-k491-key-host), uncommitted, on top of k490/k491. Red->green->sabotage verified, targeted maint/test (t/00_* t/15_* t/20_* t/25_aki t/28_aki t/50_* t/97_config_* t/10_openapi_spec_class t/79_*): 41 files, 7502 tests PASS (skips: t/00_minimum_perl 2x no META.json in a git checkout, t/97_config_files 1x root-only). perlcritic clean; podchecker only same-kind findings as HEAD (=method/=attr directives, PodWeaver links); DZIL_DOCKER_API_SKIP=1 dzil build OK, dzil clean done. New test files untracked: must be git-added at commit.
+
+2026-12-15 07:15 Review (langertha-reviewer): the ENV/file-moved parent is fixed (red on base 16, green). IMPORTANT, reproduced: a parent url passed to the constructor still hands its key to aki.io. AKI->new(url => 'https://proxy.example.invalid', api_key => 'sk-PROXY')->openai builds POST https://aki.io/openai/v1/chat/completions with 'Bearer sk-PROXY' (->anthropic the same, x-api-key). The k497 reasoning ('its key was named for that url, not for aki.io') applies equally, but _face_api_key asks url_is_moved, which never counts a constructor url. This was already so in 0.506. Fix, or record a decision: leave the parent key out unless exists $args->{url} or the parent url canonically equals its builtin_url (plus a test and an Upgrading line), or name the exclusion in the ADR 0043 Update, item 1. Minor: ADR item 1 says 'unless the caller passes api_key or a url', which reads as if a caller api_key lets the AKI key through; it replaces it. Branch verdict: With fixes. maint/test: PASS 303 files, 16913 tests; 14 live t/8x skipped (TEST_LANGERTHA_LIVE unset), t/00_minimum_perl 2 skipped (git checkout), t/97_config_files 1 skipped (root only).
+
+2026-12-15 07:24 Review fix (constructor url): AKI->new(url => proxy, api_key => K)->openai/->anthropic sent K to aki.io (Bearer / x-api-key). _face_api_key now hands the native key to the face's built-in url only when the native url canonically equals AKI's builtin_url (new private _url_is_builtin, uses Role::Configured _canonical_url: scheme/host case, default port, trailing slash) or the caller passes url for the face; this replaces the url_is_moved-only check and covers ENV/file moves too. Face-side k490 rule and explicit api_key unchanged. Tests: t/15_config_aki_faces_key.t +block (proxy url: face croaks / sends LANGERTHA_AKI_API_KEY, never the proxy key; caller url and api_key; controls https://aki.io, trailing slash, upper case, :443 keep the key) - red before (Bearer sk-SENTINEL to aki.io/openai/v1), 78 green after; sabotage (old condition back) -> 4 subtests red. AKI POD for openai/anthropic adjusted (constructor url; croak text no longer promised to name LANGERTHA_ENGINE_AKIOPENAI_API_KEY). Changes: Upgrading-from-0.506 sentence + later AKI sentence now says 'is https://aki.io'.
+
+2026-12-15 07:47 Re-review (reviewer): AKI constructor-url leak fixed (_face_api_key + _url_is_builtin). New asserts red against the code without the _url_is_builtin gate (4 constructor-url subtests + env/file-moved-parent subtests); the canonical controls fail on a plain eq. ADDRESSED. Verdict for the wave: ready to merge, with one wording nit in ADR 0043 Update point 1.
+
+2026-12-15 08:07 Committed d6ab1a8, docs 574a746; on main
