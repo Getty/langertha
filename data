@@ -1,0 +1,22 @@
+---
+class: standard
+created: 2026-12-01T05:44:14Z
+id: 441
+priority: low
+started: 2026-12-15T10:23:55Z
+status: review
+tags:
+- tests
+- moment
+title: 't/47: pin 13- and 14-digit bare integers (milliseconds) and compact digit
+  stamps, or decide'
+updated: 2026-12-15T13:07:21Z
+---
+
+From the doc review: Moment->from_wire reads 13 digits and more as a millisecond epoch (Moment.pm:182). 1786442700000 gives 2026-08-11T10:05:00Z; a compact stamp such as 20260811100500 lands in year 2612, age_seconds 0, is_expired never true. The POD and ADR 0017 now say so, but t/47_gemini_cached_content_timestamps.t only pins the three small values (3600, 2026, 20260811). Pin the 13/14-digit cases or decide that CachedContent should refuse bare integers from the wire.
+
+2026-12-15 10:26 Pinned documented behavior in t/47_gemini_cached_content_timestamps.t (new subtest: 13-digit ms epoch, 1e12 threshold, 12-digit stays seconds, 999999999999 no instant, compact 20260811100500 -> age 0 / never expired). Sabotage on a lib copy (threshold 1e13 and 1e11) turns it red. Option left open (orchestrator, not maintainer decision): CachedContent could refuse bare integers from the wire instead of passing them to Moment.
+
+t/47 pins 13/14-digit integers; red under Moment threshold sabotage, green in tree
+
+2026-12-15 13:07 Review (langertha-reviewer) batch tests-batch (k441, k452c, k426): NOT ready, with fixes. k441 + k426 fine. Important: k452(c) LocalHTTPDaemon import skips the whole file on MSWin32, but five callers use the daemon only in one SKIP block or subtest and run their other tests on Windows on purpose (t/95_image_cli.t says so in its image_server comment; also t/70_transcription_response.t, t/78_content_image_wires.t, t/44_response_decode_limits.t, t/47_image_url_scheme.t). They lose all Windows coverage. Fix: use Test::LocalHTTPDaemon (); in those five (empty list skips import), or make the file skip opt-in. Minor: start() uses die, not croak. Suite: accepted the 12:16 run (PASS 305 files, 16986 tests, 14 live t/8x files skipped, 3 tests skipped); no non-.claude file newer than the log. Touched tests re-run green. After the fix, the five files need a re-run.
