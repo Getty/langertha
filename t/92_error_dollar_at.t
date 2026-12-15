@@ -7,7 +7,7 @@ use Test2::Bundle::More;
 use HTTP::Request;
 use HTTP::Response;
 use JSON::MaybeXS;
-use Scalar::Util qw( refaddr );
+use Scalar::Util qw( refaddr blessed );
 
 use Langertha::Error;
 use Langertha::Moment;
@@ -84,6 +84,18 @@ subtest 'the table covers every public method' => sub {
   is_deeply( \@public, [], 'no public method of Langertha::Error is left out' );
 };
 
+# LWP stamps every response it hands out with a Client-Date of the current
+# second, so two raises of the same failure can differ in that one header
+# when they straddle a second boundary. Drop it from the HTTP::Response a
+# result holds (also inside an array), so the comparison asks whether it is
+# the same response and not what time it was made.
+sub without_client_date {
+  my ($value) = @_;
+  if ( ref $value eq 'ARRAY' ) { without_client_date($_) for @$value }
+  elsif ( blessed($value) && $value->isa('HTTP::Response') ) { $value->remove_header('Client-Date') }
+  return $value;
+}
+
 # Raises with $raise, then runs $call while $@ holds the error (no eval of
 # its own around the call, which would clear $@ first). Returns what $call
 # gave, what it died with, and the refaddr of $@ before and after.
@@ -93,7 +105,7 @@ sub on_dollar_at {
   my $ok = eval {
     eval { $raise->(); 1 } and die "the source did not fail\n";
     $out{before} = refaddr $@;
-    $out{got}    = [ $call->() ];
+    $out{got}    = without_client_date( [ $call->() ] );
     $out{after}  = refaddr $@;
     $out{ref}    = ref $@;
     1;
@@ -105,7 +117,7 @@ sub on_dollar_at {
 sub expected_of {
   my ( $raise, $method, @args ) = @_;
   my $error = eval { $raise->(); 1 } ? undef : $@;
-  return [ $error->$method(@args) ];
+  return without_client_date( [ $error->$method(@args) ] );
 }
 
 for my $source ( sort keys %SOURCES ) {
