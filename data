@@ -1,0 +1,25 @@
+---
+class: standard
+created: 2026-11-05T00:47:01Z
+id: 390
+priority: low
+started: 2026-12-15T12:27:06Z
+status: review
+tags:
+- docker
+- release
+title: 'Dockerfile: cpm deprecated flags + unpinned cpm from GitHub main'
+updated: 2026-12-15T12:48:32Z
+---
+
+Found while debugging the 0.505 Docker build failure (root cause was .dockerignore excluding META.*, fixed separately).
+
+- The Dockerfile fetches cpm from https://raw.githubusercontent.com/skaji/cpm/main/cpm, unpinned. Since 2026-10-22 that is the self-contained cpm v1.1.6; a future change on main can break the image build without any change here. Consider pinning a tag (e.g. .../skaji/cpm/v1.1.6/cpm) or verifying it.
+- cpm 1.1.6 reports --with-recommends and --without-test as deprecated ("use --top-level-phase and/or --top-level-relationship instead"). Still working today. Replacement: --top-level-relationship requires,recommends --top-level-phase configure,build,runtime.
+- langertha-raider has the same Dockerfile block (cross-repo: its own board).
+
+2026-12-15 10:14 Raider part filed on the langertha-raider board as k250 (2026-12-15).
+
+2026-12-15 12:46 Pinned cpm to tag v1.1.7 (newest, 2026-11-16, checked via git ls-remote; self-contained build) plus its sha256 (sha256sum -c in the RUN), as ARGs CPM_VERSION/CPM_SHA256. Replaced --with-recommends --without-test by --top-level-relationship requires,recommends --top-level-phase configure,build,runtime: checked against 'cpm help' of v1.1.7 (the deprecated flags' defaults: configure/build/runtime with, develop without, so the phase list matches the old selection). Not verified by a docker build (forbidden here); the image build verifies it at release. No Changes line (users see nothing).
+
+2026-12-15 12:48 Done: Dockerfile pins cpm v1.1.7 by tag + sha256, flags replaced by --top-level-relationship requires,recommends --top-level-phase configure,build,runtime (checked against cpm v1.1.7 help). NOT verified by a docker build (forbidden); the release image build verifies it. No Changes line. File: Dockerfile only.
