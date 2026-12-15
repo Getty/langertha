@@ -1,0 +1,25 @@
+---
+claimed_at: 2026-12-15T09:12:25Z
+claimed_by: core-ticketabbau
+class: standard
+completed: 2026-12-15T09:12:16Z
+created: 2026-12-15T01:50:00Z
+id: 486
+priority: medium
+started: 2026-12-15T08:55:49Z
+status: done
+tags:
+- test
+- flaky
+title: 't/92_error_dollar_at.t is flaky: compares the Client-Date header across two
+  raises'
+updated: 2026-12-15T09:12:25Z
+---
+
+From the k446 re-review (2026-12-15): t/92_error_dollar_at.t compares a response's Client-Date header across two raises; when they land in different seconds the test fails (one full maint/test run failed on it; three solo runs passed). File unchanged since 5df9964. Fix: exclude or freeze Client-Date (and any other time-derived header) in the comparison.
+
+2026-12-15 08:56 Koordinator 2026-12-15: k486 goes onto main before the 0.600 release (CPAN smoker flake).
+
+2026-12-15 08:59 Fix in t/92_error_dollar_at.t: without_client_date drops LWP's Client-Date from HTTP::Response results before is_deeply (only $@->response was affected). Red shown with a ticking CORE::GLOBAL::time (failed 'response gives what it gives on a lexical' + 'both give the same'), green with it, 8x plain runs green, t/92_error_class + t/00_load green, perlcritic clean. No Changes entry (test-only).
+
+2026-12-15 09:12 Committed 40eb7b1 on main (ff); full suite green 304 files/16950 tests, only live t/8x skipped; t/92 5x green; dzil build ok
