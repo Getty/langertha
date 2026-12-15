@@ -1,0 +1,25 @@
+---
+claimed_at: 2026-12-15T13:37:35Z
+claimed_by: core-ticketabbau
+class: standard
+created: 2026-12-15T07:17:12Z
+id: 499
+priority: low
+started: 2026-12-15T10:43:57Z
+status: review
+tags:
+- bug
+- config
+title: Missing-key croak names the legacy variable when the engine's url is moved
+updated: 2026-12-15T13:37:35Z
+---
+
+Found in the k490-k494 review. When an engine url is moved (ENV or file) the legacy LANGERTHA_<NAME>_API_KEY is not honoured (ADR 0043), yet _build_api_key still says "requires LANGERTHA_<NAME>_API_KEY" when no key is found (e.g. AKI faces, OpenAI with LANGERTHA_ENGINE_OPENAI_URL). Done: the missing-key message names LANGERTHA_ENGINE_<NAME>_API_KEY when url_is_moved, regression test per path.
+
+2026-12-15 10:50 Cause: api_key_from_env returned undef when nothing was set, then each engine's _build_api_key croaked naming its legacy variable, also at a moved url. Fix in one place (Role::Configured::api_key_from_env): at a moved url (_url_is_foreign), required key, an engine with a legacy variable and no key set, it croaks itself (croak_at_caller) with '<Class> requires LANGERTHA_ENGINE_<NAME>_API_KEY or api_key set (the url comes from <source> and is not the engine's built-in url)'. Unmoved urls, constructor urls and optional keys unchanged. Config-only engines already named their own variable (wrapper in Config::own_engine_class), confirmed by test. Red: new t/15_config_moved_url_key_name.t failed for all 24 shipped required-key engines, file path and both AKI faces.
+
+2026-12-15 11:08 Done. lib/Langertha/Role/Configured.pm (api_key_from_env + its POD), new t/15_config_moved_url_key_name.t, Changes bullet 'An engine whose url the environment or an engine file moved...'. Test covers every shipped required-key engine with a built-in url (24) via LANGERTHA_ENGINE_<NAME>_URL incl. caller line, engine.base_url (OpenAI, AKIOpenAI), AKI->openai/anthropic via env and file, config-only engine moved and unmoved (already named its own variable: confirmed, unchanged), controls: unmoved/builtin-env/constructor url keep the old text, Ollama optional key no croak. Red before fix (all moved paths), green after; sabotage: dropping the _url_is_foreign guard turns the 3 'old message' controls red. k467 not touched. Proposed commit: 'Role/Configured: a moved url without a key names LANGERTHA_ENGINE_<NAME>_API_KEY (k499)'.
+
+2026-12-15 13:24 Review (langertha-reviewer) of candidate D, worktree config-batch (k499 + k500 + k487) on 290d05a: ready for commit WITH FIX - stage the three untracked tests by name (t/15_config_moved_url_key_name.t, t/15_config_refused_file_location.t, t/97_config_error_escapes.t); dzil build confirmed none of them ships while untracked. maint/test: PASS 307 files, 17206 tests, 14 files skipped (t/8x live, no TEST_LANGERTHA_LIVE), 3 tests skipped (t/00_minimum_perl no META.json x2, t/97_config_files root-only). perlcritic clean; DZIL_DOCKER_API_SKIP=1 dzil build OK (Changes with \x{e8} builds), dzil clean done. Code matches the cards. Minor only: Config::_parse_yaml repeats Config::Engine::_escaped's regex instead of calling it; config_dir 'must be an absolute path' croak still at Config.pm (worker-noted, follow-up card candidate).
+
+2026-12-15 13:37 committed on branch fix/post-0600-config-messages as cfc4803; lands when main thaws
