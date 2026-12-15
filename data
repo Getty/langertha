@@ -1,0 +1,19 @@
+---
+class: standard
+created: 2026-11-08T06:30:16Z
+id: 415
+priority: low
+started: 2026-12-15T12:00:29Z
+status: review
+tags:
+- otel
+- observability
+title: 'Plugin::OTel: a tool-loop error in a 200 body closes the span as success'
+updated: 2026-12-15T12:24:54Z
+---
+
+From the k407 review: in the tool loop, tool_loop_response croaks on an {error:{...}} 200 body only after all after-hooks ran, so no plugin gets plugin_llm_call_failed; OTel closes the span without error status and Langfuse records a normal generation while the caller gets an exception. Option: OTel after-hook sets status ERROR itself from a raw {error} body or $call->{http_response} via _provider_error_code.
+
+2026-12-15 12:24 Options. A (built): a shared Role::TracePlugin::_read_llm_data reads the hook's data through $engine->tool_loop_response under local $@; when that croaks, Plugin::OTel marks the chat span ERROR (error.type from the provider code, status message only with capture_content, same helper as plugin_llm_call_failed) and Plugin::Langfuse sets the generation to level ERROR + statusMessage (first line, 1000 chars). No extra plugin_llm_call_failed: each plugin hears of the call once (ADR 0028), Chat's FAILED CALLS POD and t/46 stay true. B: Chat's _tool_loop_reply_f reads the body before the after-hooks so an error body fires call_failed like simple_chat -- consistent, but changes the Chat POD, ADR 0028, t/46 and the raider loop; maintainer decision. C: fire call_failed after the hooks -- rejected, breaks 'once'. Recommendation: keep A; B only on the maintainer's word. Limitation of A: third-party plugins still see a successful after-hook. Bug found and fixed on the way: Plugin::Langfuse's _generation_details passed the hook's own body to response_text_content / response_tool_calls / ToolCall->extract('openai'), which autovivify 'choices'; with Plugin::Langfuse attached the tool loop then swallowed the body error and returned ''. It now reads a JSON copy. Drift (wire-worker lane, affects raider too): those readers autovivify 'choices' on a body without one -- worth its own card. Test t/94_plugin_trace_body_error.t (both tool loops, first and second reply, capture_content, plain reply). Sabotage: dropping the OTel status call fails 5 subtests, dropping the Langfuse level fails 4, reading the body uncopied fails 5 (the call stops dying). ADR 0028 / 0041 Update for the orchestrator: trace plugins record a tool-loop body error from the after-hook.
+
+Ready for review; commit-ready in worktree plugins-batch, one commit per card (k409 before k415, both touch Plugin/OTel.pm).
