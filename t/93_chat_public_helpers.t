@@ -50,8 +50,10 @@ for my $old ( sort keys %renamed ) {
   my $method = $role_meta->get_method($new);
   is( $method && $method->original_package_name, $home, "$new is defined in $home" );
   ( my $file = "$home.pm" ) =~ s{::}{/}g;
-  like( path( $INC{$file} )->slurp_utf8, qr/^=method \Q$new\E$/m,
-    "$new is documented with =method in $home" );
+  # The checkout holds "=method NAME"; the built dist (what smokers test) holds
+  # the "=head2 NAME" Pod::Weaver turned it into. Either is the documented name.
+  like( path( $INC{$file} )->slurp_utf8, qr/^=(?:method|head2) \Q$new\E$/m,
+    "$new is documented as a method in $home" );
 }
 
 for my $role (qw( Langertha::Role::Warnings Langertha::Role::ChatControls Langertha::Role::ContentBlocks )) {

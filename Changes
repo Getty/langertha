@@ -302,7 +302,8 @@ Revision history for Langertha
       IO::Async::SSL, the langertha_image CLI test sets a UTF-8 locale
       only where one exists, the OTLP tests no longer assume 64-bit
       integers, and the OTel flush test does not count IO::Socket::IP's
-      own warnings.
+      own warnings. The chat helper POD test also finds a method in a
+      built dist, where Pod::Weaver has turned =method into =head2.
 
 0.506     2026-12-09 21:50:47Z
 
