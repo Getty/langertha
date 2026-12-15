@@ -1,0 +1,21 @@
+---
+block_reason: 'Decision: does Langertha::Error give up its byte-identical text (ADR
+  0042) to report the caller''s line? My recommendation (orchestrator): yes, option
+  (a), with an ADR 0042 Update, since the internal line helps nobody.'
+blocked: true
+class: standard
+created: 2026-12-15T11:59:31Z
+id: 507
+priority: low
+status: backlog
+tags:
+- errors
+- diagnostics
+title: Langertha::Error->throw reports an internal Langertha line instead of the caller's
+  line
+updated: 2026-12-15T14:07:02Z
+---
+
+Seen in k502 (2026-12-15), pre-existing: a Langertha::Error thrown from the sync methods stringifies with an internal location (e.g. Role/OpenAICompatible.pm line 603) instead of the line of the caller that called simple_chat & co. Config croaks (k477/k500) and moved-helper warnings already go through Langertha::Config->croak_at_caller. Caution: ADR 0042 pins that the Error stringifies byte-identically to the old text, which also carried an internal line; changing the location changes the text. Options: (a) throw at the caller line (skip Langertha:: frames) and record it in ADR 0042; (b) leave it. Needs a decision on the byte-identity promise.
+
+2026-12-15 14:07 Related, from the k502 review (2026-12-15): for a chunked body cut off on the sync fallback, the _f error text ends with Net::HTTP's own file and line (from the X-Died text, kept by _rethrow_transport), while the synchronous methods name the caller's line; ->message is the same on both. Same family as this card; decide together.
