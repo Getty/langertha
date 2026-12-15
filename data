@@ -1,0 +1,21 @@
+---
+class: standard
+created: 2026-12-15T13:42:57Z
+id: 512
+priority: low
+started: 2026-12-15T13:43:26Z
+status: review
+tags:
+- config
+- cli
+- errors
+title: 'langertha config update: a probed catalogue refused by the schema croaks at
+  Config/Update.pm'
+updated: 2026-12-15T13:55:53Z
+---
+
+Found in k510 (2026-12-15). Langertha::Config::Update::write_generated calls Config::Engine validate_layer directly, so a probed catalogue that the schema refuses croaks at lib/Langertha/Config/Update.pm line 155, and Update.pm croaks with plain croak elsewhere. For the CLI (bin/langertha config update) the internal line is noise; for a library caller it points to the wrong place. Done: decide where these croaks should point (caller via croak_at_caller, or a CLI-level message without a Perl line) and pin it with a test. Lands after the config batch (branch fix/post-0600-config-messages).
+
+2026-12-15 13:43 Taken up in worktree config-batch (branch fix/post-0600-config-messages), next to the uncommitted k510. Choice for k512 (mine): croak_at_caller, as k500/k510 did.
+
+Done (uncommitted, worktree config-batch; lands after k511: it uses k511's use Langertha::Config in Config::Engine). Config::Engine validate_layer croaks through Langertha::Config->croak_at_caller (so Update.pm line 155 is gone for every caller); load_file's k500 local-Carp::Internal workaround and its stale comment removed (now redundant). Every croak in Config::Update goes through croak_at_caller, text unchanged; unused Carp import dropped. Red before: only the validate_layer site (Update.pm line 155); the plain croaks already named a direct caller's line since Carp skips one package - converted for consistency and for callers behind Langertha frames, now pinned. CLI: bin/langertha fail() strips ' at FILE line N.' as before, so stderr is byte-identical (pinned for the schema refusal: 'langertha: Langertha::Config: <target>: models.bad\x{9}id: must not contain control characters'). Test: t/97_config_update_error_location.t (catalogue x3, write_generated schema refusal / read-back refusal / cannot create, update without config dir, CLI). Same targeted run PASS 66 files, 9206 tests. Changes bullet added (Config::Update croaks at your line, CLI prints the same).
