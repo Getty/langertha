@@ -1,0 +1,21 @@
+---
+block_reason: 'Decision: should ''langertha config update'' refuse the in-process
+  engines (Mock, Virtual)? Options: (a) refuse in one line, exit 1, nothing written;
+  (b) keep writing, document it as harmless. Recommendation (mine, not the maintainer''s):
+  (a), these engines have no provider catalogue, and a generated file for them only
+  misleads.'
+blocked: true
+class: standard
+created: 2026-12-15T14:15:08Z
+id: 514
+priority: low
+status: backlog
+tags:
+- cli
+- config
+title: langertha config update Mock / Virtual writes generated files for the in-process
+  engines
+updated: 2026-12-15T14:15:22Z
+---
+
+Found in k513 (2026-12-15): langertha config update Mock and langertha config update Virtual succeed and write generated/mock.yaml and generated/virtual.yaml, although these engines have no provider catalogue to learn from. Done: decide whether config update refuses engines without a model listing / without a network (one line, exit 1) or whether writing is harmless and documented; pin it with a CLI test.
