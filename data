@@ -1,0 +1,21 @@
+---
+class: standard
+created: 2026-12-15T09:41:48Z
+id: 503
+priority: low
+started: 2026-12-15T11:28:30Z
+status: review
+tags:
+- transport
+- async
+- test
+title: 't/47 cut-short image: Net::Async::HTTP fetch runs into the 10 s timeout instead
+  of seeing the close'
+updated: 2026-12-15T11:57:22Z
+---
+
+Seen while adding the k455 row to t/47_image_fetch_limits.t: against the test daemon path that sends Content-Length 500, Connection: close and 12 body bytes, ensure_base64_f on the Net::Async::HTTP backend hangs until the test timeout (10 s, fetch not abandoned) instead of failing with Connection closed while awaiting body. Not yet clear whether the daemon keeps the socket open (test artifact) or Net::Async::HTTP misses the close. Done: root cause named; if it is core or NAH, the async image fetch fails promptly like the sync shim, with a t/47 row.
+
+2026-12-15 11:37 Root cause: test artifact in Test::LocalHTTPDaemon, not core and not Net::Async::HTTP. t/47 runs the daemon with keep_alive => 1; its connection child loops on get_request after writing a raw response, so the socket stays ESTABLISHED (ss showed the child holding 127.0.0.1:port <-> client) although the response says Connection: close. NAH sends a keep-alive request and correctly waits for the 488 missing bytes. LWP only saw EOF because it sends Connection: close itself, which makes HTTP::Daemon stop. Minimal IO::Async script against the same raw response: keep_alive mode -> pending until timeout; default mode -> 'Connection closed while awaiting body' (category http) in 0 s. Fix: the keep-alive child ends the connection after a response (raw or HTTP::Response) that carries Connection: close; t/45_local_http_daemon.t pins it (red 'no hang-up' before, green after, red again with the line sabotaged); the t/47 cut-short row now runs on Net::Async::HTTP too (red: 'test timeout: fetch not abandoned').
+
+2026-12-15 11:57 Done. Cause: test artifact, Test::LocalHTTPDaemon keep-alive child kept the socket open after a raw Connection: close response; NAH waited correctly. Fix: t/lib/Test/LocalHTTPDaemon.pm ends the connection after a response (raw or HTTP::Response) carrying Connection: close. Tests: t/45_local_http_daemon.t (two red-first subtests + a keep-alive control), t/47 cut-short row now runs on Net::Async::HTTP (red: test timeout). Sabotage of the 'last if _says_close' line turns both red. No lib change, no Changes entry (test-only). Targeted maint/test green.
