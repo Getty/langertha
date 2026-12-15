@@ -26,6 +26,12 @@ my $json = JSON::MaybeXS->new( utf8 => 1, canonical => 1 );
 # that streams sees them arrive one by one, and one that buffers sees one blob.
 my @DELTAS    = ( 'Hel', 'lo ', 'world' );
 my $PAUSE     = 0.2;
+my $GZIP = do {
+  require IO::Compress::Gzip;
+  my $plain = 'hello gzip ' x 20;
+  IO::Compress::Gzip::gzip( \$plain => \my $out ) or die 'gzip';
+  $out;
+};
 my $ERROR_BODY = $json->encode({ error => { message => 'Incorrect API key provided', type => 'invalid_request_error' } });
 
 sub sse_events {
@@ -67,6 +73,23 @@ my $server = Test::LocalHTTPDaemon->start(sub {
       return shift(@events) // '';
     });
   }
+  # k455: raw answers whose framing LWP reads without leaving a marker.
+  my %raw = (
+    '/cl/short'  => "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: 500\r\nConnection: close\r\n\r\nshort",
+    '/cl/full'   => "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello",
+    '/cl/500'    => "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\nContent-Length: 500\r\nConnection: close\r\n\r\n{\"error\":",
+    '/cl/204'    => "HTTP/1.1 204 No Content\r\nContent-Length: 10\r\nConnection: close\r\n\r\n",
+    '/cl/304'    => "HTTP/1.1 304 Not Modified\r\nContent-Length: 10\r\nConnection: close\r\n\r\n",
+    '/cl/empty'  => "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: 500\r\nConnection: close\r\n\r\n",
+    # Both framings: the chunked one is the one that counts (RFC 9112 6.3).
+    '/cl/both'   => "HTTP/1.1 200 OK\r\nContent-Length: 500\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+    '/cl/gzip'   => "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Encoding: gzip\r\nContent-Length: "
+      . length($GZIP) . "\r\nConnection: close\r\n\r\n$GZIP",
+    '/cl/gzipcut' => "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Encoding: gzip\r\nContent-Length: "
+      . length($GZIP) . "\r\nConnection: close\r\n\r\n" . substr( $GZIP, 0, 10 ),
+    '/cl/big'    => "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 20000\r\nConnection: close\r\n\r\n" . ( 'x' x 20000 ),
+  );
+  return $raw{$path} if exists $raw{$path};
   if ( $path =~ m{^/ok/} ) {
     my $body = eval { $json->decode( $request->content ) } || {};
     return sse_stream() if $body->{stream};
@@ -156,6 +179,92 @@ subtest 'I2: LWP aborting mid-body (read timeout, X-Died) fails the future' => s
   like( ( $future->failure )[0], qr/timeout/i, 'LWP abort reason propagated' );
   cmp_ok( scalar @{ $seen->{data} }, '>=', 1, 'the chunk before the stall was delivered' );
   is( $seen->{ends}, 0, 'no end-of-body signal after an aborted stream' );
+};
+
+# ---------------------------------------------------------------------------
+# k455: a body shorter than its Content-Length
+#
+# LWP (6.83, Net::HTTP 6.24) stops reading at EOF and hands back a 200 with
+# the bytes that came, no X-Died, no Client-Aborted. The shim compares the
+# Content-Length with what arrived and fails like Net::Async::HTTP ("Connection
+# closed while awaiting body", category http) on both paths; what is not cut
+# off must still resolve: a complete body, HEAD, 204, a chunked body that also
+# names a length, a gzip body (LWP keeps it encoded: the length is the one on
+# the wire), and a body LWP itself stopped and marked (max_size).
+# ---------------------------------------------------------------------------
+
+sub plain_through {
+  my ( $client, $method, $path ) = @_;
+  return $client->do_request( request => HTTP::Request->new( $method => "$base$path" ) );
+}
+
+subtest 'k455: a plain body cut off before its Content-Length fails' => sub {
+  for my $path (qw( /cl/short /cl/500 /cl/gzipcut )) {
+    my $future = plain_through( sync_client(), GET => $path );
+    ok( $future->is_failed, "$path: future failed instead of resolving the cut-off body" );
+    my ( $message, $category, $response, $request ) = $future->failure;
+    like( $message, qr/\AConnection closed while awaiting body \(\d+ of \d+ bytes of its Content-Length arrived\)\n\z/,
+      '... the Net::Async::HTTP text, with the counts' );
+    is( $category, 'http', '... category http' );
+    isa_ok( $response, 'HTTP::Response' );
+    isa_ok( $request, 'HTTP::Request' );
+  }
+  my ($message) = plain_through( sync_client(), GET => '/cl/short' )->failure;
+  like( $message, qr/\(5 of 500 bytes/, 'the counts are the received and the announced length' );
+};
+
+subtest 'k455: a stream cut off before its Content-Length fails without an end signal' => sub {
+  my ( $future, $seen ) = stream_through( sync_client(), "$base/cl/short" );
+  ok( $future->is_failed, 'future failed' );
+  like( ( $future->failure )[0], qr/\AConnection closed while awaiting body \(5 of 500 bytes/, 'the text' );
+  is( ( $future->failure )[1], 'http', 'category http' );
+  is( join( '', @{ $seen->{data} } ), 'short', 'the bytes that came were delivered' );
+  is( $seen->{ends}, 0, 'no end-of-body signal' );
+
+  is( scalar @{ $seen->{headers} }, 1, 'on_header called once' );
+
+  # LWP runs no content callback for these: the shim still hands the caller
+  # the headers and the bytes that came before it fails, as Net::Async::HTTP
+  # does (k455 review: the caller reads the status and rate limit there).
+  for my $case ( [ '/cl/500', 500, '{"error":', 'a non-2xx (LWP accumulated it)' ],
+    [ '/cl/empty', 200, '', 'a 200 with no byte of its body' ] ) {
+    my ( $path, $code, $body, $name ) = @$case;
+    ( $future, $seen ) = stream_through( sync_client(), "$base$path" );
+    ok( $future->is_failed, "$name cut off fails too" );
+    like( ( $future->failure )[0], qr/\AConnection closed while awaiting body \(\d+ of 500 bytes/, '... the text' );
+    is( scalar @{ $seen->{headers} }, 1, '... after on_header was called once' );
+    is( $seen->{headers}[0] && $seen->{headers}[0]->code, $code, "... with the $code response" );
+    is( join( '', @{ $seen->{data} } ), $body, '... and the bytes that came were delivered' );
+    is( $seen->{ends}, 0, '... no end-of-body signal' );
+  }
+};
+
+subtest 'k455: what is not cut off still resolves' => sub {
+  my %want = ( '/cl/full' => 'hello', '/cl/both' => 'hello', '/cl/gzip' => 'hello gzip ' x 20,
+    '/cl/big' => 'x' x 20000 );
+  for my $path ( sort keys %want ) {
+    my $future = plain_through( sync_client(), GET => $path );
+    ok( $future->is_done, "$path resolves" ) or diag( scalar $future->failure );
+    is( $future->is_done && $future->get->decoded_content, $want{$path}, '... with the whole body' );
+    my ( $stream, $seen ) = stream_through( sync_client(), "$base$path" );
+    ok( $stream->is_done, "$path resolves as a stream" ) or diag( scalar $stream->failure );
+    is( $seen->{ends}, 1, '... with the end-of-body signal' );
+  }
+  ok( plain_through( sync_client(), HEAD => '/cl/full' )->is_done, 'HEAD: a Content-Length without a body' );
+  my $no_content = plain_through( sync_client(), GET => '/cl/204' );
+  ok( $no_content->is_done, '204: a Content-Length without a body' );
+  my ( $stream, $seen ) = stream_through( sync_client(), "$base/cl/204" );
+  ok( $stream->is_done, '204 as a stream' );
+  ok( plain_through( sync_client(), GET => '/cl/304' )->is_done, '304: a Content-Length without a body' );
+  ( $stream, $seen ) = stream_through( sync_client(), "$base/cl/304" );
+  ok( $stream->is_done, '304 as a stream' );
+
+  # A body LWP itself stopped (max_size) carries LWP's marker: resolved as
+  # before, the caller reads Client-Aborted.
+  my $capped = Langertha::Request::SyncHTTP->new( user_agent => LWP::UserAgent->new( timeout => 10, max_size => 100 ) );
+  my $future = plain_through( $capped, GET => '/cl/big' );
+  ok( $future->is_done, 'max_size: resolves' );
+  is( $future->is_done && $future->get->header('Client-Aborted'), 'max_size', '... with LWP\'s marker' );
 };
 
 # ---------------------------------------------------------------------------

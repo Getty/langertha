@@ -1,5 +1,5 @@
 #!/usr/bin/env perl
-# ABSTRACT: a request that gets no HTTP answer fails as a Langertha::Error of kind transport on both backends, text unchanged (karr k454)
+# ABSTRACT: a request that gets no (complete) HTTP answer fails as a Langertha::Error of kind transport on both backends (karr k454, k455)
 use strict;
 use warnings;
 use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
@@ -59,6 +59,23 @@ my $server = Test::LocalHTTPDaemon->start( sub {
     my $chunk = sub { sprintf( "%x\r\n%s\r\n", length $_[0], $_[0] ) };
     return "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n"
       . "Connection: close\r\n\r\n" . $chunk->($c1) . $chunk->($c2);
+  }
+  # A stream framed by Content-Length whose connection closes after two
+  # events, long before the length it announced (k455).
+  if ( $path =~ m{^/dropstreamcl/} ) {
+    return "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: 5000\r\n"
+      . "Connection: close\r\n\r\n$c1$c2";
+  }
+  # A 429 and a 200 whose connection closes before the Content-Length they
+  # announced (the 200 before its first byte): the headers, rate limit
+  # included, arrived all the same (k455 review).
+  if ( $path =~ m{^/ratelimitcut/} ) {
+    return "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nContent-Length: 500\r\n"
+      . "x-ratelimit-remaining-requests: 0\r\nConnection: close\r\n\r\n{\"error\":";
+  }
+  if ( $path =~ m{^/emptycut/} ) {
+    return "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: 500\r\n"
+      . "x-ratelimit-remaining-requests: 0\r\nConnection: close\r\n\r\n";
   }
   # A plain body shorter than its Content-Length.
   if ( $path =~ m{^/dropbody/} ) {
@@ -237,15 +254,38 @@ SKIP: {
   is_transport( 'Net::Async::HTTP: a plain body cut off', engine( 'nahttp', "$base/dropbody/v1" )->chat_f(@msg),
     retryable => 1, category => 'http', message => 'Connection closed while awaiting body' );
 }
-{
-  # LWP does not notice a body shorter than its Content-Length: the sync
-  # backend reads what came and fails on it as a broken answer, not as a
-  # transport failure (a gap of LWP, recorded here, not hidden).
-  my $f = engine( 'sync', "$base/dropbody/v1" )->chat_f(@msg);
-  my ($err) = caught($f);
-  ok( blessed($err) && $err->isa('Langertha::Error'), 'sync: a plain body cut off is a Langertha::Error' );
-  like( "$err", qr/\ALangertha::Engine::OpenAI response is not valid JSON: \{"id":"x",/, '... "not valid JSON", as before' );
-  is( $err && $err->what, 'response', '... about the response (LWP saw a 200)' );
+# k455: LWP leaves no marker when the connection closes before the
+# Content-Length bytes arrived (a 200 with the bytes that came). The sync
+# backend compares the length itself and fails the way Net::Async::HTTP does,
+# instead of resolving: a cut-off JSON body is no longer "not valid JSON"
+# about a response, and a cut-off stream no longer ends as a success.
+is_transport( 'sync LWP: a plain body cut off', engine( 'sync', "$base/dropbody/v1" )->chat_f(@msg),
+  retryable => 1, category => 'http',
+  message => 'Connection closed while awaiting body (10 of 500 bytes of its Content-Length arrived)' );
+for my $backend ( $HAVE_NAHTTP ? 'nahttp' : (), 'sync' ) {
+  my @seen;
+  my $f = engine( $backend, "$base/dropstreamcl/v1" )->chat_stream_realtime_f( @msg,
+    chunk_callback => sub { push @seen, $_[0]->content } );
+  is_transport( "$backend: a Content-Length stream cut off after two events", $f,
+    retryable => 1, category => 'http', what => 'streaming request',
+    text => qr/\AConnection closed while awaiting body/,
+    more => sub { is_deeply( \@seen, [qw( one two )], '... after the chunks that did arrive' ) } );
+}
+# k455 review: the headers of a stream cut off before its Content-Length
+# reach the caller on Net::Async::HTTP, so they must on the sync backend too,
+# also when LWP never ran its content callback (a non-2xx, or no byte of the
+# body): the rate limit of a cut-off 429 is recorded before the failure (ADR
+# 0022, k300), and the failure stays the transport one.
+for my $backend ( $HAVE_NAHTTP ? 'nahttp' : (), 'sync' ) {
+  for my $case ( [ 'a 429', 'ratelimitcut' ], [ 'a 200 with no byte of its body', 'emptycut' ] ) {
+    my $engine = engine( $backend, "$base/$case->[1]/v1" );
+    is_transport( "$backend: $case->[0] stream cut off before its Content-Length",
+      $engine->chat_stream_realtime_f(@msg),
+      retryable => 1, category => 'http', what => 'streaming request',
+      text => qr/\AConnection closed while awaiting body/ );
+    ok( $engine->has_rate_limit, '... the rate limit of its headers was recorded' );
+    is( $engine->has_rate_limit && $engine->rate_limit->requests_remaining, 0, '... requests_remaining 0' );
+  }
 }
 
 # --- TLS verification fails ----------------------------------------------------
@@ -407,6 +447,8 @@ SKIP: {
     [ 'stall before the stream',     sub { $_[0]->( "$hang_base/v1" )->chat_stream_realtime_f(@msg) } ],
     [ 'stall inside the stream',     sub { $_[0]->( "$stall_base/v1" )->chat_stream_realtime_f(@msg) } ],
     [ 'stream cut off',              sub { $_[0]->( "$base/dropstream/v1" )->chat_stream_realtime_f(@msg) } ],
+    [ 'plain body cut off',          sub { $_[0]->( "$base/dropbody/v1" )->chat_f(@msg) } ],
+    [ 'Content-Length stream cut off', sub { $_[0]->( "$base/dropstreamcl/v1" )->chat_stream_realtime_f(@msg) } ],
     $tls_base ? [ 'TLS verification', sub { $_[0]->( "$tls_base/v1" )->chat_f(@msg) } ] : (),
   );
   for my $cause (@causes) {

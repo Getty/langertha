@@ -106,6 +106,10 @@ my $server = Test::LocalHTTPDaemon->start( sub {
     return "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: 20971521\r\n"
       . "Connection: close\r\n\r\nshort";
   }
+  if ( $path eq '/cut-short.png' ) {     # announces 500 bytes, closes after 12 (k455)
+    return "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: 500\r\n"
+      . "Connection: close\r\n\r\n" . substr( $PNG, 0, 12 );
+  }
   return HTTP::Response->new( 302, 'Found', [ Location => '/blocked.png' ], '' ) if $path eq '/to-blocked.png';
   return HTTP::Response->new( 302, 'Found', [ Location => '/small.png' ], '' )   if $path eq '/to-small.png';
   return HTTP::Response->new( 200, 'OK', $png, $PNG ) if $path eq '/blocked.png';
@@ -175,6 +179,19 @@ for my $name (@backends) {
 
   ( $b64, $err ) = fetch( $name, '/big.png', max_bytes => 0 );
   is $b64, encode_base64( 'x' x ( 2 * $CAP ), '' ), "$name: max_bytes => 0 removes the cap";
+}
+# --- A body cut short of its Content-Length (k455) ---
+# The sync LWP shim used to take the 12 bytes that arrived as the whole image
+# and store them; it now fails like Net::Async::HTTP does. Only this backend
+# is pinned: plain LWP and an injected plain-LWP client still keep the cut
+# body, and Net::Async::HTTP sits on this daemon's open connection until its
+# timeout instead of seeing the close.
+for my $name ('sync LWP shim') {
+  my ( $b64, $err, $img ) = fetch( $name, '/cut-short.png', max_bytes => $CAP );
+  ok !defined $b64, "$name: a body cut short of its Content-Length fails";
+  like $err, qr/\Aensure_base64: failed to fetch \Q$base\E\/cut-short\.png: .*Connection closed while awaiting body/,
+    '... as a transport failure';
+  ok !$img->has_base64, '... nothing stored';
 }
 # --- Download cap: the decoded size (k342) ---
 for my $name (@backends) {

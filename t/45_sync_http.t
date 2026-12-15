@@ -89,4 +89,37 @@ is($sfuture->get->code, 200, 'future resolves to the response');
   is($error_end, 1, 'end-of-body signalled once');
 }
 
+# k455 review: the Content-Length check is about a body cut off on the wire,
+# which only a response from the network can be (LWP marks it Client-Peer). A
+# user_agent that builds its responses itself (a mock, a replay) may carry a
+# Content-Length that does not match: resolved as before, on both paths.
+{
+  package MockStaleLengthUA;
+  use Moose;
+  sub request {
+    my ($self, $request, $content_cb) = @_;
+    my $response = HTTP::Response->new(200, 'OK',
+      [ 'Content-Type' => 'text/plain', 'Content-Length' => 500 ]);
+    if ($content_cb) { $content_cb->('short', $response) }
+    else             { $response->content('short') }
+    return $response;
+  }
+  __PACKAGE__->meta->make_immutable;
+}
+{
+  my $lclient = Langertha::Request::SyncHTTP->new( user_agent => MockStaleLengthUA->new );
+  my $plain = $lclient->do_request( request => HTTP::Request->new(GET => 'http://x/') );
+  ok($plain->is_done, 'no Client-Peer: a body shorter than its Content-Length resolves')
+    or diag(scalar $plain->failure);
+  is($plain->is_done && $plain->get->content, 'short', '... with the body');
+  my @lseen; my $lend = 0;
+  my $lstream = $lclient->do_request(
+    request   => HTTP::Request->new(GET => 'http://x/stream'),
+    on_header => sub { return sub { my ($data) = @_; defined $data ? push(@lseen, $data) : $lend++ } },
+  );
+  ok($lstream->is_done, '... and as a stream') or diag(scalar $lstream->failure);
+  is_deeply(\@lseen, ['short'], '... the chunk delivered');
+  is($lend, 1, '... with the end-of-body signal');
+}
+
 done_testing;

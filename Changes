@@ -56,6 +56,20 @@ Revision history for Langertha
       second failure value, and the failure holds no response or request
       details of its own. async_request_f is unchanged.
 
+    - On the synchronous LWP fallback of the _f methods (no
+      Net::Async::HTTP), a body that ends before its Content-Length fails
+      the request with the kind, category and retryability it has on
+      Net::Async::HTTP (kind "transport", category "http", retryable) and
+      Net::Async::HTTP's text followed by the byte count: "Connection
+      closed while awaiting body (N of M bytes of its Content-Length
+      arrived)". That holds for plain and streaming requests: a cut-off
+      answer is not read as "not valid JSON", a cut-off stream does not
+      end as if it were complete, and the status and rate limit of its
+      headers are still recorded. Only responses from the network are
+      checked, not ones a custom user_agent builds itself. A cut-off image in
+      the inline-image fetch fails the same way instead of being taken over
+      truncated.
+
     - Every streaming method (simple_chat_stream*, chat_stream*,
       execute_streaming_request, and those of Langertha::Chat) refuses
       with "... does not support streaming" when supports('streaming') is

@@ -472,6 +472,8 @@ synchronous fallback it B<resolves> with the 500 response LWP synthesizes
 (C<500 Can't connect ...>, header C<Client-Warning: Internal response>) — the
 future does not fail. Either way the call did not succeed, so always check
 C<is_success>; do not rely on a failed future alone to catch a dead endpoint.
+A body that ends before its C<Content-Length> B<fails> the future on both
+(C<Connection closed while awaiting body ...>, category C<http>).
 See ADR 0027 for the parity scope. This raw contract is the one place where
 a failure is the text plus a category as the failure values (C<< ($message,
 $category) = $f->failure >>); the engine's own C<_f> methods (C<chat_f>,
