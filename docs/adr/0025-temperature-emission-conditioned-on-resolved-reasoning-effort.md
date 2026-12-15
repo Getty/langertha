@@ -216,3 +216,13 @@ k250 "engine response_format replaced" warning):
 Verified offline: `t/76_drop_warning_location.t` (location on OpenAI temperature, Ollama native
 `tool_choice`, Gemini `parallel_tool_use`; once-vs-every-time counts),
 `t/79_kimi_temperature_gate.t` (parity assertion updated to the new frequency).
+
+## Update (k392 — the effort resolution is shared with the gpt-6 tools guard)
+
+The resolution of the effective effort (per-request value over the engine's, `thinking_enabled
+=> 0` counts as `none`, the model's server default when none is set) moved out of the temperature
+gate into two `Engine::OpenAI` helpers, `_resolved_reasoning_effort` and `_reasoning_active_at`,
+unchanged in logic; the k392 tools guard (ADR 0024 k392 Update) uses the same helpers. Side
+effect of the new gpt-6-luna / gpt-6-sol profile row (ADR 0023 k392 Update): with effort `none`
+these models keep a non-default temperature, as this ADR's "where the model accepts `none`" rule
+says.

@@ -537,3 +537,14 @@ reads the fields. It is checked when the file is loaded against what the seriali
 table clears `reasoning_effort` for a model, a `capabilities` rule is needed as well. The
 Gemini capability consolidation named in Consequences and Future work above is done: the
 generation branches are layer-3 rows now (ADR 0019 k446 Update).
+
+## Update (k392 — a gpt-6-luna / gpt-6-sol row ahead of the gpt-6 row)
+
+`gpt-6-luna` and `gpt-6-sol` (the base id plus an optional `-YYYY-MM-DD` snapshot, anchored at
+the end, so `gpt-6.1-sol`, `gpt-6-solar`, `gpt-6-luna-mini` and `gpt-6-sol-pro` stay on the gpt-6
+row) get their own row in front of the gpt-6 row: levels
+`none` .. `max`, `levels_by_wire` `openai` = `none` .. `xhigh` (`max` goes out on Responses only),
+`disable_form` `explicit_none` (`none` is sent as the literal value), reasoning models, no
+`default_reasoning_off` — OpenAI documents no reasoning-off default for them. Statements above
+that gpt-6 has no `none` now hold for `gpt-6-astra` and the point releases (`gpt-6.1-*`) only.
+Documentation-derived (OpenAI docs, re-validated 2026-12-09), not live-verified.

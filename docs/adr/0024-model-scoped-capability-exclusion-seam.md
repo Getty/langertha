@@ -265,3 +265,30 @@ The ADR 0005 forced-tool rewrite in `chat_f` does not share the bug: it sets a p
 `response_format`, which then wins over the engine attribute on the wire and in the guard alike.
 It does overwrite a `response_format` the caller also passed (per request or on the engine)
 without a word — a separate question, not changed here.
+
+## Update (k392 — an effort-aware tools rule deliberately lives in the request builders, not here)
+
+`Engine::OpenAI` refuses Chat Completions tools on `gpt-6-astra` / `gpt-6.1-sol` (pointing to
+`Engine::OpenAIResponses`) and on `gpt-6-luna` / `gpt-6-sol` unless the resolved effort is `none`.
+That rule is not a `model_capability_exclusions` row, for two reasons: the exclusion rules do not
+see the resolved reasoning effort, and `chat_with_tools_f` never consults the exclusions. It is an
+`around` on `chat_request` / `chat_stream_request`, the two builders every Chat Completions tools
+request of the engine passes (`chat_f`, streaming, and the tool loop through
+`build_tool_chat_request`), gated on `tool_wire_format eq 'openai'` so `OpenAIResponses` is not
+affected. It croaks; it never rewrites the effort. On `gpt-6-astra` / `gpt-6.1-sol` the capability
+flags say the same thing (ADR 0019's k392 Update clears `tools_native`, the four `tool_choice_*` flags (`auto`, `any`, `none`, `named`)
+ and `parallel_tool_use` there), so `chat_f` takes the ADR 0005 rewrite for a forced named
+tool (`json_schema` + synthetic `ToolCall`) and the gate withholds the tools for
+`tool_choice => 'none'`; the guard skips that one case because the gate runs after it. `auto`,
+`required` and `chat_with_tools_f` still croak (the k392 worker's choice over leaving
+`tool_choice_none` claimed for a request that cannot be sent). For these two ids the guard reads the flag,
+not only the id: a configuration that claims `tools_native` back (ADR 0043 hand rules, e.g. for a
+proxy that accepts tools there) lifts the croak, as the k462 claim-back rule in ADR 0019 expects.
+The luna/sol branch stays effort-based. The guard also lists itself in
+`_model_scoped_wire_decisions`, so the per-request model-override warning names it, and it
+matches only the base id plus an optional dated snapshot (`gpt-6-sol-2026-12-01` yes,
+`gpt-6-luna-mini` no). The croak names the caller's line when the
+request is built synchronously (`chat_f` and streaming without URL images, `chat_request`). In
+`chat_with_tools_f`, the request is built after `await $mcp->list_tools`, and in `chat_f` with URL
+images it is built after the image prefetch, so there the reported line is not the caller's. A future effort-aware
+pairwise rule should use the same seam or first teach the exclusion seam the resolved effort.

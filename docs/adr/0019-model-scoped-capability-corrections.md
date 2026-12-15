@@ -544,3 +544,16 @@ Test: `t/47_openai_nonreasoning_effort.t` (both wires, the reasoning ids unchang
 ids, the configuration claim). The golden table `t/47_reasoning_capability_gate.t` changed only
 in its `gpt-4o-mini` rows (effort gone, the budget croak gone); `t/46` and `t/78` moved their
 OpenAI cases to an id no row matches, since they test the helper plumbing, not this row.
+
+## Update (k392 — `gpt-6-astra` / `gpt-6.1-sol` claim no tools on Chat Completions)
+
+`Engine::OpenAI` carries a row for `gpt-6-astra` and `gpt-6.1-sol` (base id plus an optional
+dated snapshot) that clears `tools_native`, `tool_choice_auto` / `_any` / `_none` / `_named`
+and `parallel_tool_use`: OpenAI serves tools for these models on `/v1/responses` only,
+and the request builders croak on a Chat Completions tools request for them (ADR 0024's k392
+Update). `Engine::OpenAIResponses` inherits the table and claims the same six back for the same
+ids; its roles carry all six, so the claim asserts nothing its wire lacks. `gpt-6-luna` /
+`gpt-6-sol` keep their flags: their limit depends on the resolved reasoning effort, which a
+capability row cannot see. The model patterns and the flag list are shared by the row, the guard
+and the claim-back. Test: `t/61_openai_gpt6_tools_guard.t`, `t/96_manifest_builder.t` (the Chat
+Completions manifest publishes no `tools_native` for the two ids, the Responses one does).
