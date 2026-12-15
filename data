@@ -1,0 +1,21 @@
+---
+block_reason: 'Decision: send reasoning_effort none on llama.cpp (ADR 0040 change)
+  or document the caller-side chat_template_kwargs workaround'
+blocked: true
+class: standard
+created: 2026-11-26T18:44:06Z
+id: 423
+priority: low
+status: backlog
+tags:
+- llm
+- risk
+- llamacpp
+title: 'llama.cpp: effort none zusaetzlich als reasoning_effort none senden (Inkling
+  2)'
+updated: 2026-12-15T00:04:27Z
+---
+
+Aus Analyse k383. Inkling 2 ignoriert enable_thinking und reagiert nur auf reasoning_effort none; Server reicht none seit PR 32763 (2026-11-21) nur bei Template-Support weiter. ADR 0040 Entscheidung 1 sendet bei none bewusst kein reasoning_effort, weil aeltere Templates daran scheitern. Braucht Versionsweiche oder Maintainer-Entscheid.
+
+2026-12-15 00:04 core-ticketabbau (2026-12-15 triage): Options: (a) keep ADR 0040 (none sends only enable_thinking false) and document that Inkling 2 needs chat_template_kwargs => { reasoning_effort => 'none' } from the caller - already possible, caller keys win per ADR 0040; (b) always send reasoning_effort none too (older templates fail); (c) a version switch / opt-in attribute (new public API). Recommendation (mine): (a), POD sentence only, no code change.
