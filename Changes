@@ -287,6 +287,16 @@ Revision history for Langertha
       (aggregate_tool_calls, aggregate_thinking, aggregate_usage,
       parse_stream_chunk) delegate to it; their results are unchanged.
 
+    - Langertha::Trace::OTLP writes a float stringValue with a two-digit
+      exponent on Windows too (1e+20, where the C library of older
+      Windows perls printed 1e+020).
+
+    - Tests: the https parts of the connect_address test skip without
+      IO::Async::SSL, the langertha_image CLI test sets a UTF-8 locale
+      only where one exists, the OTLP tests no longer assume 64-bit
+      integers, and the OTel flush test does not count IO::Socket::IP's
+      own warnings.
+
 0.506     2026-12-09 21:50:47Z
 
     - Gemini 2.5: thinking_enabled => 0 is sent as thinkingBudget 0 on

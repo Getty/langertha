@@ -83,10 +83,16 @@ sub new_chat {
   return ( $chat, $otel );
 }
 
+# What Langertha warns. IO::Socket::IP's own warnings are left out: on some
+# platforms (Haiku) it warns about an undefined error value while it connects,
+# which is no warning of Langertha's and no failed flush (CPAN Testers).
 sub capture_warnings {
   my ($code) = @_;
   my @warnings;
-  local $SIG{__WARN__} = sub { push @warnings, $_[0] };
+  local $SIG{__WARN__} = sub {
+    return note "socket layer warning, not counted: $_[0]" if $_[0] =~ m{ at .*\bIO[\\/]Socket[\\/]IP\.pm line \d+\.?$};
+    push @warnings, $_[0];
+  };
   my @result = $code->();
   return ( \@warnings, @result );
 }

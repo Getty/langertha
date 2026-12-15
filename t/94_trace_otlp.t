@@ -6,7 +6,10 @@ use warnings;
 use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
 
 use Test2::Bundle::More;
+use Config;
+use IPC::Open3 qw( open3 );
 use JSON::MaybeXS;
+use Symbol qw( gensym );
 
 use Langertha::Trace::OTLP;
 use Langertha::Usage;
@@ -476,8 +479,13 @@ subtest 'float stringValue does not depend on the NV width' => sub {
     'caller intValue float out of range' );
   is_deeply( $value_of->( 'gen_ai.usage.input_tokens', '1e20' ), { stringValue => '1e20' },
     'a string keeps its spelling' );
-  is_deeply( $value_of->( 'custom.key', 18446744073709551615 ), { stringValue => '18446744073709551615' },
-    'an unsigned integer keeps all its digits' );
+  SKIP: {
+    skip 'a 32-bit-IV perl compiles 18446744073709551615 to a float', 1 if $Config{ivsize} < 8;
+    is_deeply( $value_of->( 'custom.key', 18446744073709551615 ), { stringValue => '18446744073709551615' },
+      'an unsigned integer keeps all its digits' );
+  }
+  is_deeply( $value_of->( 'custom.key', '18446744073709551615' ), { stringValue => '18446744073709551615' },
+    'an unsigned digit string keeps all its digits on every perl' );
 };
 
 # The same for a float under an integer attribute: the digit-string check ran
@@ -498,10 +506,56 @@ subtest 'float under an integer attribute does not depend on the NV width' => su
     'caller intValue float 1e17 is a string' );
   is_deeply( $value_of->( $key, 4503599627370496.0 ), { intValue => '4503599627370496' },
     'float below 2**53 is an intValue' );
-  is_deeply( $value_of->( $key, 9007199254740993 ), { intValue => '9007199254740993' },
-    'Perl integer above 2**53 keeps all its digits' );
+  SKIP: {
+    skip 'a 32-bit-IV perl compiles 9007199254740993 to a float', 1 if $Config{ivsize} < 8;
+    is_deeply( $value_of->( $key, 9007199254740993 ), { intValue => '9007199254740993' },
+      'Perl integer above 2**53 keeps all its digits' );
+  }
+  is_deeply( $value_of->( $key, '9007199254740993' ), { intValue => '9007199254740993' },
+    'digit string above 2**53 keeps all its digits on every perl' );
   is_deeply( $value_of->( $key, '100000000000000000' ), { intValue => '100000000000000000' },
     'digit string is an intValue' );
+};
+
+# The C library of older Windows perls (msvcrt) pads the exponent to three
+# digits, so 1e20 went out as stringValue '1e+020' there (CPAN Testers,
+# Windows 5.24). A child perl stands in for it: a sprintf override, installed
+# before Langertha::Trace::OTLP compiles, pads the exponent the same way.
+subtest 'float stringValue does not depend on the C library exponent width' => sub {
+  my $program = <<'PERL';
+BEGIN {
+  *CORE::GLOBAL::sprintf = sub {
+    my ( $format, @args ) = @_;
+    my $text = CORE::sprintf( $format, @args );
+    $text =~ s/e([-+])(\d\d)\z/e${1}0$2/ if $format =~ /%[-+ #0-9.]*[eEgG]/;
+    return $text;
+  };
+}
+use Langertha::Trace::OTLP;
+print 'padded:', sprintf( '%.15g', 1e20 ), "\n";
+print Langertha::Trace::OTLP->new->to_json( [ {
+  trace_id => 'ab' x 16, span_id => 'cd' x 8, name => 'chat m', kind => 'client', start => 1, end => 2,
+  attributes => { 'custom.big' => 1e20, 'custom.small' => 1.5e-7, 'custom.huge' => 1e100,
+    'gen_ai.usage.input_tokens' => 1e20, 'custom.list' => [ 1e20 ] },
+} ] ), "\n";
+PERL
+  my @include = map { ( '-I', "$_" ) } grep { !ref } @INC;
+  my $stderr = gensym;
+  my $pid = open3( my $stdin, my $stdout, $stderr, $^X, @include, '-' );
+  print {$stdin} $program;
+  close $stdin;
+  my @lines = <$stdout>;
+  my $errors = do { local $/; <$stderr> // '' };
+  waitpid $pid, 0;
+  is( $? >> 8, 0, 'the child ran' ) or return diag $errors;
+  is( $lines[0], "padded:1e+020\n", 'the child pads the exponent like msvcrt' );
+  my $attrs = attrs_of( spans_of( $json->decode( $lines[1] ) )->[0] );
+  is_deeply( $attrs->{'custom.big'}, { stringValue => '1e+20' }, '1e20 has a two-digit exponent' );
+  is_deeply( $attrs->{'custom.small'}, { stringValue => '1.5e-07' }, '1.5e-7 has a two-digit exponent' );
+  is_deeply( $attrs->{'custom.huge'}, { stringValue => '1e+100' }, 'a three-digit exponent stays' );
+  is_deeply( $attrs->{'gen_ai.usage.input_tokens'}, { stringValue => '1e+20' }, 'float under an integer attribute' );
+  is_deeply( $attrs->{'custom.list'}, { arrayValue => { values => [ { stringValue => '1e+20' } ] } },
+    'float array element' );
 };
 
 done_testing;

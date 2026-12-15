@@ -45,6 +45,11 @@ use Langertha::Engine::LMStudio;
 
 my $json = JSON::MaybeXS->new( utf8 => 1, canonical => 1 );
 my $HAVE_NAHTTP = eval { require Net::Async::HTTP; require IO::Async::Loop; 1 };
+# https over Net::Async::HTTP needs IO::Async::SSL 0.12, which neither core nor
+# Net::Async::HTTP requires: without it Langertha::HTTP::ConnectCheck fails an
+# https request before it reaches the client (CPAN Testers on 5.24 and 5.34).
+my $HAVE_ASYNC_SSL = $HAVE_NAHTTP
+  && eval { require IO::Async::SSL; IO::Async::SSL->VERSION('0.12'); 1 };
 my $PIN = 'pinned.invalid';
 
 # --- construction: what is accepted, what croaks -------------------------------
@@ -240,24 +245,27 @@ SKIP: {
     our @seen;
     sub get_connection { my ( $self, %args ) = @_; push @seen, \%args; return Future->fail( "captured\n", 'test' ) }
   }
-  my $http = Test::CaptureHTTP->new;
-  IO::Async::Loop->new->add($http);
-  my $engine = Langertha::Engine::OpenAI->new( url => "https://$PIN/v1", api_key => 'k',
-    connect_address => '203.0.113.7', _async_http => $http );
-  my $f = $engine->async_request_f( $engine->list_models_request );
-  $f->await;
-  my ($args) = @Test::CaptureHTTP::seen;
-  subtest 'Net::Async::HTTP https: connection target and TLS names' => sub {
-    ok $args, 'the request reached the connection layer' or return;
-    is $args->{host}, '203.0.113.7', 'the connection goes to the pinned address';
-    is $args->{port}, 443, '... on the port of the URL';
-    ok $args->{SSL}, 'over TLS';
-    is $args->{SSL_hostname}, $PIN, 'SNI names the host, not the address';
-    is $args->{SSL_verifycn_name}, $PIN, 'the certificate is checked against the host name';
-  };
-  @Test::CaptureHTTP::seen = ();
-  $engine->async_request_f( HTTP::Request->new( GET => 'https://other.invalid/' ) )->await;
-  is $Test::CaptureHTTP::seen[0]{host}, 'other.invalid', 'another host is not pinned';
+  SKIP: {
+    skip 'IO::Async::SSL 0.12 not installed (https)', 2 unless $HAVE_ASYNC_SSL;
+    my $http = Test::CaptureHTTP->new;
+    IO::Async::Loop->new->add($http);
+    my $engine = Langertha::Engine::OpenAI->new( url => "https://$PIN/v1", api_key => 'k',
+      connect_address => '203.0.113.7', _async_http => $http );
+    my $f = $engine->async_request_f( $engine->list_models_request );
+    $f->await;
+    my ($args) = @Test::CaptureHTTP::seen;
+    subtest 'Net::Async::HTTP https: connection target and TLS names' => sub {
+      ok $args, 'the request reached the connection layer' or return;
+      is $args->{host}, '203.0.113.7', 'the connection goes to the pinned address';
+      is $args->{port}, 443, '... on the port of the URL';
+      ok $args->{SSL}, 'over TLS';
+      is $args->{SSL_hostname}, $PIN, 'SNI names the host, not the address';
+      is $args->{SSL_verifycn_name}, $PIN, 'the certificate is checked against the host name';
+    };
+    @Test::CaptureHTTP::seen = ();
+    $engine->async_request_f( HTTP::Request->new( GET => 'https://other.invalid/' ) )->await;
+    is $Test::CaptureHTTP::seen[0]{host}, 'other.invalid', 'another host is not pinned';
+  }
 
   my $proxied = Net::Async::HTTP->new( proxy_host => 'proxy.invalid', proxy_port => 3128 );
   IO::Async::Loop->new->add($proxied);
@@ -606,7 +614,7 @@ SKIP: {
     ok $res->is_success, 'accepted' or diag $res->status_line;
   };
 
-  skip 'Net::Async::HTTP not installed', 1 unless $HAVE_NAHTTP;
+  skip 'Net::Async::HTTP or IO::Async::SSL 0.12 not installed', 1 unless $HAVE_ASYNC_SSL;
   my $loop = IO::Async::Loop->new;
   my $client = sub {
     my $http = Net::Async::HTTP->new( SSL_ca_file => $ca, pipeline => 0 );

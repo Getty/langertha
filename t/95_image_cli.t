@@ -24,6 +24,7 @@ use IPC::Open3 qw( open3 );
 use JSON::MaybeXS qw( decode_json encode_json );
 use MIME::Base64 qw( encode_base64 );
 use Path::Tiny qw( path );
+use POSIX ();
 use Symbol qw( gensym );
 
 my $root   = path(__FILE__)->absolute->parent->parent;
@@ -34,14 +35,27 @@ my $png = MIME::Base64::decode_base64(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==');
 my $png2 = $png . "\0";   # a second, distinguishable "image"
 
+# The child gets a UTF-8 locale only where the system has one: a perl started
+# under a locale that does not exist prints "Setting locale failed" on stderr,
+# and these tests pin that stderr carries nothing but the CLI's own lines
+# (Windows and DragonFly smokers have no C.UTF-8). The CLI decodes its input as
+# UTF-8 itself, so without the locale it runs under the always present "C".
+sub existing_locale {
+  my ($name) = @_;
+  my $current = POSIX::setlocale( POSIX::LC_CTYPE() );
+  my $exists  = defined POSIX::setlocale( POSIX::LC_CTYPE(), $name );
+  POSIX::setlocale( POSIX::LC_CTYPE(), $current ) if defined $current;
+  return $exists ? $name : undef;
+}
+my $child_locale = existing_locale('C.UTF-8');
+
 sub run_cli {
   my (%request) = @_;
   my @include = map { ( '-I', "$_" ) } grep { !ref } @INC;
 
   local %ENV = (
-    HOME   => $request{home},
-    LANG   => 'C.UTF-8',
-    LC_ALL => 'C.UTF-8',
+    HOME => $request{home},
+    defined $child_locale ? ( LANG => $child_locale, LC_ALL => $child_locale ) : (),
     %{ $request{environment} // {} },
   );
 

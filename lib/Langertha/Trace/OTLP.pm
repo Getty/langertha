@@ -125,8 +125,10 @@ A value that has only ever been a Perl floating-point number (never used as
 a string, never given an integer form) is spelled the same on double,
 long-double and quadmath perls where it falls back to a C<stringValue>: it is
 written with 15 significant digits (C<1e+20>, C<1.5>), the way a perl with
-plain doubles prints it, and under an integer attribute it is an
-C<intValue> only below 2**53 (C<1e17> is a C<stringValue> on every perl).
+plain doubles prints it, with an exponent of at least two digits and no
+padding zero on every platform (an older Windows C library writes
+C<1e+020>), and under an integer attribute it is an C<intValue> only below
+2**53 (C<1e17> is a C<stringValue> on every perl).
 Strings and Perl integers keep their spelling. A whole-number float that
 went through arithmetic or a numeric comparison can carry an integer form on
 a long-double or quadmath perl and is then taken as that integer; a C<doubleValue> is written
@@ -446,10 +448,14 @@ sub _is_float {
 # The text of a scalar for a stringValue. A float is printed with 15
 # significant digits, the spelling of a perl with plain doubles: Perl's own
 # stringification uses the width of its NV, so a long-double or quadmath perl
-# would write 1e20 as '100000000000000000000'.
+# would write 1e20 as '100000000000000000000'. The exponent gets the C99
+# minimum of two digits: the msvcrt of older Windows perls pads it to three
+# ('1e+020').
 sub _text {
   my ($value) = @_;
-  return _is_float($value) ? sprintf( '%.15g', $value ) : "$value";
+  return "$value" unless _is_float($value);
+  ( my $text = sprintf( '%.15g', $value ) ) =~ s/e([-+])0(\d\d)\z/e$1$2/;
+  return $text;
 }
 
 sub _any_value {
