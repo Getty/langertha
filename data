@@ -1,0 +1,24 @@
+---
+claimed_at: 2026-12-15T13:37:43Z
+claimed_by: core-ticketabbau
+class: standard
+created: 2026-12-15T07:17:19Z
+id: 500
+priority: low
+started: 2026-12-15T10:44:06Z
+status: review
+tags:
+- bug
+- config
+title: Refused configuration file croaks at Langertha/Config.pm instead of the caller
+  line
+updated: 2026-12-15T13:37:43Z
+---
+
+Found in the k490-k494 review, already so on 0.506: every refused-file croak (hand or generated file, the new generated-file reasons included) reports lib/Langertha/Config.pm line ~491 rather than the line of the caller that built the engine. Done: route through Langertha::Config->croak_at_caller (ADR 0044 k477 pattern), t/ pin of the caller line for new and Class->url_is_moved.
+
+2026-12-15 10:53 Fix: every file croak in Langertha::Config (engine_config's config_file / _CONFIG checks, check_file, _follow_links, _check_owner_and_mode, _read_checked, _parse_yaml) goes through $self->croak_at_caller; load_file marks the croak_at_caller frames Carp-internal around Config::Engine->validate_layer (Config::Engine does not load Langertha::Config), so schema refusals incl. the generated-file reasons name the caller too. Message text unchanged. Red: new t/15_config_refused_file_location.t, 72 location assertions failed (Role/Configured.pm 272/635), all reason assertions passed. Green after. Sabotage: dropping the Carp::Internal local or reverting the mode croak turns the respective cases red. Not touched: resolved_config_dir's 'config_dir must be an absolute path' croak (not a file croak; same class of bug, a Langertha::Config->new(config_dir=>...) setting).
+
+2026-12-15 11:08 Done. lib/Langertha/Config.pm (file croaks -> croak_at_caller; load_file wraps validate_layer in the Carp::Internal local), new t/15_config_refused_file_location.t, Changes bullet 'A refused, unreadable or invalid engine file...'. Pins caller line for new, Class->url_is_moved(%args) and ->url_is_moved(\%args): hand file 0620/0602, group-writable engines/ dir, invalid YAML, unknown key; generated file 0620, world-writable generated/ dir, generated file setting engine (k494 reason); relative/missing config_file, relative LANGERTHA_ENGINE_OPENAI_CONFIG, world-writable explicit config_file. Owner check not testable as non-root (same code path). Red: 72 location assertions failed; green after; sabotage noted earlier. Shares Config.pm with k487 (_parse_yaml hunk: the croak_at_caller line is k500, the escape line above it is k487). Proposed commit: 'Config: a refused or invalid configuration file croaks at the caller line (k500)'.
+
+2026-12-15 13:37 committed on branch fix/post-0600-config-messages as 3b4b37e; lands when main thaws
