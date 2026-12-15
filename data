@@ -1,0 +1,27 @@
+---
+claimed_at: 2026-12-15T12:54:50Z
+claimed_by: core-ticketabbau
+class: standard
+created: 2026-12-09T19:53:53Z
+id: 445
+priority: low
+started: 2026-12-15T10:19:42Z
+status: review
+tags:
+- docs
+- virtual
+title: 'Virtual.pm SYNOPSIS: numify regexp captures before passing them as tool args'
+updated: 2026-12-15T12:54:50Z
+---
+
+Found while working on k444. The SYNOPSIS in lib/Langertha/Engine/Virtual.pm passes regexp captures straight into tool( add => { a => $first, ... } ). Against an MCP tool whose inputSchema says number, MCP::Server rejects that call with -32602 Invalid arguments, because the captures are strings. Fix: numify them (0+$first) in the example and add one sentence on why. POD only, for langertha-pod-writer.
+
+2026-12-15 10:22 Virtual.pm SYNOPSIS: tool( add => { a => 0+$first, b => 0+$second } ) plus a comment giving the reason (string captures vs MCP inputSchema number, -32602). Only syntax-checked (heavy test slots were busy).
+
+POD edits done in docs-batch worktree, uncommitted; see notes
+
+2026-12-15 10:47 docs-batch review (langertha-reviewer), shared for k425/k428/k445/k481: full suite on the exact tree PASS 304 files / 16975 tests (t/79_pod_catalogue incl.), 14 live files skipped (t/80-t/89), 3 tests skipped (t/00_minimum_perl x2, t/97 x1); perlcritic clean; DZIL_DOCKER_API_SKIP=1 dzil build OK, built POD podchecker OK, dzil clean done. Verdict for the batch: With fixes (minor wording only). k445: SYNOPSIS logic verified: with the Virtual engine the raw captures give arguments {a:'7',b:'15'}, with 0+ {a:7,b:15}.
+
+2026-12-15 11:10 docs-batch scoped re-review (langertha-reviewer): the three prior Minors are ADDRESSED (Reasoning.pod gpt-6 none/minimal/max sentence matches Profile.pm, checked by perl -Ilib for gpt-6, -astra, -luna, -sol, 6.1-sol; Cerebras POD drops the guess and matches the code comment; Gemini POD names both shut-down 3.x image-preview ids). No new findings. Full suite on the exact tree: PASS 304 files / 16975 tests, 14 live files skipped (t/80-t/89, TEST_LANGERTHA_LIVE unset), 3 tests skipped (t/00_minimum_perl x2 no META.json, t/97_config_files x1 only as root). perlcritic clean. DZIL_DOCKER_API_SKIP=1 dzil build OK, podchecker OK on the 6 changed files in the build, dzil clean done. Verdict: Ready to merge: Yes.
+
+2026-12-15 12:54 committed on branch docs/post-0600-pod-batch as 531fb9f; lands when main thaws
