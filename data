@@ -1,0 +1,25 @@
+---
+claimed_at: 2026-12-15T13:33:54Z
+claimed_by: core-ticketabbau
+class: standard
+created: 2026-11-26T20:13:16Z
+id: 427
+priority: low
+started: 2026-12-15T11:09:54Z
+status: review
+tags:
+- llm
+- gemini
+- reasoning
+title: Reasoning::Profile ordnet Gemini-2.5 TTS/Image-IDs weiter der Budget-Zeile
+  zu
+updated: 2026-12-15T13:33:54Z
+---
+
+Aus Review k422. Profile.pm:~809: Reasoning->new(model => gemini-2.5-flash-preview-tts, thinking_enabled => 0) direkt (ohne Engine) ergibt Budget 0. Auf dem Engine-Pfad greift die Capability-Sperre (k422), nichts geht raus. Vorschlag: TTS/Image-IDs im Profil auf can_disable/kein-Budget setzen oder eigene Zeile; nicht blockierend.
+
+2026-12-15 11:22 Docs read 2026-12-15: aistudio.google.com/docs/models/gemini-2.5-flash-preview-tts (Thinking: not-supported, latest update Dec 2025) and .../gemini-2.5-flash-image (Thinking: not-supported, Oct 2025; -image-preview deprecated). Built: own Reasoning::Profile row before the 2.5 budget rows, pattern = Engine::Gemini's $GEMINI25_NO_THINKING (qr/\Agemini-2\.5-.*-(?:tts|image)(?![a-z0-9])/), control budget, can_disable 0, no off_value, no bounds. Reasoning->new(model => 'gemini-2.5-flash-preview-tts', thinking_enabled => 0) now sends nothing (bare switch, drops_thinking_enabled_on true) instead of thinkingBudget 0. Engine path unchanged (k422 capability block already sends nothing; asserted in the new test). Red: new t/48_reasoning_profile_gemini25_no_thinking.t 15 failures; green; sabotage (off_value 0 on the row) 16 failures. Residual, not built: a direct Reasoning->new(model => <tts>, thinking_budget => 512) still emits thinkingBudget 512 and an effort still croaks with the generic 2.5 'use thinking_budget' text; a real 'no reasoning control' (Profile control 'none') would need serializer work. The family boundary now lives twice (Profile row + Engine::Gemini capability row), the duplication ADR 0023 names.
+
+2026-12-15 11:26 Done (worktree wire-batch, uncommitted): Reasoning::Profile row for the 2.5 TTS / image ids (no off_value, can_disable 0). Files: lib/Langertha/Reasoning/Profile.pm, lib/Langertha/Reasoning.pm (POD), new t/48_reasoning_profile_gemini25_no_thinking.t, Changes entry. Verified: targeted maint/test PASS; perlcritic clean. ADR 0023 Update suggested.
+
+2026-12-15 13:33 Review fix (wire-worker): Reasoning.pm thinking_enabled POD no longer claims a carp on the Gemini 2.5 TTS/image ids. Reproduced: silent on both paths (direct Reasoning->new and Engine::Gemini); gemini-2.5-pro and the 2.5 catch-all (computer-use) carp once, engine path only, so the sentence now says 'an engine drops it with a carp' for those and 'dropped silently' for TTS/image. t/48_reasoning_profile_gemini25_no_thinking.t pins the silence (no warning on direct + engine path). No test pinned the old carp claim. Not committed.
