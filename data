@@ -1,0 +1,22 @@
+---
+block_reason: 'Decision: carp once when a model row drops reasoning_effort (new warnings)
+  or stay silent'
+blocked: true
+class: standard
+created: 2026-12-10T08:54:49Z
+id: 474
+priority: low
+status: backlog
+tags:
+- reasoning
+- dx
+title: 'Reasoning effort dropped by a model-scoped capability row is silent: decide
+  on a one-time carp'
+updated: 2026-12-15T00:09:28Z
+---
+
+From k462 (2026-12-10). When `reasoning_effort` is set and the model row says `reasoning_effort => 0` (MiniMax, Moonshot kimi-k2, Gemini 2.5, and from k462 the OpenAI non-reasoning models), `Role::ReasoningEffort` drops it without a word; the temperature gate (ADR 0025) and `thinking_enabled` without a wire form (ADR 0040) carp. Decide whether a dropped effort carps once per engine too (changes MiniMax / Kimi / Gemini behaviour: a warning where there was none).
+
+2026-12-15 00:05 core-ticketabbau (2026-12-15 triage): Options: (a) carp once per engine when a model row drops reasoning_effort (consistent with ADR 0025 temperature and ADR 0040 thinking_enabled carps; new warnings on MiniMax / Kimi / Gemini 2.5 / OpenAI non-reasoning); (b) stay silent, document. Recommendation (mine): (a) via langertha_carp once-per-engine, with ADR 0019 update.
+
+2026-12-15 00:09 core-ticketabbau (2026-12-15 triage): Options: (a) carp once per engine when a model row drops reasoning_effort (consistent with the ADR 0025 temperature and ADR 0040 thinking_enabled carps; new warnings on MiniMax / Kimi / Gemini 2.5 / OpenAI non-reasoning models); (b) stay silent and document it. Recommendation (mine): (a) via langertha_carp once-per-engine, with an ADR 0019 update.
