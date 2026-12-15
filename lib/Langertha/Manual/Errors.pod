@@ -212,11 +212,11 @@ C<at FILE line N.>, that part alone, and the two together.
 
 B<What is deliberately not in it.> The request travels with the error only as
 a method and a URL. Its headers (so no C<Authorization> and no C<x-api-key>),
-its content (so no prompt) and the credential parameters of the URL (Gemini's
-C<?key=>, C<api_key>, C<access_token>, C<token>) are dropped, and so is the
-user info of the URL. This holds for the redirect chain too. Checked with a
-dump of an error whose request carried a key and a prompt: neither is in the
-dump, nor in the text.
+its content and the credential parameters of the URL (Gemini's C<?key=>,
+C<api_key>, C<apikey>, C<access_token>, C<token>) are dropped, and so is the user info of
+the URL. This holds for the redirect chain too. This guarantees only that the
+original request and its secrets are not retained; it does not make the
+provider's response prompt-free.
 
 The body is in it, in full. It is what the provider sent, and a provider may
 echo part of your input in an error message. See L</LOGGING AND JSON>.
@@ -554,18 +554,23 @@ and for an error inside a C<200> body or an open stream, C<retryable=0>.
 
 =head1 LOGGING AND JSON
 
-The error is safe to log as a whole: C<"$error"> and a dump of the object hold
-no key and no prompt (see L</WHAT IT CARRIES>). What can still hold a part of
-your input is the provider's own text: the error message of a provider that
-repeats what you sent, and C<body>, which is whole. If prompts are
-confidential, log the fields that are the engine's and not the provider's:
+A complete error object is B<not> automatically safe to log. Langertha removes
+the original request's headers, content and URL credentials (see
+L</WHAT IT CARRIES>), but provider-supplied fields can repeat input: that
+includes the stringified message, C<provider_message>, C<metadata>,
+C<provider_data> (the decoded error of a C<200> body or stream event) and the
+full C<response> / C<body>. If prompts are confidential, log only the fields your
+operations policy needs, for example engine and request metadata:
 
-    warn sprintf "%s %s status=%s code=%s kind=%s request_id=%s\n",
+    warn sprintf "%s %s status=%s kind=%s request_id=%s\n",
       $error->engine_class, $error->model // '-', $error->status // '-',
-      $error->code // '-', $error->kind, $error->request_id // '-';
+      $error->kind, $error->request_id // '-';
 
 A JSON encoder calls C<TO_JSON> when it is told to, and gets the same string as
-C<"$error">:
+C<"$error">, which carries the provider's message text and so may repeat your
+input. To log less, encode chosen fields instead of the object. The headers of
+C<response> and its full body are the provider's as well. This example encodes
+the whole error:
 
     JSON::MaybeXS->new( convert_blessed => 1 )->encode( { error => $error } );
     # {"error":"Langertha::Engine::OpenAI request failed: 429 x - {...}"}

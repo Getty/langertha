@@ -136,8 +136,9 @@ dummy key; only the fields that the reasoning setting adds are shown.
 
     Engine (model)                      high                                       none
     ----------------------------------  -----------------------------------------  ---------------------------
-    OpenAI (gpt-5.6-terra)              reasoning_effort: "high"                   reasoning_effort: "none"
-    OpenAIResponses (gpt-5.5-pro)       reasoning: { effort: "high" }              reasoning: { effort: "none" }
+    OpenAI Chat Completions             reasoning_effort: "high"                   reasoning_effort: "none"
+      (gpt-5.6-terra)
+    OpenAI Responses (gpt-5.6-luna)     reasoning: { effort: "high" }              reasoning: { effort: "none" }
     Anthropic (claude-sonnet-5)         output_config: { effort: "high" },         nothing sent
                                         thinking: { type: "adaptive" }
     Gemini 3 (gemini-3.6-flash)         generationConfig.thinkingConfig            thinkingLevel: "minimal"
@@ -155,8 +156,11 @@ More about the rows:
 
 =over 4
 
-=item * B<OpenAI and OpenAIResponses> share one list of accepted levels per
-model (below). Neither uses C<minimal> on the gpt-5.6 line.
+=item * B<OpenAI Chat Completions> writes the top-level
+C<reasoning_effort>; B<OpenAI Responses> writes the nested C<reasoning.effort>.
+Their accepted levels are per wire, not one shared list: on C<gpt-5.6> and
+C<gpt-6>, C<max> is accepted only by Responses. Chat Completions drops C<max>
+for those generations. Neither wire uses C<minimal> on the C<gpt-5.6> line.
 
 =item * B<Anthropic> takes C<low> to C<max> as C<output_config.effort> and
 turns thinking on with an adaptive C<thinking> block. C<none> and C<minimal>
@@ -213,18 +217,28 @@ id, a family pattern, then the provider default for every id it does not know.
     my $p = Langertha::Reasoning::Profile->for_model('gpt-5.6-terra');
     $p->control;                          # 'effort'
     $p->is_reasoning_model;               # 1
-    $p->effort_accepted_on('openai', 'max');   # 0
+    $p->effort_accepted_on('openai', 'max');     # 0: Chat Completions
+    $p->effort_accepted_on('responses', 'max');  # 1: Responses
 
 When you ask for a level that the model does not have, the answer depends on
 the wire. This is what the code does, and none of these croak:
 
 =over 4
 
-=item * B<OpenAI, OpenAIResponses, Anthropic>: the level is B<dropped>, with no
-warning, and the request goes out without the field. So C<minimal> on
-gpt-5.6-terra, C<max> on its chat wire, C<none> on gpt-6 and C<xhigh> on Claude
-4.6 send no reasoning field and the model uses its own default. Check the
-result with C<reasoning_kwargs_for> when it matters.
+=item * B<OpenAI Chat Completions>: an unavailable level is B<dropped>, with
+no warning, and the request goes out without C<reasoning_effort>. In
+particular, C<minimal> and C<max> on C<gpt-5.6-terra> send no reasoning field;
+C<max> is also dropped for C<gpt-6>.
+
+=item * B<OpenAI Responses>: an unavailable level is B<dropped>, with no
+warning, and the request goes out without C<reasoning.effort>. C<max> is
+available on C<gpt-5.6> and C<gpt-6> here; C<minimal> on C<gpt-5.6> and
+C<none> on C<gpt-6> are unavailable.
+
+=item * B<Anthropic>: an unavailable level is B<dropped>, with no warning, and
+the request goes out without the field. C<xhigh> on Claude 4.6 sends no
+reasoning field and the model uses its own default. Check the result with
+C<reasoning_kwargs_for> when it matters.
 
 =item * B<Gemini 3 and 4>: the level is B<clamped> to the nearest one the model
 has (see above).

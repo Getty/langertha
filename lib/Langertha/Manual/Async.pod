@@ -32,45 +32,66 @@
 
 =head1 DESCRIPTION
 
-Every call has two forms. The plain one blocks until the answer is there. The
-one that ends in C<_f> returns a L<Future> at once and does its work on an
-event loop, so that your program can do other things, or run several calls at
-the same time.
+Many operations have two forms, but not every public method does. Where both
+exist, the plain form waits for completion and the C<_f> form returns a
+L<Future>. With the async backend the future permits other work or concurrent
+requests; with the fallback it is returned only after the blocking request has
+finished (L</WITHOUT AN EVENT LOOP>).
 
 This page says which methods have the C<_f> form, what you need to install for
 real concurrency, what you get without it, how a failed call looks, and where
 the traps are. The decisions behind it are ADR 0027 (the transport) and ADR 0042
 (the errors).
 
-=head1 THE TWO FORMS
+=head1 PAIRED AND ONE-SIDED METHODS
 
-The blocking methods and their C<_f> forms:
+Where an engine composes the relevant capability, these operations have a
+blocking form and a Future form:
 
-    simple_chat                    simple_chat_f
-    (chat_f only)                  chat_f
-    simple_chat_stream             simple_chat_stream_f, simple_chat_stream_realtime_f,
-                                   chat_stream_realtime_f
-    (tool loop)                    chat_with_tools_f
-    simple_embedding               simple_embedding_f, simple_embedding_result_f
-    simple_transcription           simple_transcription_f, simple_transcription_result_f,
-                                   simple_transcription_call_f
-    simple_image                   simple_image_f, simple_image_result_f
-    probe_model_capabilities       probe_model_capabilities_f
-    poll_metrics                   poll_metrics_f
-    (Gemini cachedContent)         create_cached_content_f, get_cached_content_f,
-                                   list_cached_contents_f, update_cached_content_f,
-                                   delete_cached_content_f
+    simple_chat                     simple_chat_f
+    simple_chat_stream              simple_chat_stream_f
+    simple_embedding                simple_embedding_f
+    simple_embedding_result         simple_embedding_result_f
+    simple_transcription            simple_transcription_f
+    simple_transcription_result     simple_transcription_result_f
+    simple_transcription_call       simple_transcription_call_f
+    simple_image                    simple_image_f
+    simple_image_result             simple_image_result_f
+    probe_model_capabilities        probe_model_capabilities_f
+    poll_metrics                    poll_metrics_f
+    create_cached_content           create_cached_content_f
+    get_cached_content              get_cached_content_f
+    list_cached_contents            list_cached_contents_f
+    update_cached_content           update_cached_content_f
+    delete_cached_content           delete_cached_content_f
+
+C<simple_chat_stream_f> is the Future-based stream without a real-time
+callback; its synchronous counterpart takes a callback. The individual methods
+document their return values, which are not necessarily shaped alike for
+streaming.
+
+The last five pairs exist on Gemini only (L<Langertha::Role::CachedContent>).
+
+These methods have only a Future form: C<chat_f> (the named-argument chat
+entry point), C<chat_with_tools_f>, C<simple_chat_stream_realtime_f> and
+C<chat_stream_realtime_f>. C<simple_chat_stream_iterator> is sync-only: it
+fetches the complete stream before it returns its iterator.
 
 C<chat_f> takes named arguments (messages, tools, C<tool_choice>,
 C<response_format>, per-request controls) and returns a
 L<Langertha::Response>. C<simple_chat_f> takes messages and delegates to it.
 C<chat_with_tools_f> is the tool loop (L<Langertha::Manual::Tools>). The
-streaming ones are described in L<Langertha::Manual::Streaming>. Which of these
-an engine has depends on the engine; see L<Langertha::Manual::Capabilities>.
+streaming ones are described in L<Langertha::Manual::Streaming>. Their
+availability follows the engine's capabilities; see
+L<Langertha::Manual::Capabilities>.
 
-The blocking forms and the C<_f> forms give the same result and the same
-errors. Underneath they use different transports: the blocking form sends over
-L<LWP::UserAgent>, the C<_f> form over the async backend described next.
+For the provider calls among them (chat, streaming, embedding, transcription,
+image, cached content), a provider failure is a L<Langertha::Error>: the plain
+method throws it and its C<_f> form fails its Future with it. C<poll_metrics>
+and C<poll_metrics_f> are the exception: the C</metrics> scrape is monitoring,
+not a provider call, and fails with a plain croak text (ADR 0014, ADR 0042).
+Likewise L<Langertha::Plugin::OTel>'s C<flush_f> is not an engine call and never
+fails: it warns. The C<_f> transport is described next.
 
 =head1 WITH AN EVENT LOOP
 
@@ -208,7 +229,9 @@ the reasons for the fallback.
 
 =head1 FAILURES
 
-A call that fails, fails its future with one thing, a L<Langertha::Error>.
+A provider call that fails, fails its future with one thing, a
+L<Langertha::Error> (C<poll_metrics_f> is the exception, see above: a plain
+text).
 C<< ->get >>, C<await> and C<< ->failure >> all give you that same object.
 What it carries, what the hints mean and how to change them are in
 L<Langertha::Manual::Errors>; this section is about the future. It

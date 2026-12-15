@@ -33,8 +33,11 @@ Three things are true about every file on this page:
 
 =over 4
 
-=item * A file describes an engine B<class>, never one instance. All
-C<Langertha::Engine::OpenAI> objects in the process share it.
+=item * A configuration file applies to an engine B<class>. The resolved
+configuration is cached by that class and the resolved paths of its generated
+and hand-written files. Instances that resolve the same two paths share it;
+C<config_file> can select a different hand-written file for one instance of
+the same class.
 
 =item * A file holds no secrets. A key such as C<api_key> in it is refused.
 Keys come from the environment or from the constructor.
@@ -196,7 +199,9 @@ For an engine class whose last name part is C<OpenAI>:
 
 Instead of the hand file you can name one explicitly, with the constructor
 argument C<config_file> or the variable C<LANGERTHA_ENGINE_OPENAI_CONFIG>. The
-path must be absolute and must exist. The generated file stays below it.
+path must be absolute and must exist. C<config_file> applies to that engine
+instance, so two C<OpenAI> objects can choose different hand-written files. The
+generated file stays below either choice.
 
     my $openai = Langertha::Engine::OpenAI->new(
       api_key     => $key,
@@ -1165,8 +1170,11 @@ under C<${XDG_CONFIG_HOME:-~/.config}/langertha>. Print the path:
 L</WHICH FILES ARE REFUSED>). Silence means no file was found: the wrong
 directory, a relative C<XDG_CONFIG_HOME>, an empty C<HOME>.
 
-=item * The cache. Files are read once per process and class. After you change
-one in a running program:
+=item * The cache. A resolved configuration is read once per process for each
+combination of engine class, generated-file path and hand-file path. Thus two
+instances of one class share the normal files, while a C<config_file> path gets
+its own cached configuration. After you change any of those files in a running
+program:
 
     Langertha::Config->clear_cache;
 

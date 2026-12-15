@@ -19,12 +19,21 @@
 
 =head1 DESCRIPTION
 
-An B<engine> is one class per provider. All of them answer the same calls
-(C<simple_chat>, C<chat_f>, C<supports>, ...) and hide what the provider's
-HTTP API looks like. The first half of this page is for using one. The second
-half is for the case that the provider you need is not in the catalogue: it
-goes from the cheapest case (the provider copied the OpenAI API) to the most
-work (the provider has an API of its own).
+An B<engine> is one class per provider. It exposes the calls of the capabilities
+it composes and hides what that provider's HTTP API looks like. Thus
+C<simple_chat> and C<chat_f> are common to chat engines, not to every engine;
+check C<< $engine->supports('chat') >> before code needs chat. Likewise,
+streaming, tools, embeddings, transcription and image generation require their
+respective capabilities. L<Langertha::Engine::Whisper> is intentionally
+transcription-only: it has C<simple_transcription> and answers false to
+C<supports> for chat, streaming, tools, embedding and image generation, and it
+has no C<simple_chat>, C<chat_f> or C<simple_embedding>. (It inherits the
+OpenAI request builders such as C<chat_request>, and with them a C<simple_image>
+method; the engine does not claim image generation, so do not call it.) The
+first half of this page is for using
+an engine; the second half is for the case that the provider you need is not in
+the catalogue: it goes from the cheapest case (the provider copied the OpenAI
+API) to the most work (the provider has an API of its own).
 
 =head1 USING AN ENGINE
 
@@ -192,7 +201,10 @@ C<json_schema> request where the provider cannot force one, for example.
 
 =head2 A tour of the rest
 
-Each has its own reference; these are the entry points.
+Each has its own reference; these are the entry points where the matching
+capability is present. Check C<chat>, C<streaming>, C<embedding>,
+C<transcription> or C<image_generation> with C<supports>; tool engines instead
+advertise C<tools_native> or C<tools_hermes>.
 
 =over 4
 
