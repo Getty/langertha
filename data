@@ -1,0 +1,21 @@
+---
+block_reason: Needs live validation + maintainer decision (ADR 0009 cache wire extension)
+blocked: true
+class: standard
+created: 2026-12-10T08:54:12Z
+id: 470
+priority: medium
+status: backlog
+tags:
+- llm
+- risk
+- wire
+- cache
+title: 'OpenAI gpt-5.6+: explicit prompt caching (prompt_cache_options, prompt_cache_breakpoint)
+  has no Langertha form'
+updated: 2026-12-15T00:04:45Z
+---
+
+From the llm-advisor check for k462 (2026-12-10, documentation-derived, not live-verified). The OpenAI Responses and Chat Completions references list `prompt_cache_options` (`mode` implicit/explicit, `ttl` 30m/12h; "Supported for gpt-5.6 and later models") and a per-block `prompt_cache_breakpoint`; `prompt_cache_retention` is deprecated in favour of `prompt_cache_options.ttl`. `Langertha::PromptCache` says OpenAI caching is automatic and `prompt_cache_ttl` has no OpenAI form. Decide whether the `openai` / `responses` cache wire gains these (ADR 0009 quartet), validate live first. Perplexity Agent API lists `prompt_cache_key` and `prompt_cache_options` too.
+
+2026-12-15 00:04 core-ticketabbau (2026-12-15 triage): Documentation-derived only (prompt_cache_options mode/ttl, prompt_cache_breakpoint, gpt-5.6+). Needs a live check before a wire form is designed. Recommendation (mine): after a live check, extend the openai / responses cache wire with prompt_cache_options (ADR 0009 update) and map prompt_cache_ttl to ttl; nothing for 0.600.
