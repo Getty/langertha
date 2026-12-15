@@ -1,0 +1,21 @@
+---
+class: standard
+created: 2026-12-15T13:56:51Z
+id: 513
+priority: low
+started: 2026-12-15T13:57:30Z
+status: review
+tags:
+- cli
+- config
+title: langertha config update Remote prints a raw Moose 'url is required' backtrace
+updated: 2026-12-15T14:14:56Z
+---
+
+Found in k512 (2026-12-15): bin/langertha config update Remote (an engine whose url has no default) dies with the raw Moose attribute error and its backtrace instead of a one-line langertha: message. Done: the CLI names the missing url (and how to set it: engine.base_url in the hand file or LANGERTHA_ENGINE_<NAME>_URL) in one line, with a CLI test; or the command refuses engines it cannot reach without a url. Pre-existing, not caused by k510-k512.
+
+2026-12-15 13:57 Taken up in worktree config-batch next to the uncommitted k510-k512.
+
+2026-12-15 14:14 Done (uncommitted, worktree config-batch, separable from k510-k512). Fix at the seam that decides the url, not in the CLI: Role::Configured BUILDARGS now calls _croak_without_url when no url came from constructor, LANGERTHA_ENGINE_<NAME>_URL or engine.base_url and the class's url is required with no builtin_url; it croaks via croak_at_caller: '<class> requires a url: set LANGERTHA_ENGINE_<NAME>_URL or engine.base_url in <hand file (config_file / _CONFIG file when given)>, or pass url'. bin/langertha strips the ' at bin/langertha line N.' as before, so the CLI prints one line. Both ways verified to reach the update (CLI test with Ollama against Test::LocalHTTPDaemon; Ollama is the only url-less engine that can list models - Remote/vLLM/SGLang/LlamaCpp/OllamaOpenAI then fail with the existing one-line 'cannot list its provider's models'). Other engine-building paths checked: missing key, unknown engine, bad --base, bad own name, bad ENV url are already one line; only the required url produced a backtrace (11 classes: Remote, OpenAIBase, AnthropicBase, TranscriptionBase, Whisper, Ollama, OllamaOpenAI, vLLM, VLLMHook, SGLang, LlamaCpp). Red: 3 failures in new t/97_config_update.t subtest, got Moose 'Attribute (url) is required at constructor ...' + backtrace. Green: maint/test of t/97_config_update.t t/15_config_api_key.t t/15_config_defaults.t t/15_config_own_engine.t t/15_config_moved_url_key_name.t t/10_engine_hierarchy.t t/65_tool_calling_vllm.t t/67_vllm_hook.t t/00_load.t t/97_config_update_error_location.t: PASS 10 files, 1241 tests, 0 skipped. t/15_config_api_key.t assertion tightened from qr/url/ to the new text at the caller's line. perlcritic clean on Role/Configured.pm and bin/langertha. Also noticed: 'config update Mock'/'Virtual' succeed and write generated/mock.yaml / virtual.yaml (not in scope). Library-visible change: error text of a url-less construction changed; no sibling greps for the Moose text.
+
+2026-12-15 14:14 Orchestrator choice (mine, not the maintainer's): keep the check in Role::Configured, so library callers get the one-line message too (Moose's text was matched nowhere in core or the siblings per the worker).
