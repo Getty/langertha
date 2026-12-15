@@ -196,6 +196,8 @@ Concretely:
   Both dialect roles call it in `chat_request` and `chat_stream_request`
   (`Role::OpenAICompatible.pm:333` / `:457`,
   `Role::AnthropicCompatible.pm:186` / `:411`).
+  *(Since k462 all three envelope roles call it — `Role::ResponsesCompatible` too, see
+  ADR 0020, Update 2026-12-10, k462; the line numbers above are from the time of writing.)*
 - **What stays inline** — the cut is narrower than the subset this ADR first
   sketched. `temperature` and `has_response_format` were *not* folded in:
   OpenAI emits `seed` between `temperature` and the reasoning kwargs, so moving

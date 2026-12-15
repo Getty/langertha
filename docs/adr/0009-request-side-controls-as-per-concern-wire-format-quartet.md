@@ -84,6 +84,8 @@ recorded as one decision.
    field**, not that any given model will honor it (every reasoning field 400s on a
    non-reasoning model). Prompt caching is request-side-asymmetric, which is *why* it gets
    two flags from one role rather than one.
+   *(Since k462 `Engine::OpenAI` clears `reasoning_effort` per model for its non-reasoning
+   chat models, so the flag no longer stays on there — see ADR 0019, Update 2026-12-10, k462.)*
 
 5. **Engines override the kwargs dispatch for model-gated divergence below the tag's
    resolution.** The role's `reasoning_kwargs` / `prompt_cache_kwargs` is the seam the
