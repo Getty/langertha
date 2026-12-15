@@ -1028,16 +1028,17 @@ sub _fetch_all_models {
   my @all_models;
   my $page_token;
 
-  do {
+  for my $page (1 .. $self->_list_page_cap) {
     my $request = $self->list_models_request(
-      $page_token ? (pageToken => $page_token) : ()
+      defined $page_token ? (pageToken => $page_token) : ()
     );
     my $response = $self->user_agent->request($request);
     my $data = $request->response_call->($response);
 
     push @all_models, @{$data->{models} || []};
+    last unless $self->_cursor_advances($page_token, $data->{nextPageToken});
     $page_token = $data->{nextPageToken};
-  } while ($page_token);
+  }
 
   return \@all_models;
 }
@@ -1083,6 +1084,10 @@ Fetches available models from the Gemini API using token pagination. Returns
 an ArrayRef of model ID strings (with the C<models/> prefix stripped) by
 default, or full model objects when C<full => 1> is passed. Results are cached
 for C<models_cache_ttl> seconds (default: 3600).
+
+Reading stops after 100 pages, and earlier when the next page token is missing,
+empty or the one just sent; at that limit the models read so far are returned
+without a warning.
 
 =cut
 

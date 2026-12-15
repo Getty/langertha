@@ -476,6 +476,20 @@ Basic authentication is set automatically.
 
 =cut
 
+# The paged listings (list_models on the OpenAI and Anthropic wires and on
+# Gemini, the cachedContents listing) read at most _list_page_cap pages and
+# return what they read, and go on only while _cursor_advances: a cursor that
+# is missing, empty, or the one just sent is no next page. Without both, a
+# server or proxy that always answers "there is more" keeps a listing going
+# forever.
+sub _list_page_cap { 100 }
+
+sub _cursor_advances {
+  my ( $self, $sent, $next ) = @_;
+  return 0 unless defined $next && length $next;
+  return defined $sent && $next eq $sent ? 0 : 1;
+}
+
 our $error_body_max_length = 500;
 
 # A response body with its Content-Encoding undone, but bounded (karr k346,

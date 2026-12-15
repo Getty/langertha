@@ -321,6 +321,13 @@ Revision history for Langertha
       exponent on Windows too (1e+20, where the C library of older
       Windows perls printed 1e+020).
 
+    - list_models (OpenAI, Anthropic and Gemini wire) and
+      list_cached_contents / list_cached_contents_f read at most 100
+      pages and return what they read, and stop when the server's next
+      cursor is missing, empty or the one just sent, so a server or
+      proxy that always answers "there is more" no longer keeps them
+      looping.
+
     - Tests: the https parts of the connect_address test skip without
       IO::Async::SSL, the langertha_image CLI test sets a UTF-8 locale
       only where one exists, the OTLP tests no longer assume 64-bit

@@ -956,16 +956,18 @@ sub _fetch_all_models {
   my @all_models;
   my $after_id;
 
-  do {
+  for my $page (1 .. $self->_list_page_cap) {
     my $request = $self->list_models_request(
-      $after_id ? (after_id => $after_id, limit => 100) : ()
+      defined $after_id ? (after_id => $after_id, limit => 100) : ()
     );
     my $response = $self->user_agent->request($request);
     my $data = $request->response_call->($response);
 
     push @all_models, @{$data->{data}};
-    $after_id = $data->{has_more} ? $data->{last_id} : undef;
-  } while ($after_id);
+    last unless $data->{has_more}
+      && $self->_cursor_advances($after_id, $data->{last_id});
+    $after_id = $data->{last_id};
+  }
 
   return \@all_models;
 }
@@ -1005,6 +1007,10 @@ Fetches available models from the Anthropic API using cursor pagination.
 Returns an ArrayRef of model ID strings by default, or full model objects
 when C<full => 1> is passed. Results are cached for C<models_cache_ttl>
 seconds (default: 3600). Pass C<force_refresh => 1> to bypass the cache.
+
+Reading stops after 100 pages, and earlier when C<has_more> is false or the
+cursor is missing, empty or the one just sent; at that limit the models read so
+far are returned without a warning.
 
 =cut
 

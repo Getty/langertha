@@ -127,7 +127,10 @@ sub _cached_contents_url {
 # (ADC bearer token, mTLS) is a legitimate consumer of this role.
 sub _assert_http_seam {
   my ( $self ) = @_;
-  for my $m (qw( user_agent _async_do_request_f generate_http_request parse_response json )) {
+  for my $m (qw(
+    user_agent _async_do_request_f generate_http_request parse_response json
+    _list_page_cap _cursor_advances
+  )) {
     croak "Langertha::Role::CachedContent: consumer must provide '$m'"
       unless $self->can($m);
   }
@@ -256,6 +259,10 @@ Returns a list of L<Langertha::CachedContent>. Walks pagination
 automatically (L<https://ai.google.dev/api/caching#method:-cachedcontents.list>).
 Accepts C<page_size> and C<page_token> for one-page control.
 
+Reading stops after 100 pages, and earlier when the next page token is missing,
+empty or the one just sent; at that limit the list read so far is returned
+without a warning.
+
 =cut
 
 async sub list_cached_contents_f {
@@ -268,16 +275,17 @@ async sub list_cached_contents_f {
   # A real loop block, not a do{}while: the exit below is `last`, and `last`
   # inside a do-BLOCK-while is fatal at runtime ("Can't last outside a loop
   # block") — it killed both one-page options after the request had already
-  # gone on the wire (karr #104, t/49). while(1) keeps the do{}while semantics
-  # (always issue at least one request) with a working exit.
-  while (1) {
+  # gone on the wire (karr #104, t/49). The for loop keeps the do{}while
+  # semantics (always issue at least one request) with a working exit, and
+  # ends at the page cap (Langertha::Role::HTTP::_list_page_cap).
+  for my $page ( 1 .. $self->_list_page_cap ) {
     my $req = $self->_list_cached_contents_request( $token, $opts{page_size} );
     my $http_res = eval { await $self->_async_do_request_f( request => $req ) }
     || $self->_rethrow_transport( $@, 'request' );
     my ( $items, $next ) = $req->response_call->($http_res);
     push @all, @$items;
+    last if $self->_list_cached_contents_done( \%opts, $token, $next );
     $token = $next;
-    last if $self->_list_cached_contents_done( \%opts, $token );
   }
 
   return @all;
@@ -289,12 +297,12 @@ sub list_cached_contents {
 
   my @all;
   my $token = $opts{page_token};
-  while (1) {
+  for my $page ( 1 .. $self->_list_page_cap ) {
     my ( $items, $next ) = $self->_cached_content_sync(
       $self->_list_cached_contents_request( $token, $opts{page_size} ) );
     push @all, @$items;
+    last if $self->_list_cached_contents_done( \%opts, $token, $next );
     $token = $next;
-    last if $self->_list_cached_contents_done( \%opts, $token );
   }
   return \@all;
 }
@@ -325,11 +333,12 @@ sub _list_cached_contents_request {
 }
 
 # If the caller constrained to one page, stop after the first response;
-# otherwise walk on for as long as the server hands out a next page.
+# otherwise walk on for as long as the server hands out a next page that is
+# not the one just asked for ($sent, Langertha::Role::HTTP::_cursor_advances).
 sub _list_cached_contents_done {
-  my ( $self, $opts, $token ) = @_;
+  my ( $self, $opts, $sent, $next ) = @_;
   return 1 if defined $opts->{page_token} || defined $opts->{page_size};
-  return !( defined $token && length $token );
+  return !$self->_cursor_advances( $sent, $next );
 }
 
 =method update_cached_content_f

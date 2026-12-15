@@ -155,7 +155,7 @@ does not include C</v1>).
 sub list_models_request {
   my ($self, %params) = @_;
   my $url = $self->url.$self->list_models_path;
-  if ($params{after}) {
+  if (defined $params{after} && length $params{after}) {
     $url .= '?after='.$params{after};
   }
   return $self->generate_http_request(
@@ -209,13 +209,14 @@ sub list_models {
   # Fetch all pages
   my @all_models;
   my $after;
-  for my $page (1..100) {
-    my $request = $self->list_models_request($after ? (after => $after) : ());
+  for my $page (1 .. $self->_list_page_cap) {
+    my $request = $self->list_models_request(defined $after ? (after => $after) : ());
     my $response = $self->user_agent->request($request);
     my $data = $request->response_call->($response);
     my $models = ref $data eq 'HASH' ? ($data->{data} // []) : $data;
     push @all_models, @$models;
-    last unless ref $data eq 'HASH' && $data->{has_more} && $data->{last_id};
+    last unless ref $data eq 'HASH' && $data->{has_more}
+      && $self->_cursor_advances($after, $data->{last_id});
     $after = $data->{last_id};
   }
 
@@ -241,11 +242,15 @@ sub list_models {
     my $fresh = $engine->list_models(force_refresh => 1);
 
 Fetches available models from the C</v1/models> endpoint with caching.
-Automatically paginates through all pages using cursor-based pagination
+Automatically paginates using cursor-based pagination
 (C<has_more> / C<after>). By default returns an ArrayRef of model ID
 strings. Pass C<full =E<gt> 1> for full model objects. Results are cached
 for C<models_cache_ttl> seconds (default: 3600). Pass C<force_refresh =E<gt> 1>
 to bypass the cache.
+
+Reading stops after 100 pages, and earlier when C<has_more> is false or the
+cursor is missing, empty or the one just sent; at that limit the models read so
+far are returned without a warning.
 
 =cut
 
