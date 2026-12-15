@@ -1,0 +1,23 @@
+---
+claimed_at: 2026-12-15T13:11:14Z
+claimed_by: core-ticketabbau
+class: standard
+created: 2026-12-09T21:28:13Z
+id: 451
+priority: low
+started: 2026-12-15T10:28:17Z
+status: review
+tags:
+- anthropic
+- capabilities
+title: 'Anthropic: fable-5-1 / mythos-5-1 capability rows lack a multi-digit guard'
+updated: 2026-12-15T13:11:14Z
+---
+
+From the k393 review (2026-12-09). The model_capability_corrections rows for claude-(fable|mythos)-5-1 in Engine/Anthropic.pm also match ids such as claude-fable-5-10. The k393 rows got a (?!\d) guard as ADR 0023 (k196) does for reasoning profiles; the older rows were left alone on purpose. Also unchecked from k393: TSystems serves claude-* over the OpenAI wire and was not checked for the 5.5 corrections (documentation-only engine).
+
+2026-12-15 10:42 Done (worktree small-batch, uncommitted). Engine/Anthropic: the claude-fable-5-1 / claude-mythos-5-1 forced-tool rows get (?!\d) like the k393 rows. Test t/79_anthropic_wire_drift.t: claude-fable-5-1-20261120 / claude-mythos-5-1-20261120 still clear tool_choice_named/any, claude-fable-5-10 / claude-mythos-5-12 keep them (red before: 4 failures on the 5-10/5-12 asserts; green after). Side effect: built-in rules are named by their match string in engine files (ADR 0043), so the rule names change to '/\Aclaude-fable-5-1(?!\d)/' and '/\Aclaude-mythos-5-1(?!\d)/'; t/15_config_capabilities.t lines 180 and 380 updated to the new name (same claim: -capabilities removes the rule its match string names). Engine files are unreleased (not in 0.506), so no user file breaks; the Changes entry names the new rule strings. The temperature rows qr/\Aclaude-(fable|mythos)-5/ were left as they are (they cover the whole 5 family on purpose). TSystems side note, checked: Engine/TSystems has only image_input rows (claude-*-4.5/4.6 vision, everything else cleared) and no temperature / tool_choice rows for any claude model; its docs (per the k280 comment) list claude-*-5 as text-only and say nothing found here on forced tool use or temperature over its OpenAI wire. No source, no key, so no change; if wanted, that is an llm-advisor docs read, not a code change. Files: lib/Langertha/Engine/Anthropic.pm, t/79_anthropic_wire_drift.t, t/15_config_capabilities.t, Changes entry.
+
+2026-12-15 10:43 Orchestrator: the renamed built-in rule strings ('/\Aclaude-fable-5-1(?!\d)/', mythos) are accepted, my choice: the branch lands after 0.600, so a 0.600 hand file keyed on the old string would stop matching; the Changes entry names the new strings. Alternative if the maintainer objects: keep the old string as an alias key.
+
+2026-12-15 13:11 committed on branch fix/post-0600-small-batch as 1412f67; lands when main thaws
