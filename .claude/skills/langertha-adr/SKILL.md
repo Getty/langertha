@@ -112,6 +112,9 @@ the same change, or stops and reports.
 | Async transport, sync fallback | 0027 |
 | Redirects: credential policy on both transports (`HTTP::Redirect`, `HTTP::UserAgent`) | 0036 |
 | Connection pinning (`connect_address`, DNS rebinding) | 0037 |
+| Structured provider errors (`Langertha::Error`, `kind` / `is_retryable`, `error_class`) | 0042 |
+| Engine configuration as data (`Langertha::Config`, `Role::Configured`, config-only engines, ENV layers) | 0043, 0019, 0023, 0029 |
+| `Role::Chat` decomposition (`Role::Warnings` / `ChatControls` / `ContentBlocks`), `Stream::Aggregate` | 0044, 0028, 0016 |
 | Distribution boundary (Raider extraction) | 0026 (0007/0008 history) |
 
 ## Companion

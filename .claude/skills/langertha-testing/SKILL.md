@@ -59,8 +59,19 @@ documentation-derived and has no live test.
 
 ## House shape
 
-- Header: `#!/usr/bin/env perl`, `# ABSTRACT: …`, `use strict; use warnings;`,
-  `use Test2::Bundle::More;`. Helpers via `use lib 't/lib';` (the common form).
+- Header: `#!/usr/bin/env perl`, `# ABSTRACT: …`, `use strict; use warnings;`, then — right
+  after `use warnings;` and before any `use Langertha…` — the isolation line every `t/*.t`
+  carries:
+
+      use FindBin (); use lib "$FindBin::Bin/lib"; use Test::ConfigIsolation;  # k464: not your engine configuration
+
+  then `use Test2::Bundle::More;`. `t/00_config_isolation.t` fails (in a git checkout) for a
+  file without that line or with it after a `use Langertha…`. `Test::ConfigIsolation` points
+  `XDG_CONFIG_HOME` at an empty temp dir and deletes `LANGERTHA_ENGINE_*`,
+  `LANGERTHA_<NAME>_API_KEY` and `LANGFUSE_*` once, at load; a test that wants a
+  configuration, key or Langfuse setting sets it on top at run time (`t/lib/Test/ConfigHome.pm`,
+  `local $ENV{…}`). Never write `delete local $ENV{$_} for …`: each `local` ends with its
+  loop iteration, so it deletes nothing.
 - Right under the `use` lines, a comment saying **why** the behavior matters, naming the
   karr ticket or ADR. That comment is the intent a later reader needs.
 - Numbered by area; take the number of the closest existing test: `0x` load / hierarchy,
