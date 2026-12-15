@@ -1,0 +1,36 @@
+---
+claimed_at: 2026-12-15T06:43:17Z
+claimed_by: core-ticketabbau
+class: standard
+completed: 2026-12-15T06:43:17Z
+created: 2026-12-15T02:08:46Z
+id: 488
+priority: high
+started: 2026-12-15T04:59:23Z
+status: done
+tags:
+- cpantesters
+- tests
+title: 'CPAN Testers 0.506: four test files fail on smokers (locale, IO::Async::SSL,
+  32-bit IV, msvcrt exponent)'
+updated: 2026-12-15T06:43:17Z
+---
+
+Reports against 0.506 (2026-12-09), causes from the hub smoke analysis:
+1. t/95_image_cli.t:104 -- the test sets LANG/LC_ALL=C.UTF-8 for the child (lines 43-44); smokers without that locale (Windows 5.24-5.42, DragonFly) get the perl locale warning on stderr and the test demands an empty stderr. GUID 68a72dc0-f424-11f1-8f89-c77ac2e6ab88. Set the locale only when it exists, or tolerate exactly that warning (DBIO-MSSQL t/134 solved the same).
+2. t/45_connect_address.t:624 -- "IO::Async::SSL failed to load" on Linux 5.24.4 and 5.34.3; the skip checks at 233 and 609 only ask for Net::Async::HTTP. GUID 8ed3b6be-f65c-11f1-939e-32fd6d8775ea.
+3. t/94_trace_otlp.t:480-500 -- on a 32-bit-IV perl (i686, 5.24.4) 18446744073709551615 and 9007199254740993 become NVs, result 1.84467440737096e+19. GUID fa37c4ca-f429-11f1-a832-b5be19a50050. Check lib/Langertha/Trace/OTLP.pm too: large ids must stay strings. The hub can reproduce with bin/smoke --perl 32int.
+4. t/94_trace_otlp.t:418/468 -- msvcrt on Windows 5.24 prints 1e+020 instead of 1e+20. GUID d757b5ec-f45a-11f1-978d-ec80b9c170b5.
+Also seen once: t/94_plugin_otel_flush.t:104 "no warnings" fails on Haiku because IO/Socket/IP.pm:749 warns about an uninitialized $err (GUID f8c5508c-f422-11f1-801e-ac79156ccbfd) -- a platform warning, but the test may be too strict.
+
+2026-12-15 05:02 Worker started in worktree fix/k488-cpantesters. Analysis: (1) t/95 child gets LANG/LC_ALL=C.UTF-8 unconditionally; CLI itself is not locale-sensitive -> probe the locale, set it only when it exists. (2) t/45: both the get_connection capture block (~233) and the real-TLS Net::Async::HTTP part (~609) go through Langertha::HTTP::ConnectCheck, which fails https early when IO::Async::SSL (>=0.12) does not load -> both need an IO::Async::SSL skip. (3) Trace::OTLP checks digit strings as text (no numification); the 32-bit failure is the test's integer literals, which a 32-bit-IV perl compiles to NVs before the lib sees them -> test-only assumption. (4) _text() emits sprintf('%.15g') on the wire as stringValue; msvcrt writes a 3-digit exponent -> lib bug, normalize to the C99 two-digit form. (5) capture_warnings in t/94_plugin_otel_flush.t counts IO::Socket::IP's own warning.
+
+2026-12-15 05:07 Item 4 (msvcrt) red->green: Trace::OTLP::_text now normalizes a 3-digit exponent to the C99 two digits; new subtest in t/94_trace_otlp.t runs a child perl with a CORE::GLOBAL::sprintf override that pads %e/%g exponents like msvcrt. Against HEAD's OTLP.pm: GOT 1e+020 vs 1e+20 (red); with the fix: PASS. Item 3 (32-bit IV): confirmed test-only. The lib checks digit strings as text; the smoker's 1.84467440737096e+19 is exactly what the lib writes for the NV a 32-bit-IV perl compiles the literal 18446744073709551615 into (simulated with the NV literal 1.8446744073709551615e19). The two integer-literal assertions skip when ivsize < 8; digit-string variants added that hold on every perl.
+
+2026-12-15 05:12 Item 1 red: forcing a missing child locale reproduces 'help writes nothing to stderr' (perl's Setting-locale-failed warning). Fix: t/95 probes C.UTF-8 with POSIX::setlocale(LC_CTYPE) (restored) and sets LANG/LC_ALL only when it exists. Item 2 red->green: with IO::Async::SSL blocked by an @INC hook, HEAD's t/45 fails both the ~233 capture block (65/66) and the real-TLS Net::Async::HTTP part with the smoker's exact 'IO::Async::SSL failed to load'; new $HAVE_ASYNC_SSL (IO::Async::SSL >= 0.12, the ConnectCheck minimum) skips the https parts, the http parts of the ~233 block still run: 1..103, no failures. Item 5 red->green: a harness making IO::Socket::IP warn from IO/Socket/IP.pm line 749 fails 4 subtests of HEAD's t/94_plugin_otel_flush; capture_warnings now notes and does not count warnings located in IO/Socket/IP.pm, all pass.
+
+2026-12-15 05:17 Done, commit-ready in worktree fix/k488-cpantesters (not committed). Lib: Trace::OTLP::_text writes a C99 two-digit exponent (msvcrt '1e+020' -> '1e+20'), POD updated. Tests: t/95 sets the child UTF-8 locale only when POSIX::setlocale finds it; t/45 $HAVE_ASYNC_SSL skips the https parts (capture block + real-TLS Net::Async::HTTP) without IO::Async::SSL 0.12; t/94_trace_otlp integer-literal assertions skip on ivsize < 8 (test-only assumption, lib keeps digit strings as text) plus digit-string variants for every perl, new msvcrt-emulation subtest (child perl, sprintf override); t/94_plugin_otel_flush capture_warnings does not count warnings located in IO/Socket/IP.pm. Each item red->green with a faked condition (notes above). maint/test on the 5 touched files + t/00_config_isolation: PASS 164 tests, 0 skipped. perlcritic OK. Not run: a real 32-bit-IV perl (hub: bin/smoke --perl 32int), real msvcrt, Haiku. Changes entry under NEXT. Drift noted: _unix_nano's sprintf %d on a 32-bit-IV perl overflows past 2038 epoch seconds (not fixed).
+
+2026-12-15 06:28 Review (langertha-reviewer): Ready to merge: Yes (one optional Minor). maint/test in worktree k488: PASS 296 files, 14532 tests, exit 0; skipped files: the 14 live t/8x (TEST_LANGERTHA_LIVE unset); partly skipped: t/00_minimum_perl.t 2 (git checkout, no META.json), t/97_config_files.t 1 (only as root). Verified: msvcrt emulation red on HEAD OTLP.pm (1e+020, 1.5e-007) and green on the candidate; _text regex leaves 1e+100, 1e+05, inf/nan and every non-float string alone; _int_string checks digit strings as text, no numification; t/45 with IO::Async::SSL blocked 1..103, skips 65/66/103; t/95 with C.UTF-8 reported missing 21/21; IO::Socket::IP filter counts Langertha's own warnings and lookalike paths. Minor: OTLP.pm POD 128-129 says two-digit exponent on every platform, but 1e+100 keeps three: write at least two digits, and rewrap the 82-column line. Changes: Tests bullet has precedent in the same NEXT section; no kNN. Not run: real 32-bit IV, msvcrt, Haiku; CORE::GLOBAL::sprintf override checked on 5.40.1 only.
+
+2026-12-15 06:43 Committed fe8bab7, fast-forwarded to main; maint/test PASS 298 files 16756 tests; dzil build ok
